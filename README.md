@@ -17,12 +17,13 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 ### Interface and version catalog — first Stage C pass (2026-11-28)
 
 - Replaced 14 top-level navigation entries with five main areas: Home, Catalog, Profiles, Settings and Diagnostics.
-- Existing features were retained as grouped sub-tabs: the Catalog contains Minecraft versions, saved build presets, mods, resource packs, shaders, datapacks and modpacks; Diagnostics contains runtime checks, performance, servers, music and news; Settings is dedicated to general launcher settings.
+- Existing features were retained as grouped sub-tabs: the Catalog contains Minecraft versions, saved build presets, mods, resource packs, shaders, datapacks and modpacks; Diagnostics contains runtime checks, a live application log, performance, servers, music and news; Settings is dedicated to general launcher settings.
 - Sub-pages are created when their tab is first opened rather than all being initialized at application startup.
 - Added a client for Mojang's official version_manifest_v2.json. It retains every valid manifest entry, including releases, snapshots, old beta and old alpha versions; duplicate IDs are collapsed and entries are sorted by release time.
 - The version page provides search by version ID and filtering by version type. The previous fixed 100-entry cutoff was removed.
 - The version list uses WinForms virtual mode: the full manifest remains available for filtering, while list rows are created on demand for the visible area.
 - The selected version is synchronized with the home quick-launch selector.
+- Selecting an old Alpha/Beta entry while a modern mod loader is active prompts the user to switch to Vanilla; presence in the official manifest is not treated as a guarantee of loader compatibility.
 - The home page now uses a layout-based dashboard with a block-world illustration, quick version/loader selection, and navigation cards for profiles, the catalog and diagnostics. The header has persistent Play and profile-navigation actions.
 - Game directory, RAM and loader controls are initialized before lazy-loaded pages are opened, so the first launch does not depend on visiting Settings first.
 - Added parser tests for historical version types, duplicate IDs, sorting and invalid manifest data.
