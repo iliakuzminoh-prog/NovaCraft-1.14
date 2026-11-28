@@ -100,6 +100,21 @@ public sealed class InstanceStoreTests : IDisposable
     }
 
     [Fact]
+    public void EmptyUserSelectedDirectoryCanBeAdoptedWithoutMovingOrCopyingFiles()
+    {
+        var store = new InstanceStore(root);
+        var selected = Path.Combine(root, "custom-empty-game");
+        Directory.CreateDirectory(selected);
+
+        var info = store.MigrateLegacy(selected, "1.21.1", "fabric");
+
+        Assert.NotNull(info);
+        Assert.False(info!.UsesSharedStorage);
+        Assert.Equal(Path.GetFullPath(selected), store.GameDir(info));
+        Assert.Empty(Directory.GetFileSystemEntries(selected));
+    }
+
+    [Fact]
     public void InvalidInstanceIdsCannotEscapeInstancesDirectory()
     {
         var store = new InstanceStore(root);
