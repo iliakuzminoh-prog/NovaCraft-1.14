@@ -67,6 +67,10 @@ internal sealed class OfflineProfile
     public string Uuid { get; set; } = Guid.NewGuid().ToString();
     public string SkinPath { get; set; } = "";
     public bool Slim { get; set; }
+
+    // Retains the old value when a migration is required, even when the canonical UUID is selected.
+    public string LegacyUuid { get; set; } = "";
+    public bool LegacyUuidDecisionMade { get; set; }
 }
 
 internal sealed class LauncherSettings
@@ -3208,18 +3212,33 @@ internal sealed class MainForm : Form
 
     MSession CreateOfflineSessionForActiveProfile()
     {
-        var name = username.Text.Trim();
-        var profile = settings.OfflineProfiles?.FirstOrDefault(x => x.Id == settings.ActiveProfileId);
+        settings.OfflineProfiles ??= new List<OfflineProfile>();
+        var profile = settings.OfflineProfiles.FirstOrDefault(x => x.Id == settings.ActiveProfileId);
         if (profile == null)
         {
-            profile = new OfflineProfile { Username = name, Uuid = OfflineProfileRules.OfflineUuid(name) };
-            settings.OfflineProfiles ??= new List<OfflineProfile>();
+            var name = string.IsNullOrWhiteSpace(settings.Username) ? "NovaPlayer" : settings.Username.Trim();
+            var validation = NickValidator.Validate(name);
+            if (!validation.ok)
+                throw new InvalidOperationException(validation.error);
+
+            profile = new OfflineProfile
+            {
+                Username = name,
+                Uuid = OfflineProfileRules.OfflineUuid(name),
+                LegacyUuidDecisionMade = true
+            };
             settings.OfflineProfiles.Add(profile);
             settings.ActiveProfileId = profile.Id;
         }
-        profile.Username = name;
-        if (!Guid.TryParse(profile.Uuid, out _))
-            profile.Uuid = OfflineProfileRules.OfflineUuid(name);
+
+        var nicknameValidation = NickValidator.Validate(profile.Username);
+        if (!nicknameValidation.ok)
+            throw new InvalidOperationException(nicknameValidation.error);
+
+        if (string.IsNullOrWhiteSpace(profile.Uuid))
+            profile.Uuid = OfflineProfileRules.OfflineUuid(profile.Username);
+
+        settings.Username = profile.Username;
         SettingsService.Save(settings);
         return new MSession
         {
@@ -5271,11 +5290,48 @@ static class SettingsService
             if (string.IsNullOrWhiteSpace(loaded.ActiveProfileId) || !loaded.OfflineProfiles.Any(x => x.Id == loaded.ActiveProfileId))
                 loaded.ActiveProfileId = loaded.OfflineProfiles[0].Id;
             loaded.Username = loaded.OfflineProfiles.First(x => x.Id == loaded.ActiveProfileId).Username;
+            var profilesChanged = false;
             foreach (var profile in loaded.OfflineProfiles)
             {
-                if (!Guid.TryParse(profile.Uuid, out _))
-                    profile.Uuid = OfflineProfileRules.OfflineUuid(profile.Username);
+                if (profile.LegacyUuidDecisionMade)
+                    continue;
+
+                var canonicalUuid = OfflineProfileRules.OfflineUuid(profile.Username);
+                if (!OfflineProfileRules.IsLegacyOrInvalidUuid(profile.Username, profile.Uuid))
+                {
+                    profile.LegacyUuidDecisionMade = true;
+                    profilesChanged = true;
+                    continue;
+                }
+
+                var oldUuid = profile.Uuid;
+                if (Guid.TryParse(oldUuid, out _))
+                {
+                    var choice = MessageBox.Show(
+                        "У профиля «" + profile.Username + "» найден старый или некорректный офлайн-UUID.\n\n" +
+                        "Старый UUID: " + oldUuid + "\n" +
+                        "Корректный UUID Minecraft: " + canonicalUuid + "\n\n" +
+                        "Да — оставить старый UUID для доступа к прежним данным на серверах, где он использовался.\n" +
+                        "Нет — перейти на UUID, рассчитанный по алгоритму Minecraft. Старое значение всё равно останется сохранено.",
+                        "Миграция UUID профиля",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning);
+
+                    profile.LegacyUuid = oldUuid!;
+                    profile.Uuid = choice == DialogResult.Yes ? oldUuid! : canonicalUuid;
+                }
+                else
+                {
+                    profile.Uuid = canonicalUuid;
+                }
+
+                profile.LegacyUuidDecisionMade = true;
+                profilesChanged = true;
             }
+
+            if (profilesChanged)
+                Save(loaded);
+
             return loaded;
         }
         catch (Exception ex)
