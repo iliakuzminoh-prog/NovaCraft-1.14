@@ -36,10 +36,12 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 - Minecraft game directory can be selected on any drive.
 - Offline nickname session. Microsoft/Mojang account sign-in is intentionally not implemented.
 - Loader installation code paths for Vanilla, Fabric, Forge and Quilt. Successful compilation does not prove runtime compatibility for every Minecraft version/loader combination; these combinations still require testing.
-- Modrinth popular-mod feed and search.
-- Mod downloads are limited to the official Modrinth CDN over HTTPS, check the JAR/ZIP signature and compare SHA-512 against Modrinth metadata. A matching hash does not prove a mod is safe.
+- Modrinth and CurseForge have separate source selectors in the Mods and Modpacks catalog pages. Results, project IDs, artwork and download metadata stay provider-specific.
+- Modrinth mod downloads are restricted to the official HTTPS CDN and are checked against SHA-512 metadata. CurseForge mod downloads use the official API, the user's own API key, HTTPS CDN validation and the API-provided SHA-1. Hash verification confirms file integrity against provider metadata; it is not a malware scan and does not prove a mod is safe.
 - Resource-pack and shader cards support ZIP installation into the game directory. Datapack cards install ZIPs into a user-selected world folder after checking for level.dat. These downloads use HTTPS from the official Modrinth CDN and SHA-512 verification.
-- Modpack cards currently open their Modrinth project pages; actual .mrpack import is not implemented.
+- Modrinth `.mrpack` import/export is integrated into build profiles. Modrinth online modpack cards download and import compatible `.mrpack` files into a separate instance.
+- CurseForge modpack cards have a separate provider selector and can download/import the official manifest ZIP into an isolated instance. Local CurseForge `.zip` archives can also be imported. CurseForge file references are resolved through its official API and downloaded files are checked against provider SHA-1 metadata; manifest overrides are path-validated and unpacked into a staging folder before the instance is populated.
+- CurseForge integration requires the user's own API key issued/approved for third-party use. The key is encrypted with Windows DPAPI for the current Windows account and is not stored in `settings.json` or logs. Without a key, the Modrinth catalog keeps working but CurseForge search/download/import stays unavailable.
 - Build profiles are stored in `%LOCALAPPDATA%\\NovaCraft\\builds.json`; every profile has its own game folder for `mods`, `config`, `saves`, resource packs and shaders. Heavy libraries, versions, assets and Java runtime files are shared to avoid duplicate downloads.
 - Launching a build synchronizes its Minecraft version, loader, RAM, FPS options and game path with the launch controls before starting the game. Manual version/loader changes resolve a matching isolated instance.
 - Existing non-empty legacy game directories are adopted in place as `Старая основная папка`; files are not moved or deleted. Removing a build profile does not delete its instance data. Duplicating a profile creates an empty instance with copied launch settings, not a copy of mods/worlds.
@@ -54,8 +56,8 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 
 - Stage B isolated instances and shared CmlLib storage are now integrated into the build-profile UI and launch path in this branch. Actual Minecraft runtime validation and migration testing against a real user's existing folder still remain necessary.
 - Stage C is partial. Several older sub-pages still use fixed coordinates; the full component/theme migration and 100/125/150% DPI validation have not been completed.
-- Stage D dependency and update management is partial. Required dependencies for a selected Modrinth mod are resolved for installation, but there is no persistent installed-mod manifest, robust update/rollback manager or complete /version_files/update workflow.
-- Stage E .mrpack import/export is not implemented.
+- Stage D dependency and update management is partial. Required dependencies for selected Modrinth mods are resolved; CurseForge mod installation resolves required dependencies with a bounded dependency walk. There is no persistent installed-mod manifest, robust update/rollback manager or complete /version_files/update workflow.
+- Import/export support is present for Modrinth `.mrpack`; the CurseForge integration imports CurseForge `.zip` manifests but does not export a CurseForge manifest.
 - Stage F standalone Java installation/selection, worlds/screenshots management and full repair polish are not implemented. The current Java page inspects CmlLib's selected runtime and prepares a Minecraft version; it does not offer a custom Java manager.
 - Presence in Mojang's manifest does not prove compatibility with every third-party loader or Java runtime.
 - Microsoft/Mojang authentication and online account sessions are not implemented.
@@ -65,6 +67,7 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 - Automatic enabling of the generated music resource pack is not implemented.
 - Runtime testing of Vanilla, Fabric, Forge and Quilt across supported Minecraft versions remains incomplete.
 - Full game-process crash analysis or guaranteed automatic repair is not implemented.
+- The CurseForge integration has parser/path validation tests, but live API access, downloads with an approved key, end-to-end pack launch and compatibility across real CurseForge packs have not yet been manually verified.
 - No independent security audit of CmlLib.Core, NuGet dependencies, Java, Minecraft downloads or third-party mods has been performed.
 
 ## Build and verification

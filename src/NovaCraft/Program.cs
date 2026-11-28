@@ -159,6 +159,12 @@ internal sealed class MainForm : Form
     ComboBox? homeQuickLoader;
     Button? homeQuickPlay;
     readonly HttpClient http = new(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromMinutes(3) };
+    // Never forward x-api-key through an automatic HTTP redirect.
+    readonly HttpClient curseForgeApiHttp = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        AutomaticDecompression = System.Net.DecompressionMethods.All
+    }) { Timeout = TimeSpan.FromSeconds(30) };
     readonly CurseForgeApiKeyStore curseForgeApiKeyStore = new();
     readonly CurseForgeApiClient curseForgeApi;
     readonly HttpClient curseForgeDownloadHttp = new(new HttpClientHandler
@@ -175,7 +181,7 @@ internal sealed class MainForm : Form
     {
         settings = SettingsService.Load();
         http.DefaultRequestHeaders.UserAgent.ParseAdd("NovaCraft/1.14 (https://github.com/iliakuzminoh-prog/NovaCraft-1.14)");
-        curseForgeApi = new CurseForgeApiClient(http);
+        curseForgeApi = new CurseForgeApiClient(curseForgeApiHttp);
         // Не создаём MinecraftLauncher в конструкторе: старый/недоступный путь игры
         // не должен блокировать запуск самого лаунчера. Он создаётся только при
         // установке/запуске игры, когда папка уже проверена.

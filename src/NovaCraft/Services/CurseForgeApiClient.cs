@@ -187,6 +187,16 @@ public sealed class CurseForgeApiClient
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken);
 
+        // A 3xx response is rejected. The application also uses a handler with
+        // AllowAutoRedirect=false so x-api-key can never be forwarded off-domain.
+        if ((int)response.StatusCode is >= 300 and < 400)
+            throw new SecurityException("CurseForge API вернул перенаправление. Запрос с API-ключом остановлен.");
+
+        var finalUri = response.RequestMessage?.RequestUri ?? uri;
+        if (!string.Equals(finalUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(finalUri.Host, new Uri(ApiRoot).Host, StringComparison.OrdinalIgnoreCase))
+            throw new SecurityException("Запрос CurseForge API вышел за официальный домен.");
+
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             throw new UnauthorizedAccessException(
                 "CurseForge отклонил API-ключ. Проверь, что ключ выдан для одобренного приложения и ещё действует.");
