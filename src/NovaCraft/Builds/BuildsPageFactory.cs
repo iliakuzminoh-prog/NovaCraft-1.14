@@ -18,7 +18,9 @@ internal static class BuildsPageFactory
         ComboBox? homeQuickLoader,
         Action saveSettings,
         Action<string> setStatus,
-        Func<Task> launchAsync)
+        Func<Task> launchAsync,
+        Func<Task<BuildProfile?>> importMrpackAsync,
+        Func<BuildProfile, Task> exportMrpackAsync)
     {
         var p = new TabPage("Сборки")
         {
@@ -81,6 +83,7 @@ internal static class BuildsPageFactory
             Margin = new Padding(0, 0, 8, 0)
         };
         var add = MakeButton("＋  Создать", SystemIcons.Application, 130);
+        var importPack = MakeButton("Импорт .mrpack", SystemIcons.Application, 150);
         var favoriteOnly = new CheckBox
         {
             Text = "Только избранные",
@@ -91,6 +94,7 @@ internal static class BuildsPageFactory
 
         toolbar.Controls.Add(name);
         toolbar.Controls.Add(add);
+        toolbar.Controls.Add(importPack);
         toolbar.Controls.Add(favoriteOnly);
 
         var list = new FlowLayoutPanel
@@ -298,6 +302,13 @@ internal static class BuildsPageFactory
                 }
             };
 
+            var exportPack = MakeButton("Экспорт .mrpack", SystemIcons.WinLogo, 136);
+            exportPack.Click += async (_, _) =>
+            {
+                try { await exportMrpackAsync(build); }
+                catch (Exception ex) { setStatus("Не удалось экспортировать .mrpack: " + ex.Message); }
+            };
+
             var remove = MakeButton("Удалить", SystemIcons.Warning, 76);
             remove.Click += (_, _) =>
             {
@@ -313,7 +324,7 @@ internal static class BuildsPageFactory
                 Refresh();
             };
 
-            actions.Controls.AddRange(new Control[] { launch, edit, folder, duplicate, remove });
+            actions.Controls.AddRange(new Control[] { launch, edit, folder, duplicate, remove, exportPack });
             card.Controls.Add(actions);
             card.Controls.Add(info);
             card.Controls.Add(header);
@@ -378,9 +389,9 @@ internal static class BuildsPageFactory
                 IntegralHeight = false,
                 Margin = new Padding(0, 0, 0, 10)
             };
-            loaderChoice.Items.AddRange(new object[] { "Fabric", "Forge", "Quilt", "Vanilla" });
+            loaderChoice.Items.AddRange(new object[] { "Fabric", "Forge", "NeoForge", "Quilt", "Vanilla" });
             var currentLoader = build.Loader.Trim().ToLowerInvariant();
-            var supportedCurrentLoader = new[] { "vanilla", "fabric", "forge", "quilt" }
+            var supportedCurrentLoader = new[] { "vanilla", "fabric", "forge", "quilt", "neoforge" }
                 .Contains(currentLoader, StringComparer.Ordinal);
             var unsupportedLoaderLabel = "Не подключён: " + build.DisplayLoader;
             if (supportedCurrentLoader)
@@ -677,6 +688,23 @@ internal static class BuildsPageFactory
             if (changed)
                 store.Save(builds);
         }
+
+        importPack.Click += async (_, _) =>
+        {
+            try
+            {
+                var imported = await importMrpackAsync();
+                if (imported is null) return;
+                store.Add(builds, imported);
+                Persist();
+                Refresh();
+                setStatus("Импортирована сборка: " + imported.Name);
+            }
+            catch (Exception ex)
+            {
+                setStatus("Не удалось импортировать .mrpack: " + ex.Message);
+            }
+        };
 
         add.Click += (_, _) =>
         {

@@ -10,6 +10,7 @@ public static class LoaderIds
     public static string FromDisplay(string? display) => display switch
     {
         "Forge" => "forge",
+        "NeoForge" => "neoforge",
         "Quilt" => "quilt",
         "Vanilla" => "vanilla",
         _ => "fabric"
@@ -18,6 +19,7 @@ public static class LoaderIds
     public static string ToDisplay(string? id) => id switch
     {
         "forge" => "Forge",
+        "neoforge" => "NeoForge",
         "quilt" => "Quilt",
         "neoforge" => "NeoForge",
         "vanilla" => "Vanilla",
@@ -35,6 +37,7 @@ public sealed class InstanceInfo
     public string Name { get; set; } = "";
     public string MinecraftVersion { get; set; } = "";
     public string Loader { get; set; } = "vanilla";
+    public string LoaderVersion { get; set; } = "";
 
     /// <summary>
     /// True: libraries, versions, assets and Java runtime live in the shared folder.
@@ -199,7 +202,7 @@ public sealed class InstanceStore
         return id;
     }
 
-    public InstanceInfo Create(string name, string version, string loader)
+    public InstanceInfo Create(string name, string version, string loader, string? loaderVersion = null)
     {
         var cleanName = string.IsNullOrWhiteSpace(name) ? "Экземпляр" : name.Trim();
         var info = new InstanceInfo
@@ -207,7 +210,8 @@ public sealed class InstanceStore
             Id = UniqueId(cleanName),
             Name = cleanName,
             MinecraftVersion = version,
-            Loader = LoaderIds.Normalize(loader)
+            Loader = LoaderIds.Normalize(loader),
+            LoaderVersion = loaderVersion?.Trim() ?? ""
         };
         Save(info);
         return info;

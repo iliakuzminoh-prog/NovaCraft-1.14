@@ -17,7 +17,7 @@ public static class DownloadService
         CancellationToken ct,
         Func<string, bool>? confirm = null)
     {
-        if (uri.Scheme != Uri.UriSchemeHttps)
+        if (uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo))
             throw new SecurityException("Разрешены только HTTPS-загрузки.");
 
         if (!string.Equals(uri.Host, "cdn.modrinth.com", StringComparison.OrdinalIgnoreCase))
@@ -57,6 +57,11 @@ public static class DownloadService
         {
             using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);
             response.EnsureSuccessStatusCode();
+            var finalUri = response.RequestMessage?.RequestUri ?? uri;
+            if (finalUri.Scheme != Uri.UriSchemeHttps ||
+                !string.IsNullOrEmpty(finalUri.UserInfo) ||
+                !string.Equals(finalUri.Host, "cdn.modrinth.com", StringComparison.OrdinalIgnoreCase))
+                throw new SecurityException("Перенаправление вывело загрузку за пределы cdn.modrinth.com.");
 
             if (response.Content.Headers.ContentLength is long length && length > maxBytes)
                 throw new InvalidDataException($"Файл превышает лимит {maxBytes / (1024 * 1024)} МБ.");
@@ -117,7 +122,8 @@ public static class DownloadService
     static async Task ValidateArchiveSignatureAsync(string path, string extension, CancellationToken ct)
     {
         if (!extension.Equals(".jar", StringComparison.OrdinalIgnoreCase) &&
-            !extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
+            !extension.Equals(".zip", StringComparison.OrdinalIgnoreCase) &&
+            !extension.Equals(".mrpack", StringComparison.OrdinalIgnoreCase))
             return;
 
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true);

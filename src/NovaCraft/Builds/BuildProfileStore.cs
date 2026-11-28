@@ -97,6 +97,7 @@ public sealed class BuildProfileStore
             Name = string.IsNullOrWhiteSpace(requestedName) ? source.Name + " — копия" : requestedName.Trim(),
             MinecraftVersion = source.MinecraftVersion,
             Loader = source.Loader,
+            LoaderVersion = source.LoaderVersion,
             GameDirectory = source.GameDirectory,
             MaximumRamMb = source.MaximumRamMb,
             FpsBoost = source.FpsBoost,
@@ -130,7 +131,7 @@ public sealed class BuildProfileStore
         if (string.IsNullOrWhiteSpace(normalizedVersion) || normalizedVersion.Length > 128)
             throw new ArgumentException("Minecraft version is empty or too long.", nameof(minecraftVersion));
 
-        var supportedLoaders = new[] { "vanilla", "fabric", "forge", "quilt" };
+        var supportedLoaders = new[] { "vanilla", "fabric", "forge", "quilt", "neoforge" };
         if (!supportedLoaders.Contains(normalizedLoader, StringComparer.Ordinal))
             throw new NotSupportedException($"The launcher does not currently install loader '{loader}'.");
 
@@ -153,6 +154,7 @@ public sealed class BuildProfileStore
             Name = archivedName,
             MinecraftVersion = build.MinecraftVersion,
             Loader = build.Loader,
+            LoaderVersion = build.LoaderVersion,
             GameDirectory = build.GameDirectory,
             MaximumRamMb = build.MaximumRamMb,
             FpsBoost = build.FpsBoost,
@@ -166,6 +168,7 @@ public sealed class BuildProfileStore
         var previousName = build.Name;
         var previousVersion = build.MinecraftVersion;
         var previousLoader = build.Loader;
+        var previousLoaderVersion = build.LoaderVersion;
         var previousDirectory = build.GameDirectory;
         try
         {
@@ -173,6 +176,7 @@ public sealed class BuildProfileStore
             build.Name = targetName;
             build.MinecraftVersion = normalizedVersion;
             build.Loader = normalizedLoader;
+            build.LoaderVersion = "";
             build.GameDirectory = instanceStore.GameDir(newInstance);
             Add(builds, archived);
             return archived;
@@ -183,6 +187,7 @@ public sealed class BuildProfileStore
             build.Name = previousName;
             build.MinecraftVersion = previousVersion;
             build.Loader = previousLoader;
+            build.LoaderVersion = previousLoaderVersion;
             build.GameDirectory = previousDirectory;
             // This instance was just created by this method and has not yet been used.
             instanceStore.Delete(newInstance.Id);
@@ -216,6 +221,10 @@ public sealed class BuildProfileStore
         if (!allowedLoaders.Contains(loader, StringComparer.Ordinal))
             throw new ArgumentException($"Unsupported loader: {source.Loader}", nameof(source));
 
+        var loaderVersion = source.LoaderVersion?.Trim() ?? "";
+        if (loaderVersion.Length > 128)
+            throw new ArgumentException("Loader version is too long.", nameof(source.LoaderVersion));
+
         if (source.MaximumRamMb < 512)
             throw new ArgumentOutOfRangeException(nameof(source.MaximumRamMb), "RAM limit must be at least 512 MB.");
 
@@ -228,6 +237,7 @@ public sealed class BuildProfileStore
             Name = name,
             MinecraftVersion = version,
             Loader = loader,
+            LoaderVersion = loaderVersion,
             GameDirectory = gameDirectory,
             MaximumRamMb = source.MaximumRamMb,
             FpsBoost = source.FpsBoost,

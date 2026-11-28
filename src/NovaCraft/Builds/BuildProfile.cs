@@ -8,6 +8,7 @@ public sealed class BuildProfile
     public string Name { get; set; } = "Новая сборка";
     public string MinecraftVersion { get; set; } = "1.21.1";
     public string Loader { get; set; } = "vanilla";
+    public string LoaderVersion { get; set; } = "";
     public string GameDirectory { get; set; } = "";
     public int MaximumRamMb { get; set; } = 2048;
     public bool FpsBoost { get; set; }
