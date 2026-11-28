@@ -13,6 +13,7 @@ using CmlLib.Core.Auth;
 using CmlLib.Core.ProcessBuilder;
 using CmlLib.Core.ModLoaders.FabricMC;
 using CmlLib.Core.Installer.Forge;
+using CmlLib.Core.Installer.NeoForge;
 using CmlLib.Core.Installers;
 using CmlLib.Core.ModLoaders.QuiltMC;
 
@@ -190,10 +191,11 @@ internal sealed class MainForm : Form
         ram.Maximum = 8192;
         ram.Increment = 256;
         ram.Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
-        gameLoader.Items.AddRange(new object[] { "Fabric", "Forge", "Quilt", "Vanilla" });
+        gameLoader.Items.AddRange(new object[] { "Fabric", "Forge", "NeoForge", "Quilt", "Vanilla" });
         gameLoader.SelectedItem = settings.ModLoader switch
         {
             "forge" => "Forge",
+            "neoforge" => "NeoForge",
             "quilt" => "Quilt",
             "vanilla" => "Vanilla",
             _ => "Fabric"
@@ -227,106 +229,32 @@ internal sealed class MainForm : Form
 
     static Bitmap LoadHeroArt()
     {
-        const int width = 1600;
-        const int height = 360;
-        var bitmap = new Bitmap(width, height);
-        using var graphics = Graphics.FromImage(bitmap);
-        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
-        graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-
-        using (var sky = new System.Drawing.Drawing2D.LinearGradientBrush(
-            new Rectangle(0, 0, width, height),
-            Color.FromArgb(28, 53, 78),
-            Color.FromArgb(118, 147, 151),
-            90f))
+        try
         {
-            graphics.FillRectangle(sky, 0, 0, width, height);
-        }
+            var assembly = typeof(MainForm).Assembly;
+            var resourceName = assembly.GetManifestResourceNames()
+                .FirstOrDefault(name => name.EndsWith("novacraft-hero.jpg", StringComparison.OrdinalIgnoreCase));
+            if (resourceName is null)
+                throw new InvalidOperationException("Встроенная иллюстрация NovaCraft не найдена.");
 
-        void Polygon(Color color, params Point[] points)
+            using var stream = assembly.GetManifestResourceStream(resourceName)
+                ?? throw new InvalidOperationException("Не удалось открыть встроенную иллюстрацию NovaCraft.");
+            using var source = Image.FromStream(stream, useEmbeddedColorManagement: true, validateImageData: true);
+            return new Bitmap(source);
+        }
+        catch (Exception ex)
         {
-            using var brush = new SolidBrush(color);
-            graphics.FillPolygon(brush, points);
+            AppDiagnostics.Report(ex, "HeroArt");
+            var fallback = new Bitmap(1200, 369);
+            using var graphics = Graphics.FromImage(fallback);
+            using var gradient = new System.Drawing.Drawing2D.LinearGradientBrush(
+                new Rectangle(0, 0, fallback.Width, fallback.Height),
+                Color.FromArgb(22, 38, 53),
+                Color.FromArgb(48, 66, 75),
+                0f);
+            graphics.FillRectangle(gradient, 0, 0, fallback.Width, fallback.Height);
+            return fallback;
         }
-
-        using (var sun = new SolidBrush(Color.FromArgb(231, 211, 157)))
-            graphics.FillRectangle(sun, 1240, 48, 72, 72);
-        using (var sunHighlight = new SolidBrush(Color.FromArgb(70, 255, 244, 203)))
-            graphics.FillRectangle(sunHighlight, 1250, 58, 52, 52);
-
-        Polygon(Color.FromArgb(95, 115, 124),
-            new Point(0, 240), new Point(116, 190), new Point(210, 213),
-            new Point(330, 134), new Point(454, 205), new Point(566, 153),
-            new Point(676, 218), new Point(826, 122), new Point(1005, 218),
-            new Point(1140, 170), new Point(1278, 224), new Point(1424, 156),
-            new Point(1600, 219), new Point(1600, 360), new Point(0, 360));
-
-        Polygon(Color.FromArgb(176, 188, 184),
-            new Point(273, 171), new Point(330, 134), new Point(384, 164),
-            new Point(354, 158), new Point(330, 145), new Point(305, 162));
-        Polygon(Color.FromArgb(184, 194, 184),
-            new Point(758, 159), new Point(826, 122), new Point(888, 166),
-            new Point(854, 156), new Point(826, 135), new Point(800, 154));
-        Polygon(Color.FromArgb(171, 186, 181),
-            new Point(1368, 183), new Point(1424, 156), new Point(1483, 190),
-            new Point(1450, 182), new Point(1424, 166), new Point(1398, 184));
-
-        Polygon(Color.FromArgb(65, 101, 91),
-            new Point(0, 270), new Point(192, 233), new Point(376, 269),
-            new Point(552, 224), new Point(740, 267), new Point(920, 226),
-            new Point(1110, 265), new Point(1300, 220), new Point(1480, 263),
-            new Point(1600, 240), new Point(1600, 360), new Point(0, 360));
-
-        for (var i = 0; i < 13; i++)
-        {
-            var x = 32 + i * 126;
-            var y = 280 + (i % 3) * 8;
-            using var leaves = new SolidBrush(Color.FromArgb(30 + (i % 2) * 8, 57, 55));
-            using var trunk = new SolidBrush(Color.FromArgb(78, 62, 47));
-            graphics.FillRectangle(leaves, x - 19, y - 57, 38, 24);
-            graphics.FillRectangle(leaves, x - 13, y - 76, 26, 28);
-            graphics.FillRectangle(leaves, x - 7, y - 92, 14, 25);
-            graphics.FillRectangle(trunk, x - 4, y - 33, 8, 38);
-        }
-
-        Polygon(Color.FromArgb(76, 123, 76),
-            new Point(0, 290), new Point(210, 275), new Point(400, 300),
-            new Point(596, 278), new Point(805, 301), new Point(1012, 280),
-            new Point(1212, 301), new Point(1400, 276), new Point(1600, 292),
-            new Point(1600, 360), new Point(0, 360));
-        Polygon(Color.FromArgb(102, 78, 58),
-            new Point(0, 323), new Point(210, 308), new Point(400, 333),
-            new Point(596, 310), new Point(805, 334), new Point(1012, 312),
-            new Point(1212, 334), new Point(1400, 309), new Point(1600, 325),
-            new Point(1600, 360), new Point(0, 360));
-
-        using (var path = new SolidBrush(Color.FromArgb(148, 124, 91)))
-        {
-            graphics.FillPolygon(path, new[]
-            {
-                new Point(690, 360), new Point(795, 316), new Point(902, 316),
-                new Point(1010, 360)
-            });
-        }
-
-        void Cube(int x, int y, int size, Color top, Color left, Color right)
-        {
-            Polygon(top, new Point(x, y), new Point(x + size / 2, y - size / 4),
-                new Point(x + size, y), new Point(x + size / 2, y + size / 4));
-            Polygon(left, new Point(x, y), new Point(x + size / 2, y + size / 4),
-                new Point(x + size / 2, y + size * 3 / 4), new Point(x, y + size / 2));
-            Polygon(right, new Point(x + size / 2, y + size / 4), new Point(x + size, y),
-                new Point(x + size, y + size / 2), new Point(x + size / 2, y + size * 3 / 4));
-        }
-
-        Cube(1358, 292, 58, Color.FromArgb(124, 151, 88),
-            Color.FromArgb(62, 106, 66), Color.FromArgb(48, 87, 57));
-        Cube(1418, 310, 42, Color.FromArgb(142, 111, 80),
-            Color.FromArgb(97, 69, 53), Color.FromArgb(74, 53, 43));
-        Cube(1298, 315, 36, Color.FromArgb(132, 157, 94),
-            Color.FromArgb(75, 111, 67), Color.FromArgb(56, 90, 57));
-
-        return bitmap;
     }
 
     static void RoundCorners(Control control, int radius = 14)
@@ -1044,7 +972,7 @@ internal sealed class MainForm : Form
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 228));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 270));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var hero = new Panel
@@ -1058,7 +986,7 @@ internal sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             Image = LoadHeroArt(),
-            SizeMode = PictureBoxSizeMode.StretchImage,
+            SizeMode = PictureBoxSizeMode.Zoom,
             BackColor = Color.FromArgb(31, 48, 62)
         };
         hero.Controls.Add(artwork);
@@ -1665,8 +1593,8 @@ internal sealed class MainForm : Form
 
         modLoader.DropDownStyle = ComboBoxStyle.DropDownList;
         modLoader.Items.Clear();
-        modLoader.Items.AddRange(new object[] { "Fabric", "Forge", "Quilt" });
-        modLoader.SelectedItem = settings.ModLoader switch { "forge" => "Forge", "quilt" => "Quilt", _ => "Fabric" };
+        modLoader.Items.AddRange(new object[] { "Fabric", "Forge", "NeoForge", "Quilt" });
+        modLoader.SelectedItem = settings.ModLoader switch { "forge" => "Forge", "neoforge" => "NeoForge", "quilt" => "Quilt", _ => "Fabric" };
         modLoader.SetBounds(534, 78, 130, 38);
 
         var sort = new ComboBox
@@ -1701,7 +1629,7 @@ internal sealed class MainForm : Form
         sort.SelectedIndexChanged += async (_, _) => await Reload();
         modLoader.SelectedIndexChanged += (_, _) =>
         {
-            settings.ModLoader = modLoader.SelectedItem?.ToString() switch { "Forge" => "forge", "Quilt" => "quilt", _ => "fabric" };
+            settings.ModLoader = modLoader.SelectedItem?.ToString() switch { "Forge" => "forge", "NeoForge" => "neoforge", "Quilt" => "quilt", _ => "fabric" };
             if (gameLoader.Items.Contains(modLoader.SelectedItem)) gameLoader.SelectedItem = modLoader.SelectedItem;
             SettingsService.Save(settings);
         };
@@ -1891,7 +1819,9 @@ internal sealed class MainForm : Form
             homeQuickLoader,
             SaveSettings,
             message => status.Text = message,
-            LaunchAsync);
+            LaunchAsync,
+            ChooseAndImportMrpackAsync,
+            ExportBuildMrpackAsync);
 
     TabPage NewsPage()
     {
@@ -2891,39 +2821,128 @@ internal sealed class MainForm : Form
         }
     }
 
+    string? GetActiveBuildLoaderVersion(string minecraftVersion, string loader)
+    {
+        if (string.IsNullOrWhiteSpace(settings.ActiveBuildId))
+            return null;
+
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var store = new BuildProfileStore(Path.Combine(root, "builds.json"));
+        var build = store.Load().FirstOrDefault(item =>
+            string.Equals(item.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(item.MinecraftVersion, minecraftVersion, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(LoaderIds.Normalize(item.Loader), LoaderIds.Normalize(loader), StringComparison.Ordinal));
+        return string.IsNullOrWhiteSpace(build?.LoaderVersion) ? null : build.LoaderVersion.Trim();
+    }
+
+    void RecordActiveBuildLoaderVersion(string minecraftVersion, string loader, string installedId, string? requestedVersion)
+    {
+        if (string.IsNullOrWhiteSpace(settings.ActiveBuildId))
+            return;
+
+        var actualVersion = requestedVersion;
+        if (string.IsNullOrWhiteSpace(actualVersion))
+        {
+            var prefix = loader switch
+            {
+                "fabric" => "fabric-loader-",
+                "forge" => minecraftVersion + "-forge-",
+                "neoforge" => minecraftVersion + "-neoforge-",
+                "quilt" => "quilt-loader-",
+                _ => ""
+            };
+            if (prefix.Length > 0 && installedId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                actualVersion = installedId[prefix.Length..];
+                if (loader is "fabric" or "quilt")
+                {
+                    var suffix = "-" + minecraftVersion;
+                    if (actualVersion.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                        actualVersion = actualVersion[..^suffix.Length];
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(actualVersion) || actualVersion.Length > 128)
+            return;
+
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var store = new BuildProfileStore(Path.Combine(root, "builds.json"));
+        var builds = store.Load().ToList();
+        var active = builds.FirstOrDefault(item =>
+            string.Equals(item.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase));
+        if (active is null)
+            return;
+
+        active.LoaderVersion = actualVersion.Trim();
+        store.Save(builds);
+        var instanceStore = new InstanceStore(root);
+        var instance = instanceStore.Load(active.Id);
+        if (instance is not null)
+        {
+            instance.LoaderVersion = actualVersion.Trim();
+            instanceStore.Save(instance);
+        }
+    }
+
     async Task<string> InstallSelectedLoaderAsync(string vanillaVersion)
     {
-        var loaderName = settings.ModLoader;
+        var loaderName = LoaderIds.Normalize(settings.ModLoader);
         if (loaderName == "vanilla")
         {
             await GetLauncher().InstallAsync(vanillaVersion);
             return vanillaVersion;
         }
 
-        WriteLog("Установка " + loaderName + " для Minecraft " + vanillaVersion);
+        var requestedLoaderVersion = GetActiveBuildLoaderVersion(vanillaVersion, loaderName);
+        WriteLog("Установка " + loaderName + " для Minecraft " + vanillaVersion +
+                 (requestedLoaderVersion is null ? " (рекомендуемая версия)" : " / " + requestedLoaderVersion));
         string installedId;
         var path = GetMinecraftPath();
+
         if (loaderName == "fabric")
         {
             var fabric = new FabricInstaller(http);
-            installedId = await fabric.Install(vanillaVersion, path);
+            installedId = requestedLoaderVersion is null
+                ? await fabric.Install(vanillaVersion, path)
+                : await fabric.Install(vanillaVersion, requestedLoaderVersion, path);
         }
         else if (loaderName == "forge")
         {
             var forge = new ForgeInstaller(GetLauncher());
-            installedId = await forge.Install(vanillaVersion, new ForgeInstallOptions
+            var options = new ForgeInstallOptions
             {
                 InstallerOutput = new Progress<string>(line => WriteLog(line))
-            });
+            };
+            installedId = requestedLoaderVersion is null
+                ? await forge.Install(vanillaVersion, options)
+                : await forge.Install(vanillaVersion, requestedLoaderVersion, options);
         }
         else if (loaderName == "quilt")
         {
             var quilt = new QuiltInstaller(http);
-            installedId = await quilt.Install(vanillaVersion, path);
+            installedId = requestedLoaderVersion is null
+                ? await quilt.Install(vanillaVersion, path)
+                : await quilt.Install(vanillaVersion, requestedLoaderVersion, path);
         }
-        else throw new InvalidOperationException("Неизвестный загрузчик.");
+        else if (loaderName == "neoforge")
+        {
+            var neoForge = new NeoForgeInstaller(GetLauncher());
+            installedId = requestedLoaderVersion is null
+                ? await neoForge.Install(vanillaVersion)
+                : await neoForge.Install(vanillaVersion, requestedLoaderVersion);
+        }
+        else
+        {
+            throw new InvalidOperationException("Неизвестный загрузчик: " + loaderName);
+        }
 
         await GetLauncher().InstallAsync(installedId);
+        RecordActiveBuildLoaderVersion(vanillaVersion, loaderName, installedId, requestedLoaderVersion);
         WriteLog("Загрузчик установлен: " + installedId);
         return installedId;
     }
@@ -3602,7 +3621,7 @@ internal sealed class MainForm : Form
         }
         settings.GameDirectory = requestedGameDirectory;
         settings.LastVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
-        settings.ModLoader = gameLoader.SelectedItem?.ToString() switch { "Forge" => "forge", "Quilt" => "quilt", "Vanilla" => "vanilla", _ => "fabric" };
+        settings.ModLoader = gameLoader.SelectedItem?.ToString() switch { "Forge" => "forge", "NeoForge" => "neoforge", "Quilt" => "quilt", "Vanilla" => "vanilla", _ => "fabric" };
         settings.ScreenWidth = (int)(widthInput?.Value ?? settings.ScreenWidth);
         settings.ScreenHeight = (int)(heightInput?.Value ?? settings.ScreenHeight);
         settings.FullScreen = fullScreenInput?.Checked ?? settings.FullScreen;
