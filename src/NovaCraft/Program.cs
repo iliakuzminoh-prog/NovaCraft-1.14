@@ -152,6 +152,8 @@ internal sealed class MainForm : Form
     ComboBox? homeQuickVersion;
     bool versionsLoading;
     Button? profileHeaderButton;
+    ComboBox? homeQuickLoader;
+    Button? homeQuickPlay;
     readonly HttpClient http = new(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromMinutes(3) };
 
     public MainForm()
@@ -506,10 +508,70 @@ internal sealed class MainForm : Form
         CreateTabbedHub(
             "Диагностика",
             ("Проверка", DiagnosticsPage),
+            ("Журнал", LogPage),
             ("Производительность", PerformancePage),
             ("Серверы", ServersPage),
             ("Музыка", MusicPage),
             ("Новости", NewsPage));
+
+    TabPage LogPage()
+    {
+        var page = new TabPage("Журнал")
+        {
+            BackColor = Color.FromArgb(13, 16, 25),
+            Padding = new Padding(14)
+        };
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var copy = ModernButton("Скопировать журнал", 176, 36);
+        copy.Anchor = AnchorStyles.Left;
+        copy.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(log.Text))
+            {
+                Clipboard.SetText(log.Text);
+                status.Text = "Журнал скопирован";
+            }
+        };
+
+        var view = new RichTextBox
+        {
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            DetectUrls = true,
+            WordWrap = false,
+            BackColor = Color.FromArgb(17, 22, 34),
+            ForeColor = Color.FromArgb(204, 214, 231),
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Consolas", 9),
+            Text = log.Text
+        };
+
+        log.TextChanged += (_, _) =>
+        {
+            if (view.IsDisposed)
+                return;
+
+            view.Text = log.Text;
+            view.SelectionStart = view.TextLength;
+            view.ScrollToCaret();
+        };
+
+        layout.Controls.Add(copy, 0, 0);
+        layout.Controls.Add(view, 0, 1);
+        page.Controls.Add(layout);
+        return page;
+    }
 
     void BuildUi()
     {
@@ -947,6 +1009,7 @@ internal sealed class MainForm : Form
         };
         quickLoader.Items.AddRange(new object[] { "Fabric", "Forge", "Quilt", "Vanilla" });
         quickLoader.SelectedItem = gameLoader.SelectedItem?.ToString() ?? "Fabric";
+        homeQuickLoader = quickLoader;
 
         var quickStatus = new Label
         {
@@ -958,6 +1021,7 @@ internal sealed class MainForm : Form
             Margin = new Padding(0, 0, 8, 0)
         };
         var quickPlay = ModernButton("▶  Запустить", 142, 36);
+        homeQuickPlay = quickPlay;
         quickPlay.Dock = DockStyle.Right;
         quickPlay.Margin = new Padding(0, 0, 0, 2);
         quickPlay.Click += async (_, _) =>
@@ -1270,6 +1334,26 @@ internal sealed class MainForm : Form
                 return;
 
             var selected = visibleVersions[selectedIndex];
+
+            if ((selected.Type == "old_alpha" || selected.Type == "old_beta") &&
+                settings.ModLoader != "vanilla")
+            {
+                var switchToVanilla = MessageBox.Show(
+                    "Это историческая Alpha/Beta-версия. Fabric, Forge и Quilt для неё не подходят. " +
+                    "Переключить загрузчик на Vanilla?",
+                    "Историческая версия Minecraft",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning);
+
+                if (switchToVanilla != DialogResult.Yes)
+                    return;
+
+                settings.ModLoader = "vanilla";
+                gameLoader.SelectedItem = "Vanilla";
+                if (homeQuickLoader is { IsDisposed: false })
+                    homeQuickLoader.SelectedItem = "Vanilla";
+            }
+
             if (!version.Items.Contains(selected.Id))
                 version.Items.Add(selected.Id);
 
@@ -3135,7 +3219,18 @@ internal sealed class MainForm : Form
         return launcher;
     }
 
-    void SetBusy(bool busy,string? message=null){play.Enabled=!busy;install.Enabled=!busy;Cursor=busy?Cursors.WaitCursor:Cursors.Default;if(message!=null)status.Text=message;}
+    void SetBusy(bool busy, string? message = null)
+    {
+        play.Enabled = !busy;
+        install.Enabled = !busy;
+
+        if (homeQuickPlay is { IsDisposed: false })
+            homeQuickPlay.Enabled = !busy;
+
+        Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
+        if (message != null)
+            status.Text = message;
+    }
     bool IsKnownLaunchError(Exception ex)
     {
         var message = ex.ToString();
