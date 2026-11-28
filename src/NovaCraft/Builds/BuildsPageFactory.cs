@@ -325,8 +325,9 @@ internal static class BuildsPageFactory
             using var dialog = new Form
             {
                 Text = "Настройки сборки",
-                Width = 500,
-                Height = 330,
+                Width = 560,
+                Height = 430,
+                MinimumSize = new Size(520, 390),
                 StartPosition = FormStartPosition.CenterParent,
                 BackColor = Color.FromArgb(18, 20, 31),
                 ForeColor = Color.White,
@@ -339,48 +340,220 @@ internal static class BuildsPageFactory
                 Dock = DockStyle.Fill,
                 Padding = new Padding(18),
                 ColumnCount = 2,
-                RowCount = 5
+                RowCount = 7,
+                BackColor = Color.Transparent
             };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            for (var row = 0; row < 6; row++)
+                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-            var buildName = new TextBox { Text = build.Name, Dock = DockStyle.Fill };
-            var ram = new NumericUpDown { Minimum = 512, Maximum = 32768, Increment = 256, Value = Math.Clamp(build.MaximumRamMb, 512, 32768), Dock = DockStyle.Fill };
-            var fps = new CheckBox { Text = "Включить FPS Boost", Checked = build.FpsBoost, AutoSize = true };
-            var path = new TextBox { Text = build.GameDirectory, ReadOnly = true, Dock = DockStyle.Fill };
-            var ok = new Button { Text = "Сохранить", DialogResult = DialogResult.OK, AutoSize = true };
-            var cancel = new Button { Text = "Отмена", DialogResult = DialogResult.Cancel, AutoSize = true };
+            var buildName = new TextBox { Text = build.Name, Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, 10) };
 
-            layout.Controls.Add(new Label { Text = "Название", AutoSize = true }, 0, 0);
-            layout.Controls.Add(buildName, 1, 0);
-            layout.Controls.Add(new Label { Text = "ОЗУ, МБ", AutoSize = true }, 0, 1);
-            layout.Controls.Add(ram, 1, 1);
-            layout.Controls.Add(new Label { Text = "FPS", AutoSize = true }, 0, 2);
-            layout.Controls.Add(fps, 1, 2);
-            layout.Controls.Add(new Label { Text = "Папка", AutoSize = true }, 0, 3);
-            layout.Controls.Add(path, 1, 3);
+            var versionChoice = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Dock = DockStyle.Top,
+                IntegralHeight = false,
+                MaxDropDownItems = 18,
+                Margin = new Padding(0, 0, 0, 10),
+                AutoCompleteMode = AutoCompleteMode.SuggestAppend,
+                AutoCompleteSource = AutoCompleteSource.ListItems
+            };
+            foreach (var item in version.Items)
+            {
+                var id = item?.ToString();
+                if (!string.IsNullOrWhiteSpace(id) && !versionChoice.Items.Contains(id))
+                    versionChoice.Items.Add(id);
+            }
+            if (!versionChoice.Items.Contains(build.MinecraftVersion))
+                versionChoice.Items.Add(build.MinecraftVersion);
+            versionChoice.SelectedItem = build.MinecraftVersion;
 
-            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true };
-            buttons.Controls.Add(cancel);
-            buttons.Controls.Add(ok);
-            layout.Controls.Add(buttons, 1, 4);
+            var loaderChoice = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Dock = DockStyle.Top,
+                IntegralHeight = false,
+                Margin = new Padding(0, 0, 0, 10)
+            };
+            loaderChoice.Items.AddRange(new object[] { "Fabric", "Forge", "Quilt", "Vanilla" });
+            var currentLoader = build.Loader.Trim().ToLowerInvariant();
+            var supportedCurrentLoader = new[] { "vanilla", "fabric", "forge", "quilt" }
+                .Contains(currentLoader, StringComparer.Ordinal);
+            var unsupportedLoaderLabel = "Не подключён: " + build.DisplayLoader;
+            if (supportedCurrentLoader)
+                loaderChoice.SelectedItem = LoaderIds.ToDisplay(currentLoader);
+            else
+            {
+                loaderChoice.Items.Add(unsupportedLoaderLabel);
+                loaderChoice.SelectedItem = unsupportedLoaderLabel;
+            }
+
+            var loaderWarning = new Label
+            {
+                Text = supportedCurrentLoader
+                    ? "Смена версии или загрузчика создаст отдельную папку. Текущие миры, моды и настройки останутся в прежней сборке."
+                    : "Этот профиль использует загрузчик, для которого пока нет рабочего пути установки. Его можно оставить без изменений или явно выбрать поддерживаемый загрузчик.",
+                AutoSize = true,
+                MaximumSize = new Size(360, 0),
+                ForeColor = Color.FromArgb(218, 180, 118),
+                Margin = new Padding(0, 0, 0, 10)
+            };
+
+            var ramInput = new NumericUpDown
+            {
+                Minimum = 512,
+                Maximum = 32768,
+                Increment = 256,
+                Value = Math.Clamp(build.MaximumRamMb, 512, 32768),
+                Dock = DockStyle.Top,
+                Margin = new Padding(0, 0, 0, 10)
+            };
+            var fps = new CheckBox
+            {
+                Text = "Включить FPS Boost",
+                Checked = build.FpsBoost,
+                AutoSize = true,
+                ForeColor = Color.White,
+                Margin = new Padding(0, 3, 0, 10)
+            };
+            var path = new TextBox
+            {
+                Text = build.GameDirectory,
+                ReadOnly = true,
+                Dock = DockStyle.Top,
+                Margin = new Padding(0, 0, 0, 10)
+            };
+
+            void AddRow(string caption, Control control, int row)
+            {
+                var label = new Label
+                {
+                    Text = caption,
+                    AutoSize = true,
+                    ForeColor = Color.FromArgb(184, 194, 212),
+                    Margin = new Padding(0, 7, 8, 10),
+                    Anchor = AnchorStyles.Left
+                };
+                layout.Controls.Add(label, 0, row);
+                layout.Controls.Add(control, 1, row);
+            }
+
+            AddRow("Название", buildName, 0);
+            AddRow("Minecraft", versionChoice, 1);
+            AddRow("Загрузчик", loaderChoice, 2);
+            layout.Controls.Add(loaderWarning, 1, 3);
+            AddRow("ОЗУ, МБ", ramInput, 4);
+            AddRow("Производительность", fps, 5);
+            AddRow("Папка игры", path, 6);
+
+            var footer = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 48,
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = false,
+                Padding = new Padding(0, 7, 0, 0),
+                BackColor = Color.Transparent
+            };
+            var ok = new Button { Text = "Сохранить", Width = 112, Height = 32, FlatStyle = FlatStyle.Flat };
+            var cancel = new Button { Text = "Отмена", Width = 92, Height = 32, FlatStyle = FlatStyle.Flat, DialogResult = DialogResult.Cancel };
+            ok.Click += (_, _) =>
+            {
+                if (string.IsNullOrWhiteSpace(buildName.Text))
+                {
+                    MessageBox.Show("Название не может быть пустым.", "NovaCraft", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                if (versionChoice.SelectedItem is null || loaderChoice.SelectedItem is null)
+                {
+                    MessageBox.Show("Выбери версию Minecraft и загрузчик.", "NovaCraft", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                var selectedLoaderLabel = loaderChoice.SelectedItem.ToString() ?? "";
+                var keepsUnsupportedLoader = selectedLoaderLabel == unsupportedLoaderLabel;
+                var selectedVersion = versionChoice.SelectedItem.ToString()!;
+                var pairingChanged = !string.Equals(selectedVersion, build.MinecraftVersion, StringComparison.OrdinalIgnoreCase) ||
+                                     (!keepsUnsupportedLoader &&
+                                      !string.Equals(LoaderIds.FromDisplay(selectedLoaderLabel), currentLoader, StringComparison.Ordinal));
+
+                if (keepsUnsupportedLoader && pairingChanged)
+                {
+                    MessageBox.Show(
+                        "Нельзя менять версию, сохраняя неподдерживаемый загрузчик: NovaCraft пока не умеет устанавливать его. Выбери Fabric, Forge, Quilt или Vanilla.",
+                        "Загрузчик не поддерживается",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                    return;
+                }
+
+                try
+                {
+                    var previousId = build.Id;
+                    if (pairingChanged)
+                    {
+                        var selectedLoader = keepsUnsupportedLoader
+                            ? currentLoader
+                            : LoaderIds.FromDisplay(selectedLoaderLabel);
+                        store.ChangeVersionAndLoader(
+                            builds,
+                            build,
+                            selectedVersion,
+                            selectedLoader,
+                            instanceStore,
+                            buildName.Text.Trim());
+
+                        if (string.Equals(settings.ActiveBuildId, previousId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!version.Items.Contains(build.MinecraftVersion))
+                                version.Items.Add(build.MinecraftVersion);
+                            version.SelectedItem = build.MinecraftVersion;
+
+                            var loaderDisplay = LoaderIds.ToDisplay(build.Loader);
+                            if (gameLoader.Items.Contains(loaderDisplay))
+                                gameLoader.SelectedItem = loaderDisplay;
+                            if (homeQuickVersion is { IsDisposed: false })
+                            {
+                                if (!homeQuickVersion.Items.Contains(build.MinecraftVersion))
+                                    homeQuickVersion.Items.Add(build.MinecraftVersion);
+                                homeQuickVersion.SelectedItem = build.MinecraftVersion;
+                            }
+                            if (homeQuickLoader is { IsDisposed: false } && homeQuickLoader.Items.Contains(loaderDisplay))
+                                homeQuickLoader.SelectedItem = loaderDisplay;
+                            gameDir.Text = build.GameDirectory;
+                            BuildProfileLaunch.Apply(settings, build);
+                        }
+                    }
+                    else
+                    {
+                        build.Name = buildName.Text.Trim();
+                    }
+
+                    build.MaximumRamMb = (int)ramInput.Value;
+                    build.FpsBoost = fps.Checked;
+                    dialog.DialogResult = DialogResult.OK;
+                    dialog.Close();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(
+                        "Не удалось изменить сборку. Старая папка не удалялась.\n\n" + ex.Message,
+                        "NovaCraft",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                }
+            };
+            footer.Controls.Add(cancel);
+            footer.Controls.Add(ok);
             dialog.Controls.Add(layout);
+            dialog.Controls.Add(footer);
             dialog.AcceptButton = ok;
             dialog.CancelButton = cancel;
 
-            if (dialog.ShowDialog(p.FindForm()) != DialogResult.OK)
-                return false;
-
-            if (string.IsNullOrWhiteSpace(buildName.Text))
-            {
-                MessageBox.Show("Название не может быть пустым.", "NovaCraft", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
-
-            build.Name = buildName.Text.Trim();
-            build.MaximumRamMb = (int)ram.Value;
-            build.FpsBoost = fps.Checked;
-            return true;
+            return dialog.ShowDialog(p.FindForm()) == DialogResult.OK;
         }
 
         void MigrateLegacyProfiles()

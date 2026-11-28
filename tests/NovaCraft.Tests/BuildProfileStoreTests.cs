@@ -1,4 +1,5 @@
 using NovaCraft.Builds;
+using NovaCraft.Services;
 
 namespace NovaCraft.Tests;
 
@@ -62,6 +63,75 @@ public sealed class BuildProfileStoreTests
         Assert.Equal("Fabric 1.21.1", build.Name);
         Assert.Equal("fabric", build.Loader);
         Assert.Equal(3072, build.MaximumRamMb);
+    }
+
+    [Fact]
+    public void ChangeVersionAndLoader_ArchivesOldInstanceAndCreatesSeparateFolder()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var instanceStore = new InstanceStore(Path.Combine(temp.Path, "NovaCraftData"));
+        var oldInstance = instanceStore.Create("Основная", "1.21.1", "fabric");
+        var oldGameDirectory = instanceStore.GameDir(oldInstance);
+        Directory.CreateDirectory(Path.Combine(oldGameDirectory, "mods"));
+        var markerFile = Path.Combine(oldGameDirectory, "mods", "keep-this-mod.jar");
+        File.WriteAllText(markerFile, "preserve");
+
+        var build = new BuildProfile
+        {
+            Id = oldInstance.Id,
+            Name = "Основная",
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric",
+            GameDirectory = oldGameDirectory,
+            MaximumRamMb = 4096,
+            FpsBoost = true,
+            Favorite = true
+        };
+        var builds = new List<BuildProfile> { build };
+
+        var archived = store.ChangeVersionAndLoader(
+            builds, build, "1.21.4", "forge", instanceStore, "Основная — новая");
+
+        Assert.Equal(2, builds.Count);
+        Assert.NotSame(build, archived);
+        Assert.Equal(oldInstance.Id, archived.Id);
+        Assert.Equal(oldGameDirectory, archived.GameDirectory);
+        Assert.Equal("1.21.1", archived.MinecraftVersion);
+        Assert.Equal("fabric", archived.Loader);
+        Assert.Equal("Основная — новая", build.Name);
+        Assert.Equal("1.21.4", build.MinecraftVersion);
+        Assert.Equal("forge", build.Loader);
+        Assert.NotEqual(oldGameDirectory, build.GameDirectory);
+        Assert.NotEqual(oldInstance.Id, build.Id);
+        Assert.True(File.Exists(markerFile));
+        Assert.Contains(instanceStore.List(), item => item.Id == build.Id);
+    }
+
+    [Fact]
+    public void ChangeVersionAndLoader_RejectsUnsupportedLoaderWithoutChangingBuild()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var instanceStore = new InstanceStore(Path.Combine(temp.Path, "NovaCraftData"));
+        var originalInstance = instanceStore.Create("Основная", "1.21.1", "fabric");
+        var build = new BuildProfile
+        {
+            Id = originalInstance.Id,
+            Name = "Основная",
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric",
+            GameDirectory = instanceStore.GameDir(originalInstance)
+        };
+        var builds = new List<BuildProfile> { build };
+
+        Assert.Throws<NotSupportedException>(() =>
+            store.ChangeVersionAndLoader(builds, build, "1.21.4", "neoforge", instanceStore));
+
+        Assert.Single(builds);
+        Assert.Equal(originalInstance.Id, build.Id);
+        Assert.Equal("1.21.1", build.MinecraftVersion);
+        Assert.Equal("fabric", build.Loader);
     }
 
     [Fact]

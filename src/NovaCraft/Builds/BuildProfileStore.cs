@@ -1,3 +1,4 @@
+using NovaCraft.Services;
 using System.Text.Json;
 
 namespace NovaCraft.Builds;
@@ -103,6 +104,90 @@ public sealed class BuildProfileStore
         };
 
         return Add(builds, copy);
+    }
+
+    /// <summary>
+    /// Changes a build's Minecraft version/loader without mixing files between combinations.
+    /// The previous profile is retained as an archived build; its game directory is never moved or deleted.
+    /// </summary>
+    public BuildProfile ChangeVersionAndLoader(
+        ICollection<BuildProfile> builds,
+        BuildProfile build,
+        string minecraftVersion,
+        string loader,
+        InstanceStore instanceStore,
+        string? newName = null)
+    {
+        ArgumentNullException.ThrowIfNull(builds);
+        ArgumentNullException.ThrowIfNull(build);
+        ArgumentNullException.ThrowIfNull(instanceStore);
+
+        if (!builds.Any(item => ReferenceEquals(item, build)))
+            throw new InvalidOperationException("The build must belong to the supplied collection.");
+
+        var normalizedVersion = minecraftVersion?.Trim() ?? string.Empty;
+        var normalizedLoader = loader?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(normalizedVersion) || normalizedVersion.Length > 128)
+            throw new ArgumentException("Minecraft version is empty or too long.", nameof(minecraftVersion));
+
+        var supportedLoaders = new[] { "vanilla", "fabric", "forge", "quilt" };
+        if (!supportedLoaders.Contains(normalizedLoader, StringComparer.Ordinal))
+            throw new NotSupportedException($"The launcher does not currently install loader '{loader}'.");
+
+        if (string.Equals(build.MinecraftVersion, normalizedVersion, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(build.Loader, normalizedLoader, StringComparison.Ordinal))
+            return build;
+
+        var archivedNameBase = $"{build.Name} — {build.MinecraftVersion} ({build.DisplayLoader})";
+        var archivedName = archivedNameBase;
+        for (var suffix = 2; builds.Any(item =>
+                 !ReferenceEquals(item, build) &&
+                 string.Equals(item.Name, archivedName, StringComparison.OrdinalIgnoreCase)); suffix++)
+        {
+            archivedName = archivedNameBase + $" ({suffix})";
+        }
+
+        var archived = new BuildProfile
+        {
+            Id = build.Id,
+            Name = archivedName,
+            MinecraftVersion = build.MinecraftVersion,
+            Loader = build.Loader,
+            GameDirectory = build.GameDirectory,
+            MaximumRamMb = build.MaximumRamMb,
+            FpsBoost = build.FpsBoost,
+            Favorite = false
+        };
+
+        var targetName = string.IsNullOrWhiteSpace(newName) ? build.Name : newName.Trim();
+        var newInstance = instanceStore.Create(targetName, normalizedVersion, normalizedLoader);
+
+        var previousId = build.Id;
+        var previousName = build.Name;
+        var previousVersion = build.MinecraftVersion;
+        var previousLoader = build.Loader;
+        var previousDirectory = build.GameDirectory;
+        try
+        {
+            build.Id = newInstance.Id;
+            build.Name = targetName;
+            build.MinecraftVersion = normalizedVersion;
+            build.Loader = normalizedLoader;
+            build.GameDirectory = instanceStore.GameDir(newInstance);
+            Add(builds, archived);
+            return archived;
+        }
+        catch
+        {
+            build.Id = previousId;
+            build.Name = previousName;
+            build.MinecraftVersion = previousVersion;
+            build.Loader = previousLoader;
+            build.GameDirectory = previousDirectory;
+            // This instance was just created by this method and has not yet been used.
+            instanceStore.Delete(newInstance.Id);
+            throw;
+        }
     }
 
     public bool Remove(ICollection<BuildProfile> builds, string id)
