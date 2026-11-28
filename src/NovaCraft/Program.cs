@@ -508,10 +508,169 @@ internal sealed class MainForm : Form
     TabPage ToolsHubPage() =>
         CreateTabbedHub(
             "Инструменты",
+            ("Java", JavaPage),
             ("Музыка", MusicPage),
             ("Производительность", PerformancePage),
             ("Серверы", ServersPage),
             ("Новости", NewsPage));
+
+    TabPage JavaPage()
+    {
+        var page = new TabPage("Java")
+        {
+            BackColor = Color.FromArgb(13, 15, 25),
+            Padding = new Padding(24),
+            AutoScroll = true
+        };
+
+        page.Controls.Add(new Label
+        {
+            Text = "JAVA RUNTIME",
+            AutoSize = true,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold),
+            Location = new Point(24, 20)
+        });
+        page.Controls.Add(new Label
+        {
+            Text = "NovaCraft проверяет Java, подходящую выбранной версии Minecraft, и использует runtime CmlLib.",
+            AutoSize = false,
+            Size = new Size(800, 42),
+            ForeColor = Color.FromArgb(160, 170, 195),
+            Location = new Point(27, 64)
+        });
+
+        var selected = new Label
+        {
+            Text = "Выбранная версия: " + (version.SelectedItem?.ToString() ?? settings.LastVersion),
+            AutoSize = true,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold),
+            Location = new Point(28, 126)
+        };
+        page.Controls.Add(selected);
+        version.SelectedIndexChanged += (_, _) =>
+        {
+            if (!selected.IsDisposed)
+                selected.Text = "Выбранная версия: " + (version.SelectedItem?.ToString() ?? settings.LastVersion);
+        };
+
+        var javaPath = new TextBox
+        {
+            ReadOnly = true,
+            Width = 780,
+            Height = 36,
+            Location = new Point(28, 166),
+            BackColor = Color.FromArgb(31, 35, 44),
+            ForeColor = Color.White,
+            BorderStyle = BorderStyle.FixedSingle
+        };
+        page.Controls.Add(javaPath);
+
+        var details = new Label
+        {
+            Text = "Нажми «Проверить runtime». Если нужной Java ещё нет, используй подготовку выбранной версии.",
+            AutoSize = false,
+            Size = new Size(820, 72),
+            ForeColor = Color.FromArgb(176, 188, 207),
+            Location = new Point(28, 218)
+        };
+        page.Controls.Add(details);
+
+        var actions = new FlowLayoutPanel
+        {
+            Location = new Point(24, 306),
+            Width = 820,
+            Height = 58,
+            WrapContents = true,
+            FlowDirection = FlowDirection.LeftToRight,
+            BackColor = Color.Transparent
+        };
+
+        var inspect = ModernButton("Проверить runtime", 190, 42);
+        var prepare = ModernButton("Подготовить Minecraft + Java", 250, 42);
+        var open = ModernButton("Открыть папку", 150, 42);
+        open.Enabled = false;
+
+        async Task InspectJavaAsync(bool prepareVersion)
+        {
+            try
+            {
+                var selectedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+                if (string.IsNullOrWhiteSpace(selectedVersion))
+                    throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+                SaveSettings();
+                SetBusy(true, prepareVersion
+                    ? "Устанавливаю выбранную версию и её Java runtime…"
+                    : "Проверяю Java runtime для выбранной версии…");
+
+                var launchVersion = selectedVersion;
+                if (prepareVersion)
+                    launchVersion = await InstallSelectedLoaderAsync(selectedVersion);
+                else
+                    ResolveActiveInstance();
+
+                var activeLauncher = GetLauncher();
+                var metadata = await activeLauncher.GetVersionAsync(launchVersion);
+                var resolvedJava = await activeLauncher.GetJavaPath(metadata);
+
+                if (string.IsNullOrWhiteSpace(resolvedJava) || !File.Exists(resolvedJava))
+                    resolvedJava = await activeLauncher.GetDefaultJavaPath();
+
+                if (string.IsNullOrWhiteSpace(resolvedJava) || !File.Exists(resolvedJava))
+                    throw new FileNotFoundException(
+                        "CmlLib не обнаружил установленный Java runtime для выбранной версии. Подготовь версию Minecraft.");
+
+                javaPath.Text = Path.GetFullPath(resolvedJava);
+                open.Enabled = true;
+
+                var fileVersion = FileVersionInfo.GetVersionInfo(resolvedJava);
+                var versionText = string.IsNullOrWhiteSpace(fileVersion.ProductVersion)
+                    ? fileVersion.FileVersion ?? "версия не указана"
+                    : fileVersion.ProductVersion;
+
+                details.Text = "Runtime найден. Версия Java: " + versionText +
+                    Environment.NewLine + "Путь получен через CmlLib для версии " + launchVersion + ".";
+                status.Text = "Java runtime проверен";
+            }
+            catch (Exception ex)
+            {
+                Fail("Не удалось проверить Java runtime", ex);
+                details.Text = "Java runtime не подтверждён. Подробности записаны в журнал." +
+                    Environment.NewLine + ex.Message;
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        inspect.Click += async (_, _) => await InspectJavaAsync(false);
+        prepare.Click += async (_, _) => await InspectJavaAsync(true);
+        open.Click += (_, _) =>
+        {
+            var directory = Path.GetDirectoryName(javaPath.Text);
+            if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+                return;
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = directory,
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                Fail("Не удалось открыть папку Java", ex);
+            }
+        };
+
+        actions.Controls.AddRange(new Control[] { inspect, prepare, open });
+        page.Controls.Add(actions);
+        return page;
+    }
 
     TabPage SystemHubPage() =>
         CreateTabbedHub(
