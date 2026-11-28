@@ -3034,7 +3034,7 @@ internal sealed class MainForm : Form
             Padding = new Padding(14)
         };
 
-        icon = new PictureBox
+        var projectIcon = new PictureBox
         {
             Location = new Point(14, 14),
             Size = new Size(70, 70),
@@ -3042,11 +3042,12 @@ internal sealed class MainForm : Form
             BackColor = Color.FromArgb(35, 39, 58),
             Image = CreateProjectPlaceholder(title, projectType)
         };
-        icon.Disposed += (_, _) =>
+        projectIcon.Disposed += (_, _) =>
         {
-            icon.Image?.Dispose();
-            icon.Image = null;
+            projectIcon.Image?.Dispose();
+            projectIcon.Image = null;
         };
+        icon = projectIcon;
 
         var source = new Label
         {
