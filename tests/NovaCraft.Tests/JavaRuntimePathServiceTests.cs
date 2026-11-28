@@ -44,7 +44,8 @@ public sealed class JavaRuntimePathServiceTests
         var java = System.IO.Path.Combine(temp.Path, "javaw.exe");
         File.WriteAllBytes(java, new byte[] { 1 });
 
-        Assert.Equal(Path.GetFullPath(java), JavaRuntimePathService.ValidateCustomPath(""" + java + """));
+        var quotedPath = string.Concat((char)34, java, (char)34);
+        Assert.Equal(Path.GetFullPath(java), JavaRuntimePathService.ValidateCustomPath(quotedPath));
     }
 
     [Fact]
