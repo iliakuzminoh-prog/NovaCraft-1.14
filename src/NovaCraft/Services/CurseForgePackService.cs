@@ -338,9 +338,9 @@ public static class CurseForgePackService
         long expandedBytes = 0;
         foreach (var entry in archive.Entries)
         {
-            var name = entry.FullName.TrimEnd('/');
-            if (name.Length > 0)
-                ValidateRelativePath(name);
+            var zipEntryName = entry.FullName.TrimEnd('/');
+            if (zipEntryName.Length > 0)
+                ValidateRelativePath(zipEntryName);
             if (!names.Add(entry.FullName))
                 throw new InvalidDataException("В ZIP-сборке повторяется путь: " + entry.FullName);
 
