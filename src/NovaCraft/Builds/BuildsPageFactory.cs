@@ -183,7 +183,7 @@ internal static class BuildsPageFactory
             var card = new Panel
             {
                 Width = 360,
-                Height = 232,
+                Height = 250,
                 Margin = new Padding(0, 0, 12, 12),
                 BackColor = Color.FromArgb(25, 28, 45),
                 Padding = new Padding(14)
@@ -232,7 +232,7 @@ internal static class BuildsPageFactory
             var actions = new FlowLayoutPanel
             {
                 Dock = DockStyle.Bottom,
-                Height = 44,
+                Height = 80,
                 WrapContents = true,
                 FlowDirection = FlowDirection.LeftToRight,
                 BackColor = Color.Transparent
@@ -389,8 +389,13 @@ internal static class BuildsPageFactory
                 return;
 
             // Adopt the old game directory in place; never move or delete user files.
-            var legacyMain = instanceStore.MigrateLegacy(
-                settings.GameDirectory, settings.LastVersion, settings.ModLoader);
+            InstanceInfo? legacyMain = null;
+            if (Directory.Exists(settings.GameDirectory) &&
+                Directory.EnumerateFileSystemEntries(settings.GameDirectory).Any())
+            {
+                legacyMain = instanceStore.MigrateLegacy(
+                    settings.GameDirectory, settings.LastVersion, settings.ModLoader);
+            }
             if (legacyMain is not null)
             {
                 builds.Add(new BuildProfile
