@@ -385,29 +385,40 @@ internal static class BuildsPageFactory
 
         void MigrateLegacyProfiles()
         {
-            if (builds.Count > 0 || settings.SavedBuilds.Count == 0)
-                return;
+            var changed = false;
 
-            // Adopt the old game directory in place; never move or delete user files.
-            InstanceInfo? legacyMain = null;
+            // Adopt any legacy game directory not already represented by a saved build.
             if (Directory.Exists(settings.GameDirectory) &&
                 Directory.EnumerateFileSystemEntries(settings.GameDirectory).Any())
             {
-                legacyMain = instanceStore.MigrateLegacy(
-                    settings.GameDirectory, settings.LastVersion, settings.ModLoader);
-            }
-            if (legacyMain is not null)
-            {
-                builds.Add(new BuildProfile
+                var requestedPath = Path.GetFullPath(settings.GameDirectory);
+                var alreadyTracked = builds.Any(build =>
+                    !string.IsNullOrWhiteSpace(build.GameDirectory) &&
+                    string.Equals(
+                        Path.GetFullPath(build.GameDirectory),
+                        requestedPath,
+                        StringComparison.OrdinalIgnoreCase));
+
+                if (!alreadyTracked)
                 {
-                    Id = legacyMain.Id,
-                    Name = "Старая основная папка",
-                    MinecraftVersion = legacyMain.MinecraftVersion,
-                    Loader = legacyMain.Loader,
-                    GameDirectory = instanceStore.GameDir(legacyMain),
-                    MaximumRamMb = settings.MaximumRamMb,
-                    FpsBoost = settings.FpsBoost
-                });
+                    var legacyMain = instanceStore.MigrateLegacy(
+                        settings.GameDirectory, settings.LastVersion, settings.ModLoader);
+                    if (legacyMain is not null &&
+                        !builds.Any(build => string.Equals(build.Id, legacyMain.Id, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        builds.Add(new BuildProfile
+                        {
+                            Id = legacyMain.Id,
+                            Name = "Старая основная папка",
+                            MinecraftVersion = legacyMain.MinecraftVersion,
+                            Loader = legacyMain.Loader,
+                            GameDirectory = instanceStore.GameDir(legacyMain),
+                            MaximumRamMb = settings.MaximumRamMb,
+                            FpsBoost = settings.FpsBoost
+                        });
+                        changed = true;
+                    }
+                }
             }
 
             foreach (var saved in settings.SavedBuilds)
@@ -420,6 +431,12 @@ internal static class BuildsPageFactory
                     continue;
 
                 var normalizedLoader = LoaderIds.Normalize(loader);
+                if (builds.Any(build =>
+                    string.Equals(build.Name, buildName, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(build.MinecraftVersion, buildVersion, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(LoaderIds.Normalize(build.Loader), normalizedLoader, StringComparison.Ordinal)))
+                    continue;
+
                 var instance = instanceStore.Create(buildName, buildVersion, normalizedLoader);
                 builds.Add(new BuildProfile
                 {
@@ -431,11 +448,18 @@ internal static class BuildsPageFactory
                     MaximumRamMb = settings.MaximumRamMb,
                     FpsBoost = settings.FpsBoost
                 });
+                changed = true;
             }
 
-            settings.SavedBuilds.Clear();
-            store.Save(builds);
-            saveSettings();
+            if (settings.SavedBuilds.Count > 0)
+            {
+                settings.SavedBuilds.Clear();
+                saveSettings();
+                changed = true;
+            }
+
+            if (changed)
+                store.Save(builds);
         }
 
         add.Click += (_, _) =>
