@@ -39,7 +39,9 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 - Mod downloads are limited to the official Modrinth CDN over HTTPS, check the JAR/ZIP signature and compare SHA-512 against Modrinth metadata. A matching hash does not prove a mod is safe.
 - Resource-pack and shader cards support ZIP installation into the game directory. Datapack cards install ZIPs into a user-selected world folder after checking for level.dat. These downloads use HTTPS from the official Modrinth CDN and SHA-512 verification.
 - Modpack cards currently open their Modrinth project pages; actual .mrpack import is not implemented.
-- Saved build presets store a name, Minecraft version and loader. They are not isolated game instances and currently share the selected game directory.
+- Build profiles are stored in `%LOCALAPPDATA%\\NovaCraft\\builds.json`; every profile has its own game folder for `mods`, `config`, `saves`, resource packs and shaders. Heavy libraries, versions, assets and Java runtime files are shared to avoid duplicate downloads.
+- Launching a build synchronizes its Minecraft version, loader, RAM, FPS options and game path with the launch controls before starting the game. Manual version/loader changes resolve a matching isolated instance.
+- Existing non-empty legacy game directories are adopted in place as `Старая основная папка`; files are not moved or deleted. Removing a build profile does not delete its instance data. Duplicating a profile creates an empty instance with copied launch settings, not a copy of mods/worlds.
 - Custom OGG background-music resource-pack generation. The generated pack uses a fixed pack format value of 34 (Minecraft 1.21.1), so compatibility with other game versions is not guaranteed. The user must enable the pack in Minecraft's Resource Packs menu.
 - Local PNG skin selection, validation and preview. The selected PNG is stored by profile ID under %LOCALAPPDATA%\\NovaCraft\\skins\\<profileId>.png. It is not uploaded to a server.
 - Optional SkinsRestorer command helper. Other players see the skin only on servers that support the relevant plugin/command and permit the player to use it.
@@ -48,9 +50,9 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 
 ## Not implemented / not verified
 
-- Stage B isolated instances and shared CmlLib storage have not been implemented. Fabric and Forge presets therefore do not yet have separate mods, config, worlds and settings directories.
+- Stage B isolated instances and shared CmlLib storage are now integrated into the build-profile UI and launch path in this branch. Actual Minecraft runtime validation and migration testing against a real user's existing folder still remain necessary.
 - Stage C is partial. Several older sub-pages still use fixed coordinates; the full component/theme migration and 100/125/150% DPI validation have not been completed.
-- Stage D dependency and update management is partial. The centralized download path exists, but the full dependency graph, installed-mod manifest and /version_files/update workflow are not complete.
+- Stage D dependency and update management is partial. Required dependencies for a selected Modrinth mod are resolved for installation, but there is no persistent installed-mod manifest, robust update/rollback manager or complete /version_files/update workflow.
 - Stage E .mrpack import/export is not implemented.
 - Stage F Java installation, worlds/screenshots management and full repair polish are not implemented.
 - Presence in Mojang's manifest does not prove compatibility with every third-party loader or Java runtime.
