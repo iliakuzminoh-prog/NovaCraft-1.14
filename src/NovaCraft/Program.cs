@@ -149,6 +149,7 @@ internal sealed class MainForm : Form
     bool modFeedLoading;
     readonly List<MinecraftVersionEntry> availableVersions = new();
     Action? updateVersionCatalogUi;
+    ComboBox? homeQuickVersion;
     readonly HttpClient http = new(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromMinutes(3) };
 
     public MainForm()
@@ -328,8 +329,12 @@ internal sealed class MainForm : Form
             tabs.TabPages.Add(placeholder);
         }
 
+        bool replacingTab = false;
+
         void EnsureSelectedTabLoaded()
         {
+            if (replacingTab) return;
+
             var index = tabs.SelectedIndex;
             if (index < 0) return;
 
@@ -341,10 +346,18 @@ internal sealed class MainForm : Form
             loaded.Text = caption;
             loaded.Dock = DockStyle.Fill;
 
-            tabs.TabPages.RemoveAt(index);
-            placeholder.Dispose();
-            tabs.TabPages.Insert(index, loaded);
-            tabs.SelectedIndex = index;
+            replacingTab = true;
+            try
+            {
+                tabs.TabPages.RemoveAt(index);
+                placeholder.Dispose();
+                tabs.TabPages.Insert(index, loaded);
+                tabs.SelectedIndex = index;
+            }
+            finally
+            {
+                replacingTab = false;
+            }
         }
 
         tabs.SelectedIndexChanged += (_, _) => EnsureSelectedTabLoaded();
@@ -688,8 +701,19 @@ internal sealed class MainForm : Form
 
         var quick = ModernCard(440, 185, "БЫСТРЫЙ ЗАПУСК", Color.FromArgb(25,28,45));
         var quickVersion = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(18, 42), Width = 250, Height = 32, BackColor = Color.FromArgb(34,37,58), ForeColor = Color.White };
-        quickVersion.Items.Add(settings.LastVersion);
-        quickVersion.SelectedIndex = 0;
+        homeQuickVersion = quickVersion;
+        if (availableVersions.Count > 0)
+        {
+            foreach (var entry in availableVersions)
+                quickVersion.Items.Add(entry.Id);
+        }
+        else
+        {
+            quickVersion.Items.Add(settings.LastVersion);
+        }
+        quickVersion.SelectedItem = quickVersion.Items.Contains(settings.LastVersion)
+            ? settings.LastVersion
+            : quickVersion.Items.Count > 0 ? quickVersion.Items[0] : null;
         var quickLoader = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(18, 82), Width = 250, Height = 32, BackColor = Color.FromArgb(34,37,58), ForeColor = Color.White };
         quickLoader.Items.AddRange(new object[]{"Fabric","Forge","Quilt","Vanilla"});
         quickLoader.SelectedItem = gameLoader.SelectedItem?.ToString() ?? "Fabric";
@@ -872,6 +896,11 @@ internal sealed class MainForm : Form
                 version.Items.Add(selected.Id);
 
             version.SelectedItem = selected.Id;
+            if (homeQuickVersion is { IsDisposed: false } &&
+                homeQuickVersion.Items.Contains(selected.Id))
+            {
+                homeQuickVersion.SelectedItem = selected.Id;
+            }
             settings.LastVersion = selected.Id;
             SettingsService.Save(settings);
             selectedLabel.Text = "Выбрано: " + selected.Id;
@@ -2058,6 +2087,18 @@ internal sealed class MainForm : Form
                   ?? availableVersions[0].Id;
 
             version.SelectedItem = preferred;
+            if (homeQuickVersion is { IsDisposed: false })
+            {
+                var quickSelection = homeQuickVersion.SelectedItem?.ToString() ?? previousSelection;
+                homeQuickVersion.BeginUpdate();
+                homeQuickVersion.Items.Clear();
+                foreach (var entry in availableVersions)
+                    homeQuickVersion.Items.Add(entry.Id);
+                homeQuickVersion.EndUpdate();
+                homeQuickVersion.SelectedItem = homeQuickVersion.Items.Contains(quickSelection)
+                    ? quickSelection
+                    : preferred;
+            }
             settings.LastVersion = preferred;
             SettingsService.Save(settings);
 
