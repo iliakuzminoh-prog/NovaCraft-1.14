@@ -22,4 +22,5 @@ internal sealed class LauncherSettings
     public string JavaPathOverride { get; set; } = "";
     public List<string> SavedBuilds { get; set; } = new();
     public List<string> FavoriteServers { get; set; } = new();
+    public List<string> MusicPlaylist { get; set; } = new();
 }

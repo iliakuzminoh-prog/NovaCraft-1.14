@@ -75,6 +75,12 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 - The CurseForge integration has parser/path validation tests, but live API access, downloads with an approved key, end-to-end pack launch and compatibility across real CurseForge packs have not yet been manually verified.
 - No independent security audit of CmlLib.Core, NuGet dependencies, Java, Minecraft downloads or third-party mods has been performed.
 
+### Музыка
+
+- Музыкальная страница включает встроенную оригинальную инструментальную тему NovaCraft: WAV создаётся локально при первом открытии раздела и сохраняется в папке приложения.
+- Проигрыватель поддерживает локальные MP3/WAV, плейлист, переключение треков, паузу, продолжение и громкость. Пользовательские файлы не копируются и не отправляются в сеть.
+- Генератор отдельного OGG-ресурс-пака для Minecraft 1.21.1 сохранён; его включение в игре остаётся ручным.
+
 ## Build and verification
 
 GitHub Actions workflow .github/workflows/build.yml restores and builds the solution with warnings treated as errors, runs the xUnit tests, publishes a self-contained single-file Windows x64 executable, creates a portable ZIP and builds the Inno Setup installer. It also performs an installer install/uninstall smoke test and a short application-startup smoke test on a Windows runner.

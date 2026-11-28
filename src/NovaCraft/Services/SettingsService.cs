@@ -24,6 +24,7 @@ static class SettingsService
             if (string.IsNullOrWhiteSpace(loaded.Username))
                 loaded.Username = "NovaPlayer";
             loaded.SavedBuilds ??= new List<string>();
+            loaded.MusicPlaylist = MusicPlaylistRules.Normalize(loaded.MusicPlaylist);
             loaded.OfflineProfiles ??= new List<OfflineProfile>();
             if (loaded.OfflineProfiles.Count == 0)
             {

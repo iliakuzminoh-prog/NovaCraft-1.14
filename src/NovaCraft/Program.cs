@@ -109,6 +109,8 @@ internal sealed partial class MainForm : Form
     CheckBox? autoRepairInput;
     TextBox? jvmArgsInput;
     TextBox? javaPathOverrideInput;
+    LocalMusicPlayer? localMusicPlayer;
+    System.Windows.Forms.Timer? musicPlaybackTimer;
     readonly Button play = new();
     readonly Button install = new();
     readonly FlowLayoutPanel popularFeed = new() { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(8), BackColor = Color.FromArgb(18, 19, 23) };
@@ -206,6 +208,13 @@ internal sealed partial class MainForm : Form
             version.Items.Add(settings.LastVersion);
             version.SelectedIndex = 0;
         }
+
+        FormClosed += (_, _) =>
+        {
+            musicPlaybackTimer?.Stop();
+            musicPlaybackTimer?.Dispose();
+            localMusicPlayer?.Dispose();
+        };
 
         Shown += (_, _) =>
         {

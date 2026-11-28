@@ -1038,24 +1038,286 @@ TabPage NewsPage()
         return p;
     }
 
-TabPage MusicPage()
+    TabPage MusicPage()
     {
-        var p = new TabPage("Музыка") { BackColor = Color.FromArgb(18, 19, 23), Padding = new Padding(26) };
-        p.Controls.Add(new Label { Text = "СВОЯ МУЗЫКА В MINECRAFT", Font = new Font("Segoe UI Semibold", 19, FontStyle.Bold), AutoSize = true, ForeColor = Color.White, Location = new Point(24, 24) });
-        p.Controls.Add(new Label
+        var page = new TabPage("Музыка")
         {
-            Text = "Выбери собственный файл OGG. NovaCraft соберёт ресурс-пак, который заменяет фоновую музыку игры. Исходные файлы Minecraft не перезаписываются.",
-            AutoSize = false, Size = new Size(760, 58), ForeColor = Color.Silver, Location = new Point(26, 76)
+            BackColor = Color.FromArgb(13, 16, 25),
+            Padding = new Padding(22),
+            AutoScroll = true
+        };
+
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 610,
+            ColumnCount = 1,
+            RowCount = 3,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 342));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 174));
+
+        var heading = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
+        heading.Controls.Add(new Label
+        {
+            Text = "МУЗЫКА NOVACRAFT",
+            AutoSize = true,
+            Location = new Point(2, 2),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 23, FontStyle.Bold)
         });
-        customMusicPath = new TextBox { Location = new Point(26, 150), Width = 560, Height = 34, ReadOnly = true };
-        var browse = new Button { Text = "Выбрать OGG…", Location = new Point(600, 148), Width = 150, Height = 38 };
-        var installPack = new Button { Text = "Создать ресурс-пак", Location = new Point(26, 210), Width = 190, Height = 42 };
-        var result = new Label { Text = "Поддерживается OGG — это формат звука, который использует Minecraft Java.", Location = new Point(26, 270), Size = new Size(760, 90), ForeColor = Color.Silver };
+        heading.Controls.Add(new Label
+        {
+            Text = "Встроенная оригинальная тема и твой локальный плейлист. Файлы не загружаются в интернет.",
+            AutoSize = true,
+            Location = new Point(5, 43),
+            ForeColor = Color.FromArgb(157, 171, 194),
+            Font = new Font("Segoe UI", 9.5f)
+        });
+
+        var main = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
+        main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+        main.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var playlistCard = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(23, 29, 44),
+            Padding = new Padding(14),
+            Margin = new Padding(0, 0, 10, 0)
+        };
+        var playlistLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        playlistLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        playlistLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        playlistLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+        playlistLayout.Controls.Add(new Label
+        {
+            Text = "ПЛЕЙЛИСТ",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft
+        }, 0, 0);
+
+        var trackList = new ListBox
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(16, 21, 33),
+            ForeColor = Color.FromArgb(228, 235, 246),
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Segoe UI", 10),
+            IntegralHeight = false,
+            SelectionMode = SelectionMode.One
+        };
+        playlistLayout.Controls.Add(trackList, 0, 1);
+
+        var playlistActions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 6, 0, 0),
+            Margin = Padding.Empty
+        };
+        var addTracks = ModernButton("+ Добавить файлы", 164, 40);
+        var removeTrack = ModernButton("Убрать из списка", 164, 40);
+        removeTrack.BackColor = Color.FromArgb(44, 51, 68);
+        playlistActions.Controls.Add(addTracks);
+        playlistActions.Controls.Add(removeTrack);
+        playlistLayout.Controls.Add(playlistActions, 0, 2);
+        playlistCard.Controls.Add(playlistLayout);
+
+        var playerCard = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(23, 29, 44),
+            Padding = new Padding(16),
+            Margin = new Padding(0, 0, 0, 0)
+        };
+        var playerLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 5,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        playerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+        playerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+        playerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
+        playerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
+        playerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        playerLayout.Controls.Add(new Label
+        {
+            Text = "СЕЙЧАС ИГРАЕТ",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(164, 178, 201),
+            Font = new Font("Segoe UI Semibold", 9, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft
+        }, 0, 0);
+
+        var nowPlaying = new Label
+        {
+            Text = "NovaCraft — оригинальная тема",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 13, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true
+        };
+        playerLayout.Controls.Add(nowPlaying, 0, 1);
+
+        var primaryControls = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 5, 0, 0),
+            Margin = Padding.Empty
+        };
+        var previousTrack = ModernButton("◀◀", 62, 44);
+        previousTrack.BackColor = Color.FromArgb(44, 51, 68);
+        var playPause = ModernButton("▶  Играть", 142, 46);
+        var nextTrack = ModernButton("▶▶", 62, 44);
+        nextTrack.BackColor = Color.FromArgb(44, 51, 68);
+        primaryControls.Controls.Add(previousTrack);
+        primaryControls.Controls.Add(playPause);
+        primaryControls.Controls.Add(nextTrack);
+        playerLayout.Controls.Add(primaryControls, 0, 2);
+
+        var volumePanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        volumePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 76));
+        volumePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var volumeLabel = new Label
+        {
+            Text = "Громкость",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(181, 193, 212),
+            Font = new Font("Segoe UI", 8.5f),
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        var volume = new TrackBar
+        {
+            Dock = DockStyle.Fill,
+            Minimum = 0,
+            Maximum = 100,
+            Value = 70,
+            TickFrequency = 25,
+            BackColor = playlistCard.BackColor,
+            AutoSize = true
+        };
+        volumePanel.Controls.Add(volumeLabel, 0, 0);
+        volumePanel.Controls.Add(volume, 1, 0);
+        playerLayout.Controls.Add(volumePanel, 0, 3);
+
+        var playerStatus = new Label
+        {
+            Text = "Готово к воспроизведению. Встроенная тема создаётся локально при первом открытии.",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(154, 171, 194),
+            Font = new Font("Segoe UI", 8.5f),
+            TextAlign = ContentAlignment.TopLeft,
+            AutoEllipsis = true
+        };
+        playerLayout.Controls.Add(playerStatus, 0, 4);
+        playerCard.Controls.Add(playerLayout);
+
+        main.Controls.Add(playlistCard, 0, 0);
+        main.Controls.Add(playerCard, 1, 0);
+
+        var oggCard = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(23, 29, 44),
+            Padding = new Padding(14),
+            Margin = new Padding(0, 10, 0, 0)
+        };
+        oggCard.Controls.Add(new Label
+        {
+            Text = "МУЗЫКА ВНУТРИ MINECRAFT",
+            AutoSize = true,
+            Location = new Point(14, 12),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 10, FontStyle.Bold)
+        });
+        oggCard.Controls.Add(new Label
+        {
+            Text = "Отдельный ресурс-пак для Minecraft 1.21.1. Выбери собственный OGG-файл — исходные файлы игры не перезаписываются.",
+            AutoSize = false,
+            Size = new Size(850, 34),
+            Location = new Point(16, 39),
+            ForeColor = Color.FromArgb(157, 171, 194),
+            Font = new Font("Segoe UI", 8.5f)
+        });
+
+        customMusicPath = new TextBox
+        {
+            Location = new Point(16, 80),
+            Height = 34,
+            Width = 390,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            ReadOnly = true
+        };
+        var browse = ModernButton("Выбрать OGG", 136, 40);
+        browse.Location = new Point(416, 77);
+        browse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        var installPack = ModernButton("Создать ресурс-пак", 190, 40);
+        installPack.Location = new Point(562, 77);
+        installPack.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        var packResult = new Label
+        {
+            Text = "Пакет будет создан в папке resourcepacks выбранной игры.",
+            AutoSize = false,
+            Size = new Size(850, 25),
+            Location = new Point(16, 124),
+            ForeColor = Color.FromArgb(157, 171, 194),
+            Font = new Font("Segoe UI", 8.5f),
+            AutoEllipsis = true
+        };
+
         browse.Click += (_, _) =>
         {
-            using var dialog = new OpenFileDialog { Filter = "OGG audio (*.ogg)|*.ogg", Title = "Выбери музыкальный файл" };
-            if (dialog.ShowDialog() == DialogResult.OK) customMusicPath.Text = dialog.FileName;
+            using var dialog = new OpenFileDialog
+            {
+                Filter = "OGG audio (*.ogg)|*.ogg",
+                Title = "Выбери музыкальный файл"
+            };
+            if (dialog.ShowDialog() == DialogResult.OK)
+                customMusicPath.Text = dialog.FileName;
         };
+
         installPack.Click += (_, _) =>
         {
             try
@@ -1063,35 +1325,295 @@ TabPage MusicPage()
                 var source = customMusicPath.Text;
                 if (string.IsNullOrWhiteSpace(source) || !File.Exists(source))
                     throw new InvalidOperationException("Сначала выбери существующий файл .ogg.");
+
                 var selectedGameVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
                 if (selectedGameVersion != "1.21.1")
-                    throw new InvalidOperationException("В этой версии генератор музыки формирует ресурс-пак для Minecraft 1.21.1 (pack_format 34). Выбери Minecraft 1.21.1, иначе игра может отклонить ресурс-пак.");
+                    throw new InvalidOperationException("В этой версии генератор использует pack_format 34 для Minecraft 1.21.1. Выбери эту версию, иначе игра может отклонить ресурс-пак.");
+
                 if (!string.Equals(Path.GetExtension(source), ".ogg", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("Minecraft Java принимает этот ресурс-пак с аудио в формате OGG.");
+                    throw new InvalidOperationException("Для этого ресурс-пака требуется файл OGG.");
+
                 var targetDir = Path.Combine(settings.GameDirectory, "resourcepacks");
                 Directory.CreateDirectory(targetDir);
                 var target = Path.Combine(targetDir, "NovaCraftCustomMusic.zip");
-                var temp = target + ".tmp";
-                if (File.Exists(temp)) File.Delete(temp);
-                using (var archive = ZipFile.Open(temp, ZipArchiveMode.Create))
+                var temporary = target + ".tmp";
+                if (File.Exists(temporary))
+                    File.Delete(temporary);
+
+                using (var archive = ZipFile.Open(temporary, ZipArchiveMode.Create))
                 {
                     var meta = archive.CreateEntry("pack.mcmeta");
                     using (var writer = new StreamWriter(meta.Open()))
-                        writer.Write("{\"pack\":{\"pack_format\":34,\"description\":\"NovaCraft custom background music\"}}");
+                        writer.Write("{""pack"":{""pack_format"":34,""description"":""NovaCraft custom background music""}}");
+
                     var sounds = archive.CreateEntry("assets/minecraft/sounds.json");
                     using (var writer = new StreamWriter(sounds.Open()))
-                        writer.Write("{\"music.game\":{\"replace\":true,\"sounds\":[{\"name\":\"music/game/novacraft_custom\",\"stream\":true}]}}");
+                        writer.Write("{""music.game"":{""replace"":true,""sounds"":[{""name"":""music/game/novacraft_custom"",""stream"":true}]}}");
+
                     var audio = archive.CreateEntry("assets/minecraft/sounds/music/game/novacraft_custom.ogg", CompressionLevel.Optimal);
                     using var input = File.OpenRead(source);
                     using var output = audio.Open();
                     input.CopyTo(output);
                 }
-                File.Move(temp, target, true);
-                result.Text = "Ресурс-пак создан:\n" + target + "\nОткрой Minecraft → Настройки → Ресурс-паки и включи NovaCraftCustomMusic. Он меняет фоновую музыку игры, не звуки шагов/ударов.";
+
+                File.Move(temporary, target, true);
+                packResult.Text = "Ресурс-пак создан: " + target + ". Включи NovaCraftCustomMusic в настройках Minecraft → Ресурс-паки.";
             }
-            catch (Exception ex) { result.Text = "Не удалось создать ресурс-пак: " + ex.Message; }
+            catch (Exception ex)
+            {
+                packResult.Text = "Не удалось создать ресурс-пак: " + ex.Message;
+            }
         };
-        p.Controls.AddRange(new Control[] { customMusicPath, browse, installPack, result });
-        return p;
+
+        oggCard.Controls.AddRange(new Control[] { customMusicPath, browse, installPack, packResult });
+
+        root.Controls.Add(heading, 0, 0);
+        root.Controls.Add(main, 0, 1);
+        root.Controls.Add(oggCard, 0, 2);
+        page.Controls.Add(root);
+
+        settings.MusicPlaylist = MusicPlaylistRules.Normalize(settings.MusicPlaylist);
+        MusicTrackEntry? builtInTrack = null;
+
+        void SavePlaylist()
+        {
+            settings.MusicPlaylist = trackList.Items.Cast<MusicTrackEntry>()
+                .Where(entry => !entry.IsBuiltIn)
+                .Select(entry => entry.FullPath)
+                .ToList();
+            SettingsService.Save(settings);
+        }
+
+        void RefreshPlaylist(int selectedIndex = 0)
+        {
+            trackList.BeginUpdate();
+            try
+            {
+                trackList.Items.Clear();
+                if (builtInTrack is not null)
+                    trackList.Items.Add(builtInTrack);
+
+                foreach (var path in settings.MusicPlaylist)
+                {
+                    if (builtInTrack is not null &&
+                        string.Equals(path, builtInTrack.FullPath, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    trackList.Items.Add(new MusicTrackEntry(path));
+                }
+
+                if (trackList.Items.Count > 0)
+                    trackList.SelectedIndex = Math.Clamp(selectedIndex, 0, trackList.Items.Count - 1);
+            }
+            finally
+            {
+                trackList.EndUpdate();
+            }
+        }
+
+        void StopPlayback()
+        {
+            musicPlaybackTimer?.Stop();
+            try { localMusicPlayer?.Stop(); } catch { }
+            playPause.Text = "▶  Играть";
+        }
+
+        void PlayAt(int index)
+        {
+            if (index < 0 || index >= trackList.Items.Count)
+                return;
+
+            var entry = (MusicTrackEntry)trackList.Items[index];
+            try
+            {
+                localMusicPlayer ??= new LocalMusicPlayer();
+                localMusicPlayer.Open(entry.FullPath);
+                try { localMusicPlayer.SetVolume(volume.Value); }
+                catch { /* Some Windows audio drivers do not expose MCI volume control. */ }
+                localMusicPlayer.Play();
+                trackList.SelectedIndex = index;
+                nowPlaying.Text = entry.ToString();
+                playerStatus.Text = entry.IsBuiltIn
+                    ? "Воспроизводится встроенная оригинальная тема NovaCraft."
+                    : "Воспроизводится локальный файл. Он не копируется и не отправляется в сеть.";
+                playPause.Text = "Ⅱ  Пауза";
+
+                musicPlaybackTimer ??= new System.Windows.Forms.Timer { Interval = 650 };
+                if (!musicPlaybackTimer.Enabled)
+                {
+                    musicPlaybackTimer.Tick += (_, _) =>
+                    {
+                        if (localMusicPlayer?.IsOpen != true || trackList.Items.Count == 0)
+                            return;
+                        try
+                        {
+                            if (string.Equals(localMusicPlayer.GetMode(), "stopped", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var next = (trackList.SelectedIndex + 1) % trackList.Items.Count;
+                                PlayAt(next);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            musicPlaybackTimer.Stop();
+                            playPause.Text = "▶  Играть";
+                            playerStatus.Text = "Проигрыватель остановлен: " + ex.Message;
+                        }
+                    };
+                }
+                musicPlaybackTimer.Start();
+            }
+            catch (Exception ex)
+            {
+                musicPlaybackTimer?.Stop();
+                playPause.Text = "▶  Играть";
+                playerStatus.Text = "Не удалось воспроизвести трек: " + ex.Message;
+            }
+        }
+
+        addTracks.Click += (_, _) =>
+        {
+            using var dialog = new OpenFileDialog
+            {
+                Filter = "Музыка MP3/WAV (*.mp3;*.wav)|*.mp3;*.wav",
+                Title = "Добавить музыку в плейлист",
+                Multiselect = true
+            };
+            if (dialog.ShowDialog() != DialogResult.OK)
+                return;
+
+            var existing = settings.MusicPlaylist.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in dialog.FileNames)
+            {
+                try { existing.Add(MusicPlaylistRules.ValidateExistingFile(path)); }
+                catch (Exception ex) { playerStatus.Text = ex.Message; }
+            }
+
+            settings.MusicPlaylist = existing.ToList();
+            RefreshPlaylist(trackList.SelectedIndex < 0 ? 0 : trackList.SelectedIndex);
+            SavePlaylist();
+        };
+
+        removeTrack.Click += (_, _) =>
+        {
+            if (trackList.SelectedItem is not MusicTrackEntry entry)
+                return;
+            if (entry.IsBuiltIn)
+            {
+                playerStatus.Text = "Встроенная тема защищена от случайного удаления. Её можно просто не включать.";
+                return;
+            }
+
+            var index = trackList.SelectedIndex;
+            if (string.Equals(localMusicPlayer?.CurrentPath, entry.FullPath, StringComparison.OrdinalIgnoreCase))
+                StopPlayback();
+
+            settings.MusicPlaylist.RemoveAll(path =>
+                string.Equals(path, entry.FullPath, StringComparison.OrdinalIgnoreCase));
+            RefreshPlaylist(Math.Max(0, index - 1));
+            SavePlaylist();
+        };
+
+        trackList.DoubleClick += (_, _) => PlayAt(trackList.SelectedIndex);
+
+        previousTrack.Click += (_, _) =>
+        {
+            if (trackList.Items.Count == 0) return;
+            var current = trackList.SelectedIndex < 0 ? 0 : trackList.SelectedIndex;
+            PlayAt((current - 1 + trackList.Items.Count) % trackList.Items.Count);
+        };
+
+        nextTrack.Click += (_, _) =>
+        {
+            if (trackList.Items.Count == 0) return;
+            var current = trackList.SelectedIndex < 0 ? -1 : trackList.SelectedIndex;
+            PlayAt((current + 1) % trackList.Items.Count);
+        };
+
+        playPause.Click += (_, _) =>
+        {
+            if (trackList.SelectedIndex < 0)
+            {
+                playerStatus.Text = "Плейлист пуст. Добавь MP3 или WAV-файл.";
+                return;
+            }
+
+            var selected = (MusicTrackEntry)trackList.SelectedItem!;
+            if (localMusicPlayer?.IsOpen == true &&
+                string.Equals(localMusicPlayer.CurrentPath, selected.FullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var mode = localMusicPlayer.GetMode();
+                    if (string.Equals(mode, "playing", StringComparison.OrdinalIgnoreCase))
+                    {
+                        localMusicPlayer.Pause();
+                        playPause.Text = "▶  Продолжить";
+                        musicPlaybackTimer?.Stop();
+                        return;
+                    }
+
+                    if (string.Equals(mode, "paused", StringComparison.OrdinalIgnoreCase))
+                    {
+                        localMusicPlayer.Resume();
+                        playPause.Text = "Ⅱ  Пауза";
+                        musicPlaybackTimer?.Start();
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    playerStatus.Text = "Ошибка управления воспроизведением: " + ex.Message;
+                    return;
+                }
+            }
+
+            PlayAt(trackList.SelectedIndex);
+        };
+
+        var stopTrack = ModernButton("■  Стоп", 110, 42);
+        stopTrack.BackColor = Color.FromArgb(44, 51, 68);
+        stopTrack.Location = new Point(0, 0);
+        primaryControls.Controls.Add(stopTrack);
+        stopTrack.Click += (_, _) =>
+        {
+            StopPlayback();
+            playerStatus.Text = "Воспроизведение остановлено.";
+        };
+
+        volume.Scroll += (_, _) =>
+        {
+            if (localMusicPlayer?.IsOpen != true)
+                return;
+            try { localMusicPlayer.SetVolume(volume.Value); }
+            catch (Exception ex) { playerStatus.Text = "Регулировка громкости недоступна: " + ex.Message; }
+        };
+
+        async Task InitializeBuiltInThemeAsync()
+        {
+            playPause.Enabled = false;
+            playerStatus.Text = "Создаю локальную оригинальную тему…";
+            try
+            {
+                var path = await Task.Run(OriginalThemeGenerator.EnsureCreated);
+                if (page.IsDisposed)
+                    return;
+
+                builtInTrack = new MusicTrackEntry(path, IsBuiltIn: true);
+                RefreshPlaylist();
+                playPause.Enabled = true;
+                playerStatus.Text = "Тема готова. Нажми «Играть», чтобы прослушать её; звук не включается сам.";
+            }
+            catch (Exception ex)
+            {
+                if (page.IsDisposed)
+                    return;
+                playPause.Enabled = true;
+                playerStatus.Text = "Не удалось создать встроенную тему: " + ex.Message;
+                WriteLog("Создание встроенной музыкальной темы: " + ex);
+            }
+        }
+
+        _ = InitializeBuiltInThemeAsync();
+        return page;
     }
 }
