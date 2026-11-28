@@ -7,6 +7,7 @@ using System.Text;
 using System.IO.Compression;
 using System.Diagnostics;
 using CmlLib.Core;
+using Imazen.WebP;
 using NovaCraft.Services;
 using NovaCraft.Builds;
 using CmlLib.Core.Auth;
@@ -250,13 +251,23 @@ internal sealed class MainForm : Form
         {
             var assembly = typeof(MainForm).Assembly;
             var resourceName = assembly.GetManifestResourceNames()
-                .FirstOrDefault(name => name.EndsWith("novacraft-hero.jpg", StringComparison.OrdinalIgnoreCase));
+                .FirstOrDefault(name => name.EndsWith("novacraft-hero.webp", StringComparison.OrdinalIgnoreCase));
             if (resourceName is null)
-                throw new InvalidOperationException("Встроенная иллюстрация NovaCraft не найдена.");
+                throw new InvalidOperationException("Встроенная иллюстрация NovaCraft WebP не найдена.");
 
             using var stream = assembly.GetManifestResourceStream(resourceName)
                 ?? throw new InvalidOperationException("Не удалось открыть встроенную иллюстрацию NovaCraft.");
-            using var source = Image.FromStream(stream, useEmbeddedColorManagement: true, validateImageData: true);
+            using var memory = new MemoryStream();
+            stream.CopyTo(memory);
+            var imageBytes = memory.ToArray();
+            if (imageBytes.Length is 0 or > 5 * 1024 * 1024)
+                throw new InvalidDataException("Размер встроенной иллюстрации NovaCraft выходит за допустимые пределы.");
+
+            using var source = new SimpleDecoder().DecodeFromBytes(imageBytes, imageBytes.LongLength);
+            if (source.Width < 320 || source.Height < 90 ||
+                source.Width > 4096 || source.Height > 2048)
+                throw new InvalidDataException("Размер встроенной иллюстрации NovaCraft некорректен.");
+
             return new Bitmap(source);
         }
         catch (Exception ex)
@@ -1869,7 +1880,7 @@ internal sealed class MainForm : Form
                     if (hit is not JsonObject project) continue;
                     var card = CreateCurseForgeProjectCard(project, modpack: true, out var picture);
                     results.Controls.Add(card);
-                    iconTasks.Add(LoadCurseForgeIconAsync(picture, project["logo"]?["url"]?.ToString(), gate));
+                    iconTasks.Add(LoadCurseForgeIconAsync(picture, project["logo"]?["url"]?.ToString(), project["screenshots"] as JsonArray, project["id"]?.ToString() ?? "unknown", gate));
                 }
 
                 offset += hits.Count;
@@ -3594,45 +3605,92 @@ internal sealed class MainForm : Form
         return card;
     }
 
-    async Task LoadCurseForgeIconAsync(PictureBox picture, string? imageUrl, SemaphoreSlim gate)
+    async Task LoadCurseForgeIconAsync(
+        PictureBox picture,
+        string? imageUrl,
+        JsonArray? screenshots,
+        string projectId,
+        SemaphoreSlim gate)
     {
-        if (picture.IsDisposed || !Uri.TryCreate(imageUrl, UriKind.Absolute, out var uri) ||
-            uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo) ||
-            !uri.Host.Equals("media.forgecdn.net", StringComparison.OrdinalIgnoreCase))
+        if (picture.IsDisposed)
+            return;
+
+        // Only use artwork returned for this exact CurseForge project.
+        // Logo is preferred; if it is missing or broken, try up to three project screenshots.
+        var candidates = new List<Uri>();
+        void AddCandidate(string? value)
+        {
+            if (Uri.TryCreate(value, UriKind.Absolute, out var candidate) &&
+                candidate.Scheme == Uri.UriSchemeHttps &&
+                string.IsNullOrEmpty(candidate.UserInfo) &&
+                candidate.Host.Equals("media.forgecdn.net", StringComparison.OrdinalIgnoreCase) &&
+                !candidates.Contains(candidate))
+            {
+                candidates.Add(candidate);
+            }
+        }
+
+        AddCandidate(imageUrl);
+        if (screenshots is not null)
+        {
+            foreach (var item in screenshots.Take(3))
+            {
+                AddCandidate(item?["thumbnailUrl"]?.ToString());
+                AddCandidate(item?["url"]?.ToString());
+            }
+        }
+
+        if (candidates.Count == 0)
             return;
 
         await gate.WaitAsync();
         try
         {
-            using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
-            response.EnsureSuccessStatusCode();
-            var finalUri = response.RequestMessage?.RequestUri ?? uri;
-            if (finalUri.Scheme != Uri.UriSchemeHttps ||
-                !finalUri.Host.Equals("media.forgecdn.net", StringComparison.OrdinalIgnoreCase))
-                throw new SecurityException("Изображение CurseForge перенаправлено на посторонний домен.");
-
-            var contentType = response.Content.Headers.ContentType?.MediaType;
-            if (contentType is not null && !contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-                return;
-            if (response.Content.Headers.ContentLength is long length && (length <= 0 || length > 5 * 1024 * 1024))
-                return;
-
-            var bytes = await ReadBoundedContentAsync(response.Content, 5 * 1024 * 1024);
-            using var memory = new MemoryStream(bytes, writable: false);
-            using var image = Image.FromStream(memory, useEmbeddedColorManagement: true, validateImageData: true);
-            var bitmap = new Bitmap(image);
-            if (picture.IsDisposed)
+            Exception? lastError = null;
+            foreach (var uri in candidates)
             {
-                bitmap.Dispose();
-                return;
+                if (picture.IsDisposed)
+                    return;
+
+                try
+                {
+                    using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
+                    response.EnsureSuccessStatusCode();
+                    var finalUri = response.RequestMessage?.RequestUri ?? uri;
+                    if (finalUri.Scheme != Uri.UriSchemeHttps ||
+                        !finalUri.Host.Equals("media.forgecdn.net", StringComparison.OrdinalIgnoreCase))
+                        throw new SecurityException("Изображение CurseForge перенаправлено на посторонний домен.");
+
+                    var contentType = response.Content.Headers.ContentType?.MediaType;
+                    if (contentType is null ||
+                        !contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (response.Content.Headers.ContentLength is long length &&
+                        (length <= 0 || length > 5 * 1024 * 1024))
+                        continue;
+
+                    var bytes = await ReadBoundedContentAsync(response.Content, 5 * 1024 * 1024);
+                    using var memory = new MemoryStream(bytes, writable: false);
+                    using var image = Image.FromStream(memory, useEmbeddedColorManagement: true, validateImageData: true);
+                    var bitmap = new Bitmap(image);
+                    if (picture.IsDisposed)
+                    {
+                        bitmap.Dispose();
+                        return;
+                    }
+
+                    picture.Image?.Dispose();
+                    picture.Image = bitmap;
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                }
             }
 
-            picture.Image?.Dispose();
-            picture.Image = bitmap;
-        }
-        catch (Exception ex)
-        {
-            WriteLog("Иконка CurseForge не загружена: " + ex.Message);
+            if (lastError is not null)
+                WriteLog($"Иконка/скриншот CurseForge для проекта {projectId} не загружен: {lastError.Message}");
         }
         finally
         {
@@ -3944,7 +4002,7 @@ internal sealed class MainForm : Form
                 if (node is not JsonObject project) continue;
                 var card = CreateCurseForgeProjectCard(project, modpack: false, out var picture);
                 modCards.Controls.Add(card);
-                iconTasks.Add(LoadCurseForgeIconAsync(picture, project["logo"]?["url"]?.ToString(), gate));
+                iconTasks.Add(LoadCurseForgeIconAsync(picture, project["logo"]?["url"]?.ToString(), project["screenshots"] as JsonArray, project["id"]?.ToString() ?? "unknown", gate));
             }
 
             curseForgeModFeedOffset += hits.Count;
