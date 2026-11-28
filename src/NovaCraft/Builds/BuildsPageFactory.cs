@@ -20,6 +20,7 @@ internal static class BuildsPageFactory
         Action<string> setStatus,
         Func<Task> launchAsync,
         Func<Task<BuildProfile?>> importMrpackAsync,
+        Func<Task<BuildProfile?>> importCurseForgePackAsync,
         Func<BuildProfile, Task> exportMrpackAsync)
     {
         var p = new TabPage("Сборки")
@@ -83,7 +84,8 @@ internal static class BuildsPageFactory
             Margin = new Padding(0, 0, 8, 0)
         };
         var add = MakeButton("＋  Создать", SystemIcons.Application, 130);
-        var importPack = MakeButton("Импорт .mrpack", SystemIcons.Application, 150);
+        var importPack = MakeButton("Импорт Modrinth .mrpack", SystemIcons.Application, 190);
+        var importCurseForgePack = MakeButton("Импорт CurseForge .zip", SystemIcons.Application, 190);
         var favoriteOnly = new CheckBox
         {
             Text = "Только избранные",
@@ -95,6 +97,7 @@ internal static class BuildsPageFactory
         toolbar.Controls.Add(name);
         toolbar.Controls.Add(add);
         toolbar.Controls.Add(importPack);
+        toolbar.Controls.Add(importCurseForgePack);
         toolbar.Controls.Add(favoriteOnly);
 
         var list = new FlowLayoutPanel
@@ -703,6 +706,23 @@ internal static class BuildsPageFactory
             catch (Exception ex)
             {
                 setStatus("Не удалось импортировать .mrpack: " + ex.Message);
+            }
+        };
+
+        importCurseForgePack.Click += async (_, _) =>
+        {
+            try
+            {
+                var imported = await importCurseForgePackAsync();
+                if (imported is null) return;
+                store.Add(builds, imported);
+                Persist();
+                Refresh();
+                setStatus("Импортирована CurseForge-сборка: " + imported.Name);
+            }
+            catch (Exception ex)
+            {
+                setStatus("Не удалось импортировать CurseForge .zip: " + ex.Message);
             }
         };
 

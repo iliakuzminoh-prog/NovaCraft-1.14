@@ -173,6 +173,43 @@ public static class CurseForgePackService
         }
     }
 
+    public static async Task DownloadFileAsync(
+        HttpClient http,
+        string apiKey,
+        Uri downloadUri,
+        string destinationDirectory,
+        string fileName,
+        long expectedSize,
+        string expectedSha1,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
+        ArgumentNullException.ThrowIfNull(downloadUri);
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationDirectory);
+        if (string.IsNullOrWhiteSpace(fileName) ||
+            !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal) ||
+            fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidDataException("Имя файла CurseForge некорректно.");
+        if (expectedSize is <= 0 or > MaximumFileBytes)
+            throw new InvalidDataException("Размер файла CurseForge выходит за лимит 250 МБ.");
+        if (expectedSha1.Length != 40 || !expectedSha1.All(Uri.IsHexDigit))
+            throw new InvalidDataException("Хеш SHA-1 файла CurseForge некорректен.");
+
+        Directory.CreateDirectory(destinationDirectory);
+        var root = Path.GetFullPath(destinationDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        var destination = Path.GetFullPath(Path.Combine(destinationDirectory, fileName));
+        if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            throw new SecurityException("Путь загрузки выходит за пределы папки.");
+        if (File.Exists(destination))
+            throw new IOException("Файл уже существует: " + fileName);
+
+        await DownloadVerifiedFileAsync(
+            http, apiKey, downloadUri, destination, expectedSize, expectedSha1, cancellationToken);
+    }
+
     private static async Task DownloadVerifiedFileAsync(
         HttpClient http,
         string apiKey,

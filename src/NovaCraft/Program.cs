@@ -159,6 +159,16 @@ internal sealed class MainForm : Form
     ComboBox? homeQuickLoader;
     Button? homeQuickPlay;
     readonly HttpClient http = new(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromMinutes(3) };
+    readonly CurseForgeApiKeyStore curseForgeApiKeyStore = new();
+    readonly CurseForgeApiClient curseForgeApi = new(http);
+    readonly HttpClient curseForgeDownloadHttp = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        AutomaticDecompression = System.Net.DecompressionMethods.All
+    }) { Timeout = TimeSpan.FromMinutes(3) };
+    int curseForgeModFeedOffset;
+    bool curseForgeModFeedLoading;
+
     readonly MinecraftVersionCatalogCache versionCatalogCache = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovaCraft", "cache", "minecraft-version-catalog.json"));
 
     public MainForm()
@@ -1821,6 +1831,7 @@ internal sealed class MainForm : Form
             message => status.Text = message,
             LaunchAsync,
             ChooseAndImportMrpackAsync,
+            ChooseAndImportCurseForgePackAsync,
             ExportBuildMrpackAsync);
 
     TabPage NewsPage()
@@ -2594,7 +2605,114 @@ internal sealed class MainForm : Form
         jvmArgsInput=new TextBox{Text=settings.ExtraJvmArguments,Width=650,Location=new Point(18,174),BackColor=Color.FromArgb(34,37,58),ForeColor=Color.White};
         launch.Controls.Add(jvmArgsInput);
 
-        var save=ModernButton("✓  Сохранить настройки",210,42);save.Location=new Point(24,560);save.Click+=(_,_)=>{try{SaveSettings();status.Text="Настройки сохранены";}catch(Exception ex){Fail("Не удалось сохранить настройки",ex);}};p.Controls.AddRange(new Control[]{game,launch,save});
+        var curseForge = ModernCard(720, 190, "CURSEFORGE API", Color.FromArgb(25, 28, 45));
+        curseForge.Location = new Point(24, 610);
+        var curseForgeInfo = new Label
+        {
+            Text = "Для стороннего лаунчера нужен собственный одобренный CurseForge API key. Ключ хранится зашифрованным Windows DPAPI и не записывается в settings.json.",
+            AutoSize = false,
+            Size = new Size(680, 42),
+            ForeColor = Color.FromArgb(164, 176, 198),
+            Location = new Point(18, 42)
+        };
+        var curseForgeKeyInput = new TextBox
+        {
+            UseSystemPasswordChar = true,
+            PlaceholderText = "Вставь свой API key",
+            Location = new Point(18, 91),
+            Size = new Size(445, 34),
+            BackColor = Color.FromArgb(34, 37, 58),
+            ForeColor = Color.White
+        };
+        var curseForgeKeyStatus = new Label
+        {
+            Text = curseForgeApiKeyStore.HasKey ? "Ключ сохранён в зашифрованном виде" : "Ключ не настроен",
+            AutoSize = true,
+            Location = new Point(18, 135),
+            ForeColor = Color.FromArgb(173, 185, 204)
+        };
+        var saveCurseForgeKey = new Button
+        {
+            Text = "Проверить и сохранить",
+            Location = new Point(475, 91),
+            Size = new Size(205, 34),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(74, 61, 155),
+            ForeColor = Color.White
+        };
+        saveCurseForgeKey.FlatAppearance.BorderSize = 0;
+        saveCurseForgeKey.Click += async (_, _) =>
+        {
+            var candidate = curseForgeKeyInput.Text.Trim();
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                MessageBox.Show("Вставь собственный CurseForge API key.", "CurseForge", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            saveCurseForgeKey.Enabled = false;
+            try
+            {
+                status.Text = "Проверяю API key CurseForge…";
+                await curseForgeApi.ValidateKeyAsync(candidate);
+                curseForgeApiKeyStore.Save(candidate);
+                curseForgeKeyInput.Clear();
+                curseForgeKeyStatus.Text = "Ключ проверен и сохранён через Windows DPAPI";
+                status.Text = "CurseForge API подключён";
+                WriteLog("CurseForge API key проверен и сохранён. Сам ключ в журнал не записывался.");
+            }
+            catch (Exception ex)
+            {
+                Fail("Не удалось проверить CurseForge API key", ex);
+            }
+            finally
+            {
+                saveCurseForgeKey.Enabled = true;
+            }
+        };
+        var removeCurseForgeKey = new Button
+        {
+            Text = "Удалить",
+            Location = new Point(475, 132),
+            Size = new Size(95, 30),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(43, 47, 63),
+            ForeColor = Color.White
+        };
+        removeCurseForgeKey.FlatAppearance.BorderSize = 0;
+        removeCurseForgeKey.Click += (_, _) =>
+        {
+            try
+            {
+                curseForgeApiKeyStore.Delete();
+                curseForgeKeyInput.Clear();
+                curseForgeKeyStatus.Text = "Ключ удалён";
+                status.Text = "Ключ CurseForge удалён";
+            }
+            catch (Exception ex) { Fail("Не удалось удалить CurseForge API key", ex); }
+        };
+        var openCurseForgeConsole = new LinkLabel
+        {
+            Text = "Открыть CurseForge Console",
+            AutoSize = true,
+            LinkColor = Color.FromArgb(164, 143, 255),
+            Location = new Point(18, 162)
+        };
+        openCurseForgeConsole.LinkClicked += (_, _) =>
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("https://console.curseforge.com/") { UseShellExecute = true });
+            }
+            catch (Exception ex) { Fail("Не удалось открыть CurseForge Console", ex); }
+        };
+        curseForge.Controls.AddRange(new Control[]
+        {
+            curseForgeInfo, curseForgeKeyInput, curseForgeKeyStatus,
+            saveCurseForgeKey, removeCurseForgeKey, openCurseForgeConsole
+        });
+
+        var save=ModernButton("✓  Сохранить настройки",210,42);save.Location=new Point(24,825);save.Click+=(_,_)=>{try{SaveSettings();status.Text="Настройки сохранены";}catch(Exception ex){Fail("Не удалось сохранить настройки",ex);}};p.Controls.AddRange(new Control[]{game,launch,save});
         return p;
     }
 
