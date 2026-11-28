@@ -206,6 +206,9 @@ public static class ModrinthDependencyResolver
                             continue;
                         }
 
+                        if (requiredProjects.Count + optionalRoots.Count >= MaximumResolvedProjects)
+                            throw new InvalidDataException("Граф зависимостей превышает лимит 128 проектов.");
+
                         optionalRoots.Add(new TraversalItem(
                             await ResolveDependencyVersionAsync(
                                 http, dependency, gameVersion, loader, cancellationToken),
@@ -237,7 +240,7 @@ public static class ModrinthDependencyResolver
         foreach (var candidate in optionalRoots)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            EnqueueOptional(candidate, requiredProjects, optionalProjects, optionalFiles, optionalQueue);
+            EnqueueOptional(candidate, requiredProjects, optionalProjects, optionalFiles, optionalQueue, installed);
         }
 
         var processedOptionalVersions = new HashSet<string>(StringComparer.Ordinal);
@@ -275,7 +278,7 @@ public static class ModrinthDependencyResolver
                             resolved,
                             ReadString(resolved, "project_id"),
                             current.Depth + 1);
-                        EnqueueOptional(candidate, requiredProjects, optionalProjects, optionalFiles, optionalQueue);
+                        EnqueueOptional(candidate, requiredProjects, optionalProjects, optionalFiles, optionalQueue, installed);
                         break;
                     }
 
@@ -312,12 +315,16 @@ public static class ModrinthDependencyResolver
         IReadOnlyDictionary<string, string> requiredProjects,
         IDictionary<string, string> optionalProjects,
         ICollection<ModrinthInstallableFile> optionalFiles,
-        Queue<TraversalItem> optionalQueue)
+        Queue<TraversalItem> optionalQueue,
+        IReadOnlyDictionary<string, string> installed)
     {
         var projectId = RequiredString(
             candidate.Version, "project_id", "В необязательной зависимости отсутствует project_id.");
         var versionId = RequiredString(
             candidate.Version, "id", "В необязательной зависимости отсутствует ID версии.");
+
+        if (installed.ContainsKey(projectId))
+            return;
 
         if (requiredProjects.TryGetValue(projectId, out var requiredVersion))
         {
@@ -332,6 +339,9 @@ public static class ModrinthDependencyResolver
                 throw CreateVersionConflict(projectId, knownVersion, versionId);
             return;
         }
+
+        if (requiredProjects.Count + optionalProjects.Count >= MaximumResolvedProjects)
+            throw new InvalidDataException("Граф зависимостей превышает лимит 128 проектов.");
 
         optionalProjects.Add(projectId, versionId);
         optionalFiles.Add(CreateInstallableFile(candidate.Version, isDependency: true));
