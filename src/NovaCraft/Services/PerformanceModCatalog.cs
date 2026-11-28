@@ -12,6 +12,7 @@ public static class PerformanceModCatalog
             "fabric" => ("AANobbMI", "Sodium", "sodium"),
             "quilt" => ("AANobbMI", "Sodium", "sodium"),
             "forge" => ("sk9rgfiA", "Embeddium", "embeddium"),
+            "neoforge" => ("sk9rgfiA", "Embeddium", "embeddium"),
             _ => throw new NotSupportedException(
                 "Для Vanilla нет совместимого FPS-мода. Выбери Fabric, Quilt или Forge.")
         };

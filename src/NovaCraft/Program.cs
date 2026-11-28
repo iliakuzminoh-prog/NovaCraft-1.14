@@ -1762,7 +1762,7 @@ internal sealed class MainForm : Form
                 {
                     var card = CreateProjectCard(hit!, out var picture, projectType);
                     results.Controls.Add(card);
-                    iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate));
+                    iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate, hit?["project_id"]?.ToString()));
                 }
 
                 offset += hits.Count;
@@ -3100,49 +3100,58 @@ internal sealed class MainForm : Form
         }
     }
 
-    static Bitmap CreateProjectPlaceholder(string title, string projectType)
+    static Bitmap CreateProjectPlaceholder(string title, string projectType, string projectId)
     {
         var bitmap = new Bitmap(70, 70);
         using var graphics = Graphics.FromImage(bitmap);
         graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        graphics.Clear(Color.FromArgb(25, 30, 47));
 
-        var (baseColor, accent, glyph) = projectType switch
+        var seed = SHA256.HashData(Encoding.UTF8.GetBytes(
+            (string.IsNullOrWhiteSpace(projectId) ? title : projectId).Trim()));
+        var baseColor = Color.FromArgb(28 + seed[0] % 35, 30 + seed[1] % 38, 42 + seed[2] % 48);
+        var accent = Color.FromArgb(145 + seed[3] % 90, 145 + seed[4] % 90, 155 + seed[5] % 80);
+        var glyph = projectType switch
         {
-            "resourcepack" => (Color.FromArgb(27, 73, 100), Color.FromArgb(93, 197, 232), "▧"),
-            "shader" => (Color.FromArgb(64, 43, 93), Color.FromArgb(192, 139, 255), "✦"),
-            "datapack" => (Color.FromArgb(79, 58, 34), Color.FromArgb(236, 177, 86), "▦"),
-            "modpack" => (Color.FromArgb(34, 73, 61), Color.FromArgb(102, 211, 157), "▤"),
-            _ => (Color.FromArgb(44, 49, 88), Color.FromArgb(149, 129, 255), "◆")
+            "resourcepack" => "▧",
+            "shader" => "✦",
+            "datapack" => "▦",
+            "modpack" => "▤",
+            _ => "◆"
         };
 
         using (var background = new System.Drawing.Drawing2D.LinearGradientBrush(
             new Rectangle(0, 0, 70, 70),
             baseColor,
-            Color.FromArgb(18, 22, 36),
+            Color.FromArgb(14, 17, 29),
             45f))
         {
             graphics.FillRectangle(background, 0, 0, 70, 70);
         }
 
-        using (var glow = new SolidBrush(Color.FromArgb(40, accent)))
-            graphics.FillEllipse(glow, 8, 8, 54, 54);
+        using (var glow = new SolidBrush(Color.FromArgb(48, accent)))
+            graphics.FillEllipse(glow, 6, 6, 58, 58);
+        using (var tile = new SolidBrush(Color.FromArgb(55, accent)))
+            graphics.FillRectangle(tile, 12, 12, 46, 46);
 
-        using (var tile = new SolidBrush(Color.FromArgb(65, accent)))
-            graphics.FillRectangle(tile, 17, 15, 36, 36);
+        var initials = string.Concat(title
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Take(2)
+            .Where(word => word.Length > 0)
+            .Select(word => char.ToUpperInvariant(word[0])));
+        if (string.IsNullOrWhiteSpace(initials))
+            initials = "?";
 
-        using (var glyphFont = new Font("Segoe UI Symbol", 27, FontStyle.Bold, GraphicsUnit.Point))
-        using (var glyphBrush = new SolidBrush(Color.White))
-        using (var glyphFormat = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+        using (var initialFont = new Font("Segoe UI Semibold", initials.Length > 1 ? 19 : 23, FontStyle.Bold))
+        using (var initialBrush = new SolidBrush(Color.White))
+        using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
         {
-            graphics.DrawString(glyph, glyphFont, glyphBrush, new RectangleF(12, 8, 46, 48), glyphFormat);
+            graphics.DrawString(initials, initialFont, initialBrush, new RectangleF(11, 12, 48, 45), format);
         }
 
-        var initial = string.IsNullOrWhiteSpace(title) ? "?" : title.Trim().Substring(0, 1).ToUpperInvariant();
-        using (var initialFont = new Font("Segoe UI Semibold", 8, FontStyle.Bold))
-        using (var initialBrush = new SolidBrush(Color.FromArgb(225, 233, 247)))
+        using (var glyphFont = new Font("Segoe UI Symbol", 9, FontStyle.Bold))
+        using (var glyphBrush = new SolidBrush(accent))
         {
-            graphics.DrawString(initial, initialFont, initialBrush, new PointF(55, 53));
+            graphics.DrawString(glyph, glyphFont, glyphBrush, new PointF(53, 53));
         }
 
         return bitmap;
@@ -3173,7 +3182,7 @@ internal sealed class MainForm : Form
             Size = new Size(70, 70),
             SizeMode = PictureBoxSizeMode.Zoom,
             BackColor = Color.FromArgb(35, 39, 58),
-            Image = CreateProjectPlaceholder(title, projectType)
+            Image = CreateProjectPlaceholder(title, projectType, projectId)
         };
         projectIcon.Disposed += (_, _) =>
         {
@@ -3224,10 +3233,10 @@ internal sealed class MainForm : Form
             Font = new Font("Segoe UI", 8.5f)
         };
 
-        var canInstallHere = projectType is "mod" or "resourcepack" or "shader" or "datapack";
+        var canInstallHere = projectType is "mod" or "resourcepack" or "shader" or "datapack" or "modpack";
         var action = new Button
         {
-            Text = canInstallHere ? "Установить" : "Открыть",
+            Text = projectType == "modpack" ? "Установить сборку" : canInstallHere ? "Установить" : "Открыть",
             Location = new Point(270, 143),
             Size = new Size(126, 38),
             Tag = projectId,
@@ -3244,6 +3253,8 @@ internal sealed class MainForm : Form
             action.Click += async (_, _) => await DownloadCatalogArchiveAsync(projectId, title, projectType);
         else if (projectType == "datapack")
             action.Click += async (_, _) => await DownloadCatalogArchiveAsync(projectId, title, projectType, selectedDatapackWorldDirectory);
+        else if (projectType == "modpack")
+            action.Click += async (_, _) => await DownloadAndImportModrinthPackAsync(projectId, title);
         else
             action.Click += (_, _) =>
             {
@@ -3272,28 +3283,165 @@ internal sealed class MainForm : Form
         return output.ToArray();
     }
 
-    async Task LoadProjectIconAsync(PictureBox picture, string? iconUrl, SemaphoreSlim gate)
+    static bool IsAllowedProjectImageUrl(string? value)
     {
-        if (string.IsNullOrWhiteSpace(iconUrl) || !Uri.TryCreate(iconUrl, UriKind.Absolute, out var uri) ||
-            uri.Scheme != "https" || (uri.Host != "cdn.modrinth.com" && uri.Host != "images.modrinth.com"))
+        return Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+               uri.Scheme == Uri.UriSchemeHttps &&
+               string.IsNullOrEmpty(uri.UserInfo) &&
+               (uri.Host.Equals("cdn.modrinth.com", StringComparison.OrdinalIgnoreCase) ||
+                uri.Host.Equals("images.modrinth.com", StringComparison.OrdinalIgnoreCase));
+    }
+
+    async Task LoadProjectIconAsync(
+        PictureBox picture,
+        string? iconUrl,
+        SemaphoreSlim gate,
+        string? projectId = null)
+    {
+        if (picture.IsDisposed)
             return;
+
         await gate.WaitAsync();
         try
         {
-            using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
-            response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength is long length && (length <= 0 || length > 5 * 1024 * 1024)) return;
-            var bytes = await ReadBoundedContentAsync(response.Content, 5 * 1024 * 1024);
-            if (bytes.Length == 0 || bytes.Length > 5 * 1024 * 1024) return;
-            using var ms = new MemoryStream(bytes);
-            using var source = Image.FromStream(ms);
-            var bitmap = new Bitmap(source);
-            if (picture.IsDisposed) { bitmap.Dispose(); return; }
-            picture.Image?.Dispose();
-            picture.Image = bitmap;
+            var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            async Task<bool> TryLoadUrlAsync(string? value)
+            {
+                if (!IsAllowedProjectImageUrl(value) || !tried.Add(value!))
+                    return false;
+
+                var cacheRoot = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "NovaCraft", "cache", "project-icons");
+                Directory.CreateDirectory(cacheRoot);
+                var cacheKey = Convert.ToHexString(SHA256.HashData(
+                    Encoding.UTF8.GetBytes((projectId ?? "unknown") + "\n" + value)));
+                var cacheFile = Path.Combine(cacheRoot, cacheKey + ".img");
+                byte[] bytes = Array.Empty<byte>();
+
+                try
+                {
+                    if (File.Exists(cacheFile))
+                    {
+                        var length = new FileInfo(cacheFile).Length;
+                        if (length <= 0 || length > 5 * 1024 * 1024)
+                            File.Delete(cacheFile);
+                        else
+                            bytes = await File.ReadAllBytesAsync(cacheFile);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    WriteLog("Кэш иконки проекта недоступен: " + ex.Message);
+                }
+
+                if (bytes.Length == 0)
+                {
+                    using var response = await http.GetAsync(
+                        new Uri(value!, UriKind.Absolute),
+                        HttpCompletionOption.ResponseHeadersRead);
+                    response.EnsureSuccessStatusCode();
+
+                    var finalUri = response.RequestMessage?.RequestUri ?? new Uri(value!, UriKind.Absolute);
+                    if (!IsAllowedProjectImageUrl(finalUri.AbsoluteUri))
+                        throw new SecurityException("Перенаправление иконки вышло за разрешённые домены Modrinth.");
+
+                    var mediaType = response.Content.Headers.ContentType?.MediaType;
+                    if (mediaType is not null && !mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                        return false;
+
+                    if (response.Content.Headers.ContentLength is long length &&
+                        (length <= 0 || length > 5 * 1024 * 1024))
+                        return false;
+
+                    bytes = await ReadBoundedContentAsync(response.Content, 5 * 1024 * 1024);
+                    if (bytes.Length == 0)
+                        return false;
+                }
+
+                try
+                {
+                    using var memory = new MemoryStream(bytes, writable: false);
+                    using var source = Image.FromStream(memory, useEmbeddedColorManagement: true, validateImageData: true);
+                    var bitmap = new Bitmap(source);
+                    if (picture.IsDisposed)
+                    {
+                        bitmap.Dispose();
+                        return false;
+                    }
+
+                    picture.Image?.Dispose();
+                    picture.Image = bitmap;
+
+                    if (!File.Exists(cacheFile))
+                    {
+                        var temporary = cacheFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                        try
+                        {
+                            await File.WriteAllBytesAsync(temporary, bytes);
+                            File.Move(temporary, cacheFile, overwrite: true);
+                        }
+                        finally
+                        {
+                            if (File.Exists(temporary))
+                                File.Delete(temporary);
+                        }
+                    }
+
+                    return true;
+                }
+                catch (ArgumentException)
+                {
+                    return false;
+                }
+                catch (System.Runtime.InteropServices.ExternalException)
+                {
+                    return false;
+                }
+            }
+
+            // Prefer the actual project's icon, not a title-based or shared image.
+            if (await TryLoadUrlAsync(iconUrl))
+                return;
+
+            if (string.IsNullOrWhiteSpace(projectId))
+                return;
+
+            // If icon_url is missing or undecodable, try gallery images returned for this exact project id.
+            var projectEndpoint = "https://api.modrinth.com/v2/project/" + Uri.EscapeDataString(projectId);
+            using var projectResponse = await http.GetAsync(
+                projectEndpoint,
+                HttpCompletionOption.ResponseHeadersRead);
+            projectResponse.EnsureSuccessStatusCode();
+            if (projectResponse.Content.Headers.ContentLength is long detailLength &&
+                (detailLength <= 0 || detailLength > 2 * 1024 * 1024))
+                return;
+
+            var projectBytes = await ReadBoundedContentAsync(projectResponse.Content, 2 * 1024 * 1024);
+            var projectJson = JsonNode.Parse(projectBytes);
+            var gallery = projectJson?["gallery"]?.AsArray();
+            if (gallery is null)
+                return;
+
+            foreach (var item in gallery)
+            {
+                var galleryUrl = item?["url"]?.ToString();
+                if (string.IsNullOrWhiteSpace(galleryUrl))
+                    galleryUrl = item?.ToString();
+
+                if (await TryLoadUrlAsync(galleryUrl))
+                    return;
+            }
         }
-        catch { /* Отсутствующая или недоступная иконка не ломает каталог. */ }
-        finally { gate.Release(); }
+        catch (Exception ex)
+        {
+            WriteLog("Иконка проекта " + (projectId ?? "unknown") + " не загружена: " + ex.Message);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     async Task LoadPopularModsAsync()
@@ -3313,7 +3461,7 @@ internal sealed class MainForm : Form
             {
                 var card = CreateProjectCard(hit!, out var picture, "mod");
                 popularFeed.Controls.Add(card);
-                iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate));
+                iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate, hit?["project_id"]?.ToString()));
             }
             popularFeed.ResumeLayout();
             await Task.WhenAll(iconTasks);
@@ -3367,7 +3515,7 @@ internal sealed class MainForm : Form
             {
                 var card = CreateProjectCard(hit!, out var picture, "mod");
                 modCards.Controls.Add(card);
-                iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate));
+                iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate, hit?["project_id"]?.ToString()));
             }
 
             modFeedOffset += hits.Count;
@@ -3400,6 +3548,7 @@ internal sealed class MainForm : Form
                 var loaderFacet = settings.ModLoader switch
                 {
                     "forge" => "categories:forge",
+                    "neoforge" => "categories:neoforge",
                     "quilt" => "categories:quilt",
                     _ => "categories:fabric"
                 };
@@ -3420,7 +3569,7 @@ internal sealed class MainForm : Form
             {
                 var card = CreateProjectCard(hit!, out var picture, projectType);
                 target.Controls.Add(card);
-                iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate));
+                iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate, hit?["project_id"]?.ToString()));
             }
             target.ResumeLayout();
             await Task.WhenAll(iconTasks);
@@ -4218,7 +4367,7 @@ static class SettingsService
             loaded.MaximumRamMb = Math.Clamp(loaded.MaximumRamMb, 1024, 8192);
             loaded.ScreenWidth = Math.Clamp(loaded.ScreenWidth, 800, 3840);
             loaded.ScreenHeight = Math.Clamp(loaded.ScreenHeight, 600, 2160);
-            if (loaded.ModLoader is not ("vanilla" or "fabric" or "forge" or "quilt"))
+            if (loaded.ModLoader is not ("vanilla" or "fabric" or "forge" or "quilt" or "neoforge"))
                 loaded.ModLoader = "fabric";
             if (string.IsNullOrWhiteSpace(loaded.Username))
                 loaded.Username = "NovaPlayer";
