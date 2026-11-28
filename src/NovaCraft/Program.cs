@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Security;
@@ -146,6 +147,8 @@ internal sealed class MainForm : Form
     string modFeedSort = "downloads";
     int modFeedOffset;
     bool modFeedLoading;
+    readonly List<MinecraftVersionEntry> availableVersions = new();
+    Action? updateVersionCatalogUi;
     readonly HttpClient http = new(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromMinutes(3) };
 
     public MainForm()
@@ -296,119 +299,237 @@ internal sealed class MainForm : Form
         return bitmap;
     }
 
-    void BuildUi()
+    TabPage CreateTabbedHub(
+        string title,
+        params (string Caption, Func<TabPage> Factory)[] sections)
     {
-        var header = new Panel { Dock = DockStyle.Top, Height = 76, BackColor = Color.FromArgb(17, 19, 30), Padding = new Padding(18, 8, 18, 8) };
-        header.Controls.Add(new Label { Text = "◆  NOVACRAFT", Font = new Font("Segoe UI Semibold", 21, FontStyle.Bold), AutoSize = true, Location = new Point(18, 13), ForeColor = Color.White });
-        header.Controls.Add(new Label { Text = "Minecraft Java · лаунчер без рекламы и фоновых служб", AutoSize = true, Location = new Point(250, 26), ForeColor = Color.FromArgb(160, 170, 190) });
-
-        var sidebar = new Panel { Dock = DockStyle.Left, Width = 252, BackColor = Color.FromArgb(15, 17, 27), Padding = new Padding(12, 14, 12, 10) };
-        var navSearch = new TextBox { PlaceholderText = "⌕  Поиск раздела…", Dock = DockStyle.Top, Height = 36, BackColor = Color.FromArgb(28,31,47), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
-        sidebar.Controls.Add(navSearch);
-        var navScroll = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Color.Transparent };
-        sidebar.Controls.Add(navScroll);
-
-        var pages = new (string Name, Func<TabPage> Factory)[]
+        var root = new TabPage(title)
         {
-            ("⌂  Главная", HomePage),
-            ("◈  Версии", VersionsPage),
-            ("▣  Сборки", BuildsPage),
-            ("✦  Моды", ModsPage),
-            ("▧  Ресурспаки", () => CatalogPage("Ресурспаки Modrinth", "resourcepack")),
-            ("✧  Шейдеры", () => CatalogPage("Шейдеры Modrinth", "shader")),
-            ("▦  Датапаки", () => CatalogPage("Датапаки Modrinth", "datapack")),
-            ("▤  Каталог", () => CatalogPage("Сборки Modrinth", "modpack")),
-            ("♫  Музыка", MusicPage),
-            ("♙  Скины", AccountPage),
-            ("⚡  Производительность", PerformancePage),
-            ("◆  Сервера", ServersPage),
-            ("⚙  Настройки", SettingsPage),
-            ("✓  Исправление", DiagnosticsPage)
+            BackColor = Color.FromArgb(13, 15, 25),
+            Padding = new Padding(0)
         };
 
-        var sectionLabels = new Dictionary<int, string>
+        var tabs = new TabControl
         {
-            [0] = "ИГРА",
-            [3] = "КОНТЕНТ",
-            [8] = "ИНСТРУМЕНТЫ"
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI Semibold", 9.5f),
+            Padding = new Point(14, 5),
+            BackColor = Color.FromArgb(13, 15, 25)
         };
 
-        foreach (var item in pages.Select((value, index) => (value, index)))
+        foreach (var section in sections)
         {
-            if (sectionLabels.TryGetValue(item.index, out var sectionTitle))
-            {
-                navScroll.Controls.Add(new Label
-                {
-                    Text = sectionTitle,
-                    Width = 226,
-                    Height = 24,
-                    Margin = new Padding(4, item.index == 0 ? 0 : 12, 0, 2),
-                    ForeColor = Color.FromArgb(104, 114, 137),
-                    Font = new Font("Segoe UI Semibold", 8, FontStyle.Bold),
-                    TextAlign = ContentAlignment.BottomLeft
-                });
-            }
-
-            var page = new TabPage(item.value.Name)
+            var placeholder = new TabPage(section.Caption)
             {
                 BackColor = Color.FromArgb(13, 15, 25),
-                Padding = new Padding(24)
+                Tag = section.Factory,
+                Padding = new Padding(0)
             };
-            navigationFactories.Add(item.value.Factory);
+            tabs.TabPages.Add(placeholder);
+        }
+
+        void EnsureSelectedTabLoaded()
+        {
+            var index = tabs.SelectedIndex;
+            if (index < 0) return;
+
+            var placeholder = tabs.TabPages[index];
+            if (placeholder.Tag is not Func<TabPage> factory) return;
+
+            var caption = placeholder.Text;
+            var loaded = factory();
+            loaded.Text = caption;
+            loaded.Dock = DockStyle.Fill;
+
+            tabs.TabPages.RemoveAt(index);
+            placeholder.Dispose();
+            tabs.TabPages.Insert(index, loaded);
+            tabs.SelectedIndex = index;
+        }
+
+        tabs.SelectedIndexChanged += (_, _) => EnsureSelectedTabLoaded();
+        root.Controls.Add(tabs);
+
+        if (tabs.TabPages.Count > 0)
+        {
+            tabs.SelectedIndex = 0;
+            EnsureSelectedTabLoaded();
+        }
+
+        return root;
+    }
+
+    TabPage CatalogHubPage() =>
+        CreateTabbedHub(
+            "Каталог",
+            ("Версии", VersionsPage),
+            ("Мои сборки", BuildsPage),
+            ("Моды", ModsPage),
+            ("Ресурспаки", () => CatalogPage("Ресурспаки Modrinth", "resourcepack")),
+            ("Шейдеры", () => CatalogPage("Шейдеры Modrinth", "shader")),
+            ("Датапаки", () => CatalogPage("Датапаки Modrinth", "datapack")),
+            ("Модпаки", () => CatalogPage("Модпаки Modrinth", "modpack")));
+
+    TabPage ToolsHubPage() =>
+        CreateTabbedHub(
+            "Инструменты",
+            ("Музыка", MusicPage),
+            ("Производительность", PerformancePage),
+            ("Серверы", ServersPage),
+            ("Новости", NewsPage));
+
+    TabPage SystemHubPage() =>
+        CreateTabbedHub(
+            "Настройки",
+            ("Общие настройки", SettingsPage),
+            ("Диагностика", DiagnosticsPage));
+
+    void BuildUi()
+    {
+        var header = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 72,
+            BackColor = Color.FromArgb(17, 19, 30),
+            Padding = new Padding(22, 8, 20, 8)
+        };
+
+        var brand = new Label
+        {
+            Text = "◆  NOVACRAFT",
+            AutoSize = true,
+            Location = new Point(22, 12),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 19, FontStyle.Bold)
+        };
+        var tagline = new Label
+        {
+            Text = "Minecraft Java Launcher  ·  без рекламы и фоновых служб",
+            AutoSize = true,
+            Location = new Point(230, 25),
+            ForeColor = Color.FromArgb(151, 162, 185),
+            Font = new Font("Segoe UI", 9.5f)
+        };
+
+        var activeProfile = settings.OfflineProfiles
+            .FirstOrDefault(profile => profile.Id == settings.ActiveProfileId);
+        var profileButton = ModernButton(
+            "♙  " + (activeProfile?.Username ?? settings.Username),
+            190,
+            40);
+        profileButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        profileButton.Location = new Point(Math.Max(250, ClientSize.Width - 224), 15);
+        profileButton.Click += (_, _) => ShowNavigationPage(2);
+        header.Controls.AddRange(new Control[] { brand, tagline, profileButton });
+        header.Resize += (_, _) =>
+        {
+            profileButton.Location = new Point(Math.Max(250, header.ClientSize.Width - profileButton.Width - 18), 15);
+        };
+
+        var sidebar = new Panel
+        {
+            Dock = DockStyle.Left,
+            Width = 220,
+            BackColor = Color.FromArgb(15, 17, 27),
+            Padding = new Padding(10, 14, 10, 10)
+        };
+
+        var sidebarLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        sidebarLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 74));
+        sidebarLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        sidebarLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+
+        var sidebarBrand = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
+        sidebarBrand.Controls.Add(new Label
+        {
+            Text = "РАЗДЕЛЫ",
+            AutoSize = true,
+            Location = new Point(12, 16),
+            ForeColor = Color.FromArgb(104, 114, 137),
+            Font = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold)
+        });
+        var navScroll = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = true,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 3, 0, 0),
+            Margin = new Padding(0)
+        };
+
+        var pages = new (string Name, string Glyph, Func<TabPage> Factory)[]
+        {
+            ("Главная", "⌂", HomePage),
+            ("Каталог", "▦", CatalogHubPage),
+            ("Профили", "♙", AccountPage),
+            ("Инструменты", "⚡", ToolsHubPage),
+            ("Настройки", "⚙", SystemHubPage)
+        };
+
+        foreach (var item in pages)
+        {
+            var page = new TabPage(item.Name)
+            {
+                BackColor = Color.FromArgb(13, 15, 25),
+                Padding = new Padding(20)
+            };
+            navigationFactories.Add(item.Factory);
             navigationInitialized.Add(false);
             navigationPages.Add(page);
             pageHost.TabPages.Add(page);
 
-            var parts = item.value.Name.Split(new[] { "  " }, StringSplitOptions.None);
-            var glyph = parts.Length > 1 ? parts[0] : "◆";
-            var caption = parts.Length > 1 ? parts[1] : item.value.Name;
             var button = new Button
             {
-                Text = caption,
-                Width = 226,
-                Height = 46,
-                Margin = new Padding(0, 2, 0, 5),
+                Text = item.Name,
+                Width = 190,
+                Height = 48,
+                Margin = new Padding(2, 3, 2, 5),
                 TextAlign = ContentAlignment.MiddleLeft,
-                Image = CreateNavIcon(glyph),
+                Image = CreateNavIcon(item.Glyph),
                 ImageAlign = ContentAlignment.MiddleLeft,
                 TextImageRelation = TextImageRelation.ImageBeforeText,
-                Padding = new Padding(12, 0, 8, 0),
+                Padding = new Padding(13, 0, 8, 0),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(15, 17, 27),
-                ForeColor = Color.FromArgb(198, 204, 220),
-                Font = new Font("Segoe UI Semibold", 9.5f)
+                ForeColor = Color.FromArgb(190, 198, 215),
+                Font = new Font("Segoe UI Semibold", 9.5f),
+                Cursor = Cursors.Hand,
+                AccessibleName = item.Name
             };
             button.FlatAppearance.BorderSize = 0;
-            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(39, 34, 61);
+            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(34, 31, 52);
             var index = navigationPages.Count - 1;
             var tooltip = new ToolTip { AutoPopDelay = 5000, InitialDelay = 350, ReshowDelay = 100 };
-            tooltip.SetToolTip(button, caption);
-            button.MouseEnter += (_, _) =>
-            {
-                if (pageHost.SelectedIndex != index)
-                    button.BackColor = Color.FromArgb(30, 27, 45);
-            };
-            button.MouseLeave += (_, _) =>
-            {
-                if (pageHost.SelectedIndex != index)
-                    button.BackColor = Color.FromArgb(22, 24, 35);
-            };
+            tooltip.SetToolTip(button, item.Name);
             button.Click += (_, _) => ShowNavigationPage(index);
             navigationButtons.Add(button);
             navScroll.Controls.Add(button);
         }
 
-        var sideFooter = new Label
+        var sidebarFooter = new Label
         {
-            Text = "NOVACRAFT 1.14\nMinecraft Java",
-            Dock = DockStyle.Bottom,
-            Height = 48,
+            Text = "NOVACRAFT 1.14\n5 основных разделов",
+            Dock = DockStyle.Fill,
             ForeColor = Color.FromArgb(88, 97, 119),
             Font = new Font("Segoe UI Semibold", 8, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleLeft,
             Padding = new Padding(10, 0, 0, 0)
         };
-        sidebar.Controls.Add(sideFooter);
+
+        sidebarLayout.Controls.Add(sidebarBrand, 0, 0);
+        sidebarLayout.Controls.Add(navScroll, 0, 1);
+        sidebarLayout.Controls.Add(sidebarFooter, 0, 2);
+        sidebar.Controls.Add(sidebarLayout);
 
         status.Text = "Готов";
         status.Dock = DockStyle.Bottom;
@@ -421,8 +542,8 @@ internal sealed class MainForm : Form
         Controls.Add(sidebar);
         Controls.Add(header);
         Controls.Add(status);
+
         ApplyDarkTheme(this);
-        navSearch.TextChanged += (_, _) => { var q = navSearch.Text.Trim(); foreach (var button in navigationButtons) button.Visible = string.IsNullOrWhiteSpace(q) || button.Text.Contains(q, StringComparison.OrdinalIgnoreCase); };
         ShowNavigationPage(0);
     }
 
@@ -538,7 +659,7 @@ internal sealed class MainForm : Form
         top.Controls.Add(search);
         var settingsButton = new Button { Text = "⚙", Width = 42, Height = 36, Location = new Point(610, 7), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(29,31,49), ForeColor = Color.White };
         settingsButton.FlatAppearance.BorderSize = 0;
-        settingsButton.Click += (_, _) => ShowNavigationPage(10);
+        settingsButton.Click += (_, _) => ShowNavigationPage(4);
         top.Controls.Add(settingsButton);
 
         var body = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(13, 15, 25), Padding = new Padding(0, 8, 0, 0), AutoScroll = true };
@@ -606,7 +727,7 @@ internal sealed class MainForm : Form
         modsCard.Controls.Add(modInfo);
         var modsOpen = ModernButton("Открыть каталог →", 180, 38);
         modsOpen.Location = new Point(18, 122);
-        modsOpen.Click += (_, _) => ShowNavigationPage(3);
+        modsOpen.Click += (_, _) => ShowNavigationPage(1);
         modsCard.Controls.Add(modsOpen);
 
         content.Controls.AddRange(new Control[] { latest, quick, buildsCard, modsCard });
@@ -618,99 +739,218 @@ internal sealed class MainForm : Form
 
     TabPage VersionsPage()
     {
-        var p = new TabPage("Версии") { BackColor = Color.FromArgb(13,15,25), Padding = new Padding(24) };
+        var page = new TabPage("Версии")
+        {
+            BackColor = Color.FromArgb(13, 15, 25),
+            Padding = new Padding(0)
+        };
 
-        p.Controls.Add(new Label
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4,
+            BackColor = Color.FromArgb(13, 15, 25),
+            Padding = new Padding(24, 18, 24, 14)
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+
+        var heading = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
+        heading.Controls.Add(new Label
         {
             Text = "Версии Minecraft",
             AutoSize = true,
+            Location = new Point(0, 0),
             ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold),
-            Location = new Point(24,18)
+            Font = new Font("Segoe UI Semibold", 23, FontStyle.Bold)
         });
-        p.Controls.Add(new Label
+        heading.Controls.Add(new Label
         {
-            Text = "Быстрый выбор версии с понятным статусом и запуском в один клик.",
+            Text = "Полный официальный список Mojang: релизы, снапшоты и исторические версии.",
             AutoSize = true,
-            ForeColor = Color.FromArgb(151,161,183),
-            Location = new Point(27,61)
+            Location = new Point(3, 39),
+            ForeColor = Color.FromArgb(151, 161, 183),
+            Font = new Font("Segoe UI", 9.5f)
         });
 
+        var filterRow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Padding = new Padding(0, 7, 0, 4),
+            BackColor = Color.Transparent
+        };
         var search = new TextBox
         {
-            PlaceholderText = "⌕  Поиск версии…",
-            Location = new Point(27,96),
-            Width = 420,
-            Height = 38
+            PlaceholderText = "Поиск по ID версии…",
+            Width = 330,
+            Height = 34,
+            Margin = new Padding(0, 0, 10, 0),
+            Font = new Font("Segoe UI", 9.5f)
         };
-
-        var refresh = ModernButton("↻  Обновить", 120, 38);
-        refresh.Location = new Point(455,96);
-        refresh.Click += async (_,_) => await RefreshVersionsAsync();
-
-        var selected = new Label
+        var typeFilter = new ComboBox
         {
-            Text = "Выбрано: " + settings.LastVersion,
-            AutoSize = true,
-            ForeColor = Color.FromArgb(145,155,178),
-            Location = new Point(600,106)
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 190,
+            Height = 34,
+            Margin = new Padding(0, 0, 10, 0),
+            Font = new Font("Segoe UI", 9.5f)
         };
+        typeFilter.Items.AddRange(new object[]
+        {
+            "Все типы",
+            "Релизы",
+            "Снапшоты",
+            "Старые бета",
+            "Старые альфа"
+        });
+        typeFilter.SelectedIndex = 0;
+
+        var refresh = ModernButton("↻  Обновить", 132, 36);
+        refresh.Margin = new Padding(0, 0, 0, 0);
+        refresh.Click += async (_, _) => await RefreshVersionsAsync();
+
+        filterRow.Controls.AddRange(new Control[] { search, typeFilter, refresh });
 
         var list = new ListView
         {
-            Location = new Point(27,150),
-            Size = new Size(900,480),
-            View = View.Tile,
-            TileSize = new Size(850,72),
+            Dock = DockStyle.Fill,
+            View = View.Details,
             FullRowSelect = true,
+            MultiSelect = false,
             HideSelection = false,
             BorderStyle = BorderStyle.None,
-            BackColor = Color.FromArgb(18,21,34),
-            ForeColor = Color.White
+            BackColor = Color.FromArgb(18, 21, 34),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 9.5f),
+            HeaderStyle = ColumnHeaderStyle.Nonclickable,
+            UseCompatibleStateImageBehavior = false
         };
+        list.Columns.Add("Версия", 250);
+        list.Columns.Add("Тип", 150);
+        list.Columns.Add("Дата публикации", 210);
 
-        void Render(string query)
+        var footer = new Panel
         {
-            var wanted = query.Trim();
-            var versions = list.Tag as List<string> ?? new List<string>();
+            Dock = DockStyle.Fill,
+            BackColor = Color.Transparent
+        };
+        var countLabel = new Label
+        {
+            Text = "Загружаю каталог…",
+            AutoSize = true,
+            Location = new Point(0, 17),
+            ForeColor = Color.FromArgb(151, 161, 183),
+            Font = new Font("Segoe UI", 9)
+        };
+        var selectedLabel = new Label
+        {
+            Text = "Версия не выбрана",
+            AutoSize = true,
+            Location = new Point(220, 17),
+            ForeColor = Color.FromArgb(188, 198, 215),
+            Font = new Font("Segoe UI Semibold", 9)
+        };
+        var selectButton = ModernButton("Использовать версию", 190, 38);
+        selectButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        selectButton.Location = new Point(Math.Max(250, layout.ClientSize.Width - 210), 6);
+        selectButton.Enabled = false;
+        footer.Resize += (_, _) =>
+            selectButton.Location = new Point(Math.Max(250, footer.ClientSize.Width - selectButton.Width), 6);
+
+        void ApplySelectedVersion()
+        {
+            if (list.SelectedItems.Count == 0 ||
+                list.SelectedItems[0].Tag is not MinecraftVersionEntry selected)
+                return;
+
+            if (!version.Items.Contains(selected.Id))
+                version.Items.Add(selected.Id);
+
+            version.SelectedItem = selected.Id;
+            settings.LastVersion = selected.Id;
+            SettingsService.Save(settings);
+            selectedLabel.Text = "Выбрано: " + selected.Id;
+            status.Text = "Выбрана версия Minecraft " + selected.Id;
+        }
+
+        void RenderVersions()
+        {
+            var query = search.Text.Trim();
+            var type = typeFilter.SelectedIndex switch
+            {
+                1 => "release",
+                2 => "snapshot",
+                3 => "old_beta",
+                4 => "old_alpha",
+                _ => string.Empty
+            };
+
+            var filtered = availableVersions.Where(entry =>
+                (string.IsNullOrEmpty(type) ||
+                 string.Equals(entry.Type, type, StringComparison.OrdinalIgnoreCase)) &&
+                (string.IsNullOrEmpty(query) ||
+                 entry.Id.Contains(query, StringComparison.OrdinalIgnoreCase)));
+
             list.BeginUpdate();
             list.Items.Clear();
-            foreach (var item in versions.Where(v => string.IsNullOrWhiteSpace(wanted) || v.Contains(wanted, StringComparison.OrdinalIgnoreCase)))
+            foreach (var entry in filtered)
             {
-                var row = new ListViewItem(item);
-                row.SubItems.Add(item == settings.LastVersion ? "Последняя выбранная" : "Готово к установке");
-                row.ForeColor = Color.White;
+                var date = DateTimeOffset.TryParse(
+                    entry.ReleaseTime,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal,
+                    out var releaseDate)
+                    ? releaseDate.ToLocalTime().ToString("dd.MM.yyyy")
+                    : "—";
+
+                var row = new ListViewItem(entry.Id);
+                row.SubItems.Add(entry.TypeLabel);
+                row.SubItems.Add(date);
+                row.Tag = entry;
                 list.Items.Add(row);
             }
             list.EndUpdate();
-            selected.Text = "Показано: " + list.Items.Count;
+
+            countLabel.Text = availableVersions.Count == 0
+                ? "Каталог пока не загружен"
+                : $"Показано {list.Items.Count:N0} из {availableVersions.Count:N0} версий";
+
+            if (list.SelectedItems.Count == 0)
+            {
+                selectedLabel.Text = string.IsNullOrWhiteSpace(settings.LastVersion)
+                    ? "Выбери версию"
+                    : "Текущая: " + settings.LastVersion;
+            }
+
+            selectButton.Enabled = list.SelectedItems.Count > 0;
         }
 
-        list.DoubleClick += async (_,_) =>
+        list.SelectedIndexChanged += (_, _) =>
         {
-            if (list.SelectedItems.Count == 0) return;
-            version.SelectedItem = list.SelectedItems[0].Text;
-            settings.LastVersion = list.SelectedItems[0].Text;
-            SettingsService.Save(settings);
-            selected.Text = "Выбрано: " + settings.LastVersion;
-            ShowNavigationPage(0);
-            await Task.CompletedTask;
+            selectButton.Enabled = list.SelectedItems.Count > 0;
+            if (list.SelectedItems.Count > 0)
+                selectedLabel.Text = "Выбрано: " + list.SelectedItems[0].Text;
         };
+        list.DoubleClick += (_, _) => ApplySelectedVersion();
+        search.TextChanged += (_, _) => RenderVersions();
+        typeFilter.SelectedIndexChanged += (_, _) => RenderVersions();
+        selectButton.Click += (_, _) => ApplySelectedVersion();
 
-        list.SelectedIndexChanged += (_,_) =>
-        {
-            if (list.SelectedItems.Count == 0) return;
-            selected.Text = "Выбрано: " + list.SelectedItems[0].Text;
-        };
+        footer.Controls.AddRange(new Control[] { countLabel, selectedLabel, selectButton });
+        layout.Controls.Add(heading, 0, 0);
+        layout.Controls.Add(filterRow, 0, 1);
+        layout.Controls.Add(list, 0, 2);
+        layout.Controls.Add(footer, 0, 3);
+        page.Controls.Add(layout);
 
-        search.TextChanged += (_,_) => Render(search.Text);
-        refresh.Tag = Render;
-
-        p.Controls.AddRange(new Control[] { search, refresh, selected, list });
-        version.Tag = list;
-        list.Tag = new List<string> { settings.LastVersion };
-        Render("");
-        return p;
+        updateVersionCatalogUi = RenderVersions;
+        RenderVersions();
+        return page;
     }
 
     TabPage ModsPage()
@@ -1795,26 +2035,41 @@ internal sealed class MainForm : Form
 
     async Task RefreshVersionsAsync()
     {
-        try {
-            status.Text="Получение списка версий…";
-            var all=await GetLauncher().GetAllVersionsAsync();
-            var releases=all?.Where(v=>string.Equals(v?.Type?.ToString(),"release",StringComparison.OrdinalIgnoreCase))
-                .Select(v=>v!.Name).Distinct().Take(100).ToList() ?? new List<string>();
-            version.Items.Clear(); foreach(var v in releases) version.Items.Add(v);
-            version.SelectedItem = releases.Contains(settings.LastVersion) ? settings.LastVersion : releases.FirstOrDefault();
-            if(version.Tag is ListView list)
-            {
-                list.Tag = releases;
-                list.Items.Clear();
-                foreach (var item in releases)
-                {
-                    var row = new ListViewItem(item);
-                    row.ForeColor = Color.White;
-                    list.Items.Add(row);
-                }
-            }
-            WriteLog("Версий получено: "+releases.Count); status.Text="Готов";
-        } catch(Exception ex){Fail("Не удалось получить список версий",ex);}
+        try
+        {
+            status.Text = "Получение полного списка версий Mojang…";
+            var previousSelection = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            var catalog = await MinecraftVersionCatalogService.FetchAsync(http);
+            availableVersions.Clear();
+            availableVersions.AddRange(catalog.Versions);
+
+            version.BeginUpdate();
+            version.Items.Clear();
+            foreach (var entry in availableVersions)
+                version.Items.Add(entry.Id);
+            version.EndUpdate();
+
+            var preferred = availableVersions.Any(entry =>
+                string.Equals(entry.Id, previousSelection, StringComparison.OrdinalIgnoreCase))
+                ? previousSelection
+                : availableVersions.FirstOrDefault(entry =>
+                    string.Equals(entry.Id, catalog.LatestRelease, StringComparison.OrdinalIgnoreCase))?.Id
+                  ?? availableVersions.FirstOrDefault(entry => entry.Type == "release")?.Id
+                  ?? availableVersions[0].Id;
+
+            version.SelectedItem = preferred;
+            settings.LastVersion = preferred;
+            SettingsService.Save(settings);
+
+            updateVersionCatalogUi?.Invoke();
+            WriteLog($"Каталог Mojang обновлён: {availableVersions.Count} версий, включая релизы, снапшоты и архивные версии.");
+            status.Text = $"Каталог версий обновлён: {availableVersions.Count:N0} записей.";
+        }
+        catch (Exception ex)
+        {
+            WriteLog("Не удалось обновить каталог версий: " + ex);
+            Fail("Не удалось получить официальный список версий", ex);
+        }
     }
 
     async Task<string> InstallSelectedLoaderAsync(string vanillaVersion)
