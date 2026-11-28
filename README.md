@@ -15,6 +15,7 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 - Stage A xUnit tests cover the UUID control value, UUID version/variant bits, determinism and nickname validation.
 - On first load, old `new Guid(MD5 bytes)` UUIDs are detected. The user can keep the previous UUID or switch to the canonical Minecraft UUID; the old value is retained in `LegacyUuid`, and the decision is saved to prevent repeated prompts.
 - Launch sessions use the selected profile's stored username and UUID directly; the read-only home nickname field is not used to rewrite profile identity.
+- Offline profile models, settings persistence, and UUID migration are kept in dedicated files under `Models/` and `Services/`; `Program.cs` no longer contains those declarations or migration logic.
 
 ### Interface and version catalog — first Stage C pass (2026-11-28)
 

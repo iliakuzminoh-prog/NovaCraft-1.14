@@ -60,42 +60,6 @@ internal static class Program
     }
 }
 
-internal sealed class OfflineProfile
-{
-    public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Username { get; set; } = "NovaPlayer";
-    public string Uuid { get; set; } = Guid.NewGuid().ToString();
-    public string SkinPath { get; set; } = "";
-    public bool Slim { get; set; }
-
-    // Retains the old value when a migration is required, even when the canonical UUID is selected.
-    public string LegacyUuid { get; set; } = "";
-    public bool LegacyUuidDecisionMade { get; set; }
-}
-
-internal sealed class LauncherSettings
-{
-    public int SchemaVersion { get; set; } = 2;
-    public string GameDirectory { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovaCraft", "minecraft");
-    public string Username { get; set; } = "NovaPlayer";
-    public string ActiveProfileId { get; set; } = "";
-    public string ActiveBuildId { get; set; } = "";
-    public string ActiveInstanceId { get; set; } = "";
-    public List<OfflineProfile> OfflineProfiles { get; set; } = new();
-    public int MaximumRamMb { get; set; } = 2048;
-    public bool FpsBoost { get; set; }
-    public string LastVersion { get; set; } = "1.21.1";
-    public string ModLoader { get; set; } = "fabric";
-    public int ScreenWidth { get; set; } = 1280;
-    public int ScreenHeight { get; set; } = 720;
-    public bool FullScreen { get; set; }
-    public bool CloseAfterLaunch { get; set; }
-    public bool AutoRepair { get; set; } = true;
-    public string ExtraJvmArguments { get; set; } = "";
-    public List<string> SavedBuilds { get; set; } = new();
-    public List<string> FavoriteServers { get; set; } = new();
-}
-
 internal sealed class HiddenTabControl : TabControl
 {
     const int TcmAdjustRect = 0x1328;
@@ -3225,7 +3189,6 @@ internal sealed class MainForm : Form
             {
                 Username = name,
                 Uuid = OfflineProfileRules.OfflineUuid(name),
-                LegacyUuidDecisionMade = true
             };
             settings.OfflineProfiles.Add(profile);
             settings.ActiveProfileId = profile.Id;
@@ -5257,105 +5220,5 @@ static class AppDiagnostics
         {
             // Ошибка журналирования не должна мешать закрытию приложения.
         }
-    }
-}
-
-static class SettingsService
-{
-    static readonly string PathName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovaCraft", "settings.json");
-
-    public static LauncherSettings Load()
-    {
-        if (!File.Exists(PathName)) return new LauncherSettings();
-        try
-        {
-            var loaded = JsonSerializer.Deserialize<LauncherSettings>(File.ReadAllText(PathName)) ?? new LauncherSettings();
-            loaded.SchemaVersion = Math.Max(loaded.SchemaVersion, 2);
-            if (string.IsNullOrWhiteSpace(loaded.GameDirectory))
-                loaded.GameDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovaCraft", "minecraft");
-            loaded.MaximumRamMb = Math.Clamp(loaded.MaximumRamMb, 1024, 8192);
-            loaded.ScreenWidth = Math.Clamp(loaded.ScreenWidth, 800, 3840);
-            loaded.ScreenHeight = Math.Clamp(loaded.ScreenHeight, 600, 2160);
-            if (loaded.ModLoader is not ("vanilla" or "fabric" or "forge" or "quilt" or "neoforge"))
-                loaded.ModLoader = "fabric";
-            if (string.IsNullOrWhiteSpace(loaded.Username))
-                loaded.Username = "NovaPlayer";
-            loaded.SavedBuilds ??= new List<string>();
-            loaded.OfflineProfiles ??= new List<OfflineProfile>();
-            if (loaded.OfflineProfiles.Count == 0)
-            {
-                var profileName = string.IsNullOrWhiteSpace(loaded.Username) ? "NovaPlayer" : loaded.Username;
-                loaded.OfflineProfiles.Add(new OfflineProfile { Username = profileName, Uuid = OfflineProfileRules.OfflineUuid(profileName) });
-            }
-            if (string.IsNullOrWhiteSpace(loaded.ActiveProfileId) || !loaded.OfflineProfiles.Any(x => x.Id == loaded.ActiveProfileId))
-                loaded.ActiveProfileId = loaded.OfflineProfiles[0].Id;
-            loaded.Username = loaded.OfflineProfiles.First(x => x.Id == loaded.ActiveProfileId).Username;
-            var profilesChanged = false;
-            foreach (var profile in loaded.OfflineProfiles)
-            {
-                if (profile.LegacyUuidDecisionMade)
-                    continue;
-
-                var canonicalUuid = OfflineProfileRules.OfflineUuid(profile.Username);
-                if (!OfflineProfileRules.IsLegacyOrInvalidUuid(profile.Username, profile.Uuid))
-                {
-                    profile.LegacyUuidDecisionMade = true;
-                    profilesChanged = true;
-                    continue;
-                }
-
-                var oldUuid = profile.Uuid;
-                if (Guid.TryParse(oldUuid, out _))
-                {
-                    var choice = MessageBox.Show(
-                        "У профиля «" + profile.Username + "» найден старый или некорректный офлайн-UUID.\n\n" +
-                        "Старый UUID: " + oldUuid + "\n" +
-                        "Корректный UUID Minecraft: " + canonicalUuid + "\n\n" +
-                        "Да — оставить старый UUID для доступа к прежним данным на серверах, где он использовался.\n" +
-                        "Нет — перейти на UUID, рассчитанный по алгоритму Minecraft. Старое значение всё равно останется сохранено.",
-                        "Миграция UUID профиля",
-                        MessageBoxButtons.YesNo,
-                        MessageBoxIcon.Warning);
-
-                    profile.LegacyUuid = oldUuid!;
-                    profile.Uuid = choice == DialogResult.Yes ? oldUuid! : canonicalUuid;
-                }
-                else
-                {
-                    profile.Uuid = canonicalUuid;
-                }
-
-                profile.LegacyUuidDecisionMade = true;
-                profilesChanged = true;
-            }
-
-            if (profilesChanged)
-                Save(loaded);
-
-            return loaded;
-        }
-        catch (Exception ex)
-        {
-            var backupMessage = "Не удалось сохранить резервную копию.";
-            try
-            {
-                var backup = PathName + ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
-                File.Copy(PathName, backup, false);
-                backupMessage = "Повреждённый файл сохранён как " + backup;
-            }
-            catch { }
-            MessageBox.Show("Файл настроек повреждён или имеет неверный формат. NovaCraft запустится с настройками по умолчанию.\n" + backupMessage + "\n\nПричина: " + ex.Message,
-                "Восстановление настроек", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return new LauncherSettings();
-        }
-    }
-
-    public static void Save(LauncherSettings s)
-    {
-        var directory = Path.GetDirectoryName(PathName)!;
-        Directory.CreateDirectory(directory);
-        var temporary = PathName + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(temporary, PathName, true);
     }
 }
