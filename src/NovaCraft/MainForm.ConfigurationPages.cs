@@ -1,0 +1,446 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Security;
+using System.Security.Cryptography;
+using System.Text;
+using System.IO.Compression;
+using System.Diagnostics;
+using CmlLib.Core;
+using Imazen.WebP;
+using NovaCraft.Services;
+using NovaCraft.Builds;
+using CmlLib.Core.Auth;
+using CmlLib.Core.ProcessBuilder;
+using CmlLib.Core.ModLoaders.FabricMC;
+using CmlLib.Core.Installer.Forge;
+using CmlLib.Core.Installer.NeoForge;
+using CmlLib.Core.Installers;
+using CmlLib.Core.ModLoaders.QuiltMC;
+
+namespace NovaCraft;
+
+internal sealed partial class MainForm
+{
+    TabPage JavaPage()
+        {
+            var page = new TabPage("Java")
+            {
+                BackColor = Color.FromArgb(13, 15, 25),
+                Padding = new Padding(24),
+                AutoScroll = true
+            };
+    
+            page.Controls.Add(new Label
+            {
+                Text = "JAVA RUNTIME",
+                AutoSize = true,
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold),
+                Location = new Point(24, 20)
+            });
+            page.Controls.Add(new Label
+            {
+                Text = "NovaCraft проверяет Java, подходящую выбранной версии Minecraft, и использует runtime CmlLib.",
+                AutoSize = false,
+                Size = new Size(800, 42),
+                ForeColor = Color.FromArgb(160, 170, 195),
+                Location = new Point(27, 64)
+            });
+    
+            var selected = new Label
+            {
+                Text = "Выбранная версия: " + (version.SelectedItem?.ToString() ?? settings.LastVersion),
+                AutoSize = true,
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold),
+                Location = new Point(28, 126)
+            };
+            page.Controls.Add(selected);
+            version.SelectedIndexChanged += (_, _) =>
+            {
+                if (!selected.IsDisposed)
+                    selected.Text = "Выбранная версия: " + (version.SelectedItem?.ToString() ?? settings.LastVersion);
+            };
+    
+            var javaPath = new TextBox
+            {
+                ReadOnly = true,
+                Width = 780,
+                Height = 36,
+                Location = new Point(28, 166),
+                BackColor = Color.FromArgb(31, 35, 44),
+                ForeColor = Color.White,
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            page.Controls.Add(javaPath);
+    
+            var details = new Label
+            {
+                Text = "Нажми «Проверить runtime». Если нужной Java ещё нет, используй подготовку выбранной версии.",
+                AutoSize = false,
+                Size = new Size(820, 72),
+                ForeColor = Color.FromArgb(176, 188, 207),
+                Location = new Point(28, 218)
+            };
+            page.Controls.Add(details);
+    
+            var actions = new FlowLayoutPanel
+            {
+                Location = new Point(24, 306),
+                Width = 820,
+                Height = 58,
+                WrapContents = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                BackColor = Color.Transparent
+            };
+    
+            var inspect = ModernButton("Проверить runtime", 190, 42);
+            var prepare = ModernButton("Подготовить Minecraft + Java", 250, 42);
+            var open = ModernButton("Открыть папку", 150, 42);
+            open.Enabled = false;
+    
+            async Task InspectJavaAsync(bool prepareVersion)
+            {
+                try
+                {
+                    var selectedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+                    if (string.IsNullOrWhiteSpace(selectedVersion))
+                        throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+    
+                    SaveSettings();
+                    SetBusy(true, prepareVersion
+                        ? "Устанавливаю выбранную версию и её Java runtime…"
+                        : "Проверяю Java runtime для выбранной версии…");
+    
+                    var launchVersion = selectedVersion;
+                    if (prepareVersion)
+                        launchVersion = await InstallSelectedLoaderAsync(selectedVersion);
+                    else
+                        ResolveActiveInstance();
+    
+                    var activeLauncher = GetLauncher();
+                    var metadata = await activeLauncher.GetVersionAsync(launchVersion);
+                    var autoJava = activeLauncher.GetJavaPath(metadata);
+    
+                    if (string.IsNullOrWhiteSpace(autoJava) || !File.Exists(autoJava))
+                        autoJava = activeLauncher.GetDefaultJavaPath();
+    
+                    var resolvedJava = JavaRuntimePathService.ResolveForLaunch(
+                        settings.JavaPathOverride, autoJava);
+    
+                    javaPath.Text = Path.GetFullPath(resolvedJava);
+                    open.Enabled = true;
+    
+                    var fileVersion = FileVersionInfo.GetVersionInfo(resolvedJava);
+                    var versionText = string.IsNullOrWhiteSpace(fileVersion.ProductVersion)
+                        ? fileVersion.FileVersion ?? "версия не указана"
+                        : fileVersion.ProductVersion;
+    
+                    details.Text = "Runtime найден. Версия Java: " + versionText +
+                        Environment.NewLine + (string.IsNullOrWhiteSpace(settings.JavaPathOverride)
+                            ? "Путь выбран автоматически через CmlLib для версии " + launchVersion + "."
+                            : "Используется пользовательский Java runtime.");
+                    status.Text = "Java runtime проверен";
+                }
+                catch (Exception ex)
+                {
+                    Fail("Не удалось проверить Java runtime", ex);
+                    details.Text = "Java runtime не подтверждён. Подробности записаны в журнал." +
+                        Environment.NewLine + ex.Message;
+                }
+                finally
+                {
+                    SetBusy(false);
+                }
+            }
+    
+            inspect.Click += async (_, _) => await InspectJavaAsync(false);
+            prepare.Click += async (_, _) => await InspectJavaAsync(true);
+            open.Click += (_, _) =>
+            {
+                var directory = Path.GetDirectoryName(javaPath.Text);
+                if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+                    return;
+                try
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = directory,
+                        UseShellExecute = true
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Fail("Не удалось открыть папку Java", ex);
+                }
+            };
+    
+            actions.Controls.AddRange(new Control[] { inspect, prepare, open });
+            page.Controls.Add(actions);
+            return page;
+        }
+
+    TabPage PerformancePage()
+        {
+            var p = new TabPage("Производительность") { BackColor = Color.FromArgb(13,15,25), Padding = new Padding(24), AutoScroll = true };
+            p.Controls.Add(new Label { Text = "ПРОИЗВОДИТЕЛЬНОСТЬ", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold), Location = new Point(24,18) });
+            p.Controls.Add(new Label { Text = "Готовые профили без опасных твиков Windows и без фоновых программ.", AutoSize = true, ForeColor = Color.FromArgb(151,161,183), Location = new Point(27,62) });
+            var active = new Label { Text = "Текущий профиль: " + (settings.FpsBoost ? "FPS BOOST" : "Сбалансированный"), AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold), Location = new Point(28,105) };
+            p.Controls.Add(active);
+            var balanced = ModernCard(410, 180, "СБАЛАНСИРОВАННЫЙ", Color.FromArgb(23,27,42)); balanced.Location = new Point(24,145);
+            balanced.Controls.Add(new Label { Text = "Для обычной игры и слабых ПК.\nДо 2 ГБ; лимит зависит от свободной ОЗУ.\nFPS Boost: выключен", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
+            var b1 = ModernButton("Применить", 130, 38); b1.Location = new Point(18,125);
+            b1.Click += (_,_) =>
+            {
+                var memory = HardwareDiagnosticsService.GetPhysicalMemoryStatus();
+                var suggested = memory.Available
+                    ? HardwareDiagnosticsService.CalculateSuggestedHeapMb(memory.TotalBytes, memory.AvailableBytes)
+                    : 0;
+                settings.MaximumRamMb = suggested > 0 ? Math.Min(2048, suggested) : 2048;
+                settings.FpsBoost = false;
+                ram.Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
+                boost.Checked = false;
+                SettingsService.Save(settings);
+                active.Text = "Текущий профиль: Сбалансированный";
+                status.Text = "Профиль применён";
+            };
+            balanced.Controls.Add(b1);
+            var boostCard = ModernCard(410, 180, "FPS BOOST", Color.FromArgb(27,25,45)); boostCard.Location = new Point(455,145);
+            boostCard.Controls.Add(new Label { Text = "Параметры JVM для совместимых сборок.\nДо 3 ГБ; лимит зависит от свободной ОЗУ.\nЭто не устанавливает FPS-мод.", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
+            var b2 = ModernButton("Включить", 130, 38); b2.Location = new Point(18,125);
+            b2.Click += (_,_) =>
+            {
+                var memory = HardwareDiagnosticsService.GetPhysicalMemoryStatus();
+                var suggested = memory.Available
+                    ? HardwareDiagnosticsService.CalculateSuggestedHeapMb(memory.TotalBytes, memory.AvailableBytes)
+                    : 0;
+                settings.MaximumRamMb = suggested > 0 ? Math.Min(3072, suggested) : 3072;
+                settings.FpsBoost = true;
+                ram.Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
+                boost.Checked = true;
+                SettingsService.Save(settings);
+                active.Text = "Текущий профиль: FPS BOOST";
+                status.Text = "FPS Boost включён";
+            };
+            boostCard.Controls.Add(b2);
+            var safe = ModernCard(841, 175, "БЕЗОПАСНОСТЬ", Color.FromArgb(22,25,39)); safe.Location = new Point(24,345);
+            safe.Controls.Add(new Label { Text = "JVM-профиль меняет только параметры запуска. Кнопка ниже отдельно устанавливает оптимизационный мод из Modrinth с проверкой SHA-512.", AutoSize = false, Size = new Size(800, 44), ForeColor = Color.FromArgb(181,190,207), Location = new Point(18,48) });
+            var installMod = ModernButton("Установить FPS-мод", 190, 38);
+            installMod.Location = new Point(18, 112);
+            installMod.Click += async (_, _) => await InstallPerformanceModAsync();
+            safe.Controls.Add(installMod);
+    
+            var hardwareCard = ModernCard(841, 172, "ОБОРУДОВАНИЕ И ДРАЙВЕР", Color.FromArgb(22,25,39));
+            hardwareCard.Location = new Point(24, 540);
+            var hardwareDetails = new Label
+            {
+                Text = "Оборудование ещё не проверено. Проверка не меняет драйверы и настройки Windows.",
+                AutoSize = false,
+                Size = new Size(625, 78),
+                ForeColor = Color.FromArgb(181,190,207),
+                Location = new Point(18, 48)
+            };
+            var inspectHardware = ModernButton("Проверить", 128, 36);
+            inspectHardware.Location = new Point(670, 104);
+            inspectHardware.Click += (_, _) =>
+            {
+                var snapshot = HardwareDiagnosticsService.Detect();
+                var adapters = snapshot.DisplayAdapters.Count == 0
+                    ? "видеокарта не определена"
+                    : string.Join(", ", snapshot.DisplayAdapters);
+                var gl = snapshot.OpenGlVersion?.ToString() ?? "не определён";
+                var memory = snapshot.Memory.Available
+                    ? $"{snapshot.Memory.TotalMb} МБ всего, {snapshot.Memory.AvailableMb} МБ свободно"
+                    : "ОЗУ не определена: " + snapshot.Memory.Error;
+                var suggested = snapshot.SuggestedHeapMb > 0
+                    ? snapshot.SuggestedHeapMb + " МБ"
+                    : "не рекомендован (свободной памяти недостаточно)";
+                hardwareDetails.Text =
+                    "Видеокарта: " + adapters + Environment.NewLine +
+                    "OpenGL: " + gl + " · " + (snapshot.OpenGlRenderer ?? snapshot.GraphicsError ?? "renderer не определён") + Environment.NewLine +
+                    "ОЗУ: " + memory + Environment.NewLine +
+                    "Расчётный лимит Java: " + suggested;
+                var issue = HardwareDiagnosticsService.GetModernRendererCompatibilityIssue(snapshot);
+                if (issue is not null)
+                    hardwareDetails.Text += Environment.NewLine + "Sodium/Embeddium: заблокированы — " + issue;
+                WriteLog("Проверка оборудования: " + hardwareDetails.Text.Replace(Environment.NewLine, " | "));
+            };
+            hardwareCard.Controls.Add(hardwareDetails);
+            hardwareCard.Controls.Add(inspectHardware);
+    
+            p.Controls.AddRange(new Control[] { balanced, boostCard, safe, hardwareCard }); return p;
+        }
+
+    TabPage SettingsPage()
+        {
+            var p = new TabPage("Настройки") { BackColor = Color.FromArgb(13,15,25), Padding = new Padding(24), AutoScroll = true };
+            p.Controls.Add(new Label { Text="Настройки",AutoSize=true,ForeColor=Color.White,Font=new Font("Segoe UI Semibold",24,FontStyle.Bold),Location=new Point(24,20)});
+            p.Controls.Add(new Label { Text="Производительность, игра и внешний вид NovaCraft.",AutoSize=true,ForeColor=Color.FromArgb(160,170,195),Location=new Point(27,62)});
+    
+            var game=ModernCard(720,190,"ИГРА",Color.FromArgb(25,28,45)); game.Location=new Point(24,105);
+            game.Controls.Add(new Label{Text="Папка Minecraft",AutoSize=true,ForeColor=Color.Silver,Location=new Point(18,44)});
+            gameDir.Text=settings.GameDirectory; gameDir.SetBounds(18,68,520,34);
+            var browse=new Button{Text="Выбрать…",Width=105,Height=34,Location=new Point(548,68),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(38,43,63),ForeColor=Color.White};browse.FlatAppearance.BorderSize=0;
+            browse.Click+=(_,_)=>{using var d=new FolderBrowserDialog{Description="Выберите папку Minecraft",SelectedPath=gameDir.Text};if(d.ShowDialog()==DialogResult.OK)gameDir.Text=d.SelectedPath;};
+            game.Controls.AddRange(new Control[]{gameDir,browse});
+            game.Controls.Add(new Label{Text="Оперативная память",AutoSize=true,ForeColor=Color.Silver,Location=new Point(18,116)});
+            ram.Minimum = 768;ram.Maximum=8192;ram.Increment=256;ram.Value=Math.Clamp(settings.MaximumRamMb,768,8192);ram.SetBounds(150,112,170,34);game.Controls.Add(ram);
+            game.Controls.Add(new Label{Text="МБ",AutoSize=true,ForeColor=Color.Silver,Location=new Point(325,120)});
+            game.Controls.Add(new Label{Text="Разрешение",AutoSize=true,ForeColor=Color.Silver,Location=new Point(390,116)});
+            widthInput=new NumericUpDown{Minimum=800,Maximum=7680,Value=Math.Clamp(settings.ScreenWidth,800,7680),Width=85,Location=new Point(470,112)};
+            heightInput=new NumericUpDown{Minimum=600,Maximum=4320,Value=Math.Clamp(settings.ScreenHeight,600,4320),Width=85,Location=new Point(565,112)};
+            game.Controls.AddRange(new Control[]{widthInput,heightInput});
+    
+            var launch=ModernCard(720,300,"ЗАПУСК",Color.FromArgb(25,28,45));launch.Location=new Point(24,310);
+            fullScreenInput=new CheckBox{Text="Полный экран",Checked=settings.FullScreen,AutoSize=true,Location=new Point(18,48),ForeColor=Color.White};
+            closeAfterLaunchInput=new CheckBox{Text="Закрывать NovaCraft после запуска Minecraft",Checked=settings.CloseAfterLaunch,AutoSize=true,Location=new Point(18,82),ForeColor=Color.White};
+            autoRepairInput=new CheckBox{Text="Автоисправление типовых ошибок",Checked=settings.AutoRepair,AutoSize=true,Location=new Point(18,116),ForeColor=Color.White};
+            launch.Controls.AddRange(new Control[]{fullScreenInput,closeAfterLaunchInput,autoRepairInput});
+            launch.Controls.Add(new Label{Text="Дополнительные аргументы Java",AutoSize=true,ForeColor=Color.Silver,Location=new Point(18,151)});
+            jvmArgsInput=new TextBox{Text=settings.ExtraJvmArguments,Width=650,Location=new Point(18,174),BackColor=Color.FromArgb(34,37,58),ForeColor=Color.White};
+            launch.Controls.Add(jvmArgsInput);
+    
+            launch.Controls.Add(new Label
+            {
+                Text = "Путь к Java (пусто — автоматический выбор CmlLib)",
+                AutoSize = true,
+                ForeColor = Color.Silver,
+                Location = new Point(18, 213)
+            });
+            javaPathOverrideInput = new TextBox
+            {
+                Text = settings.JavaPathOverride,
+                PlaceholderText = "Путь к javaw.exe или java.exe",
+                Width = 520,
+                Location = new Point(18, 238),
+                BackColor = Color.FromArgb(34, 37, 58),
+                ForeColor = Color.White
+            };
+            var browseJava = ModernButton("Обзор…", 110, 30);
+            browseJava.Location = new Point(548, 236);
+            browseJava.Click += (_, _) =>
+            {
+                using var dialog = new OpenFileDialog
+                {
+                    Title = "Выбери Java runtime",
+                    Filter = "Java runtime (javaw.exe;java.exe)|javaw.exe;java.exe|Исполняемые файлы (*.exe)|*.exe",
+                    CheckFileExists = true,
+                    Multiselect = false
+                };
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                    javaPathOverrideInput.Text = dialog.FileName;
+            };
+            launch.Controls.AddRange(new Control[] { javaPathOverrideInput, browseJava });
+    
+            var curseForge = ModernCard(720, 190, "CURSEFORGE API", Color.FromArgb(25, 28, 45));
+            curseForge.Location = new Point(24, 610);
+            var curseForgeInfo = new Label
+            {
+                Text = "Для стороннего лаунчера нужен собственный одобренный CurseForge API key. Ключ хранится зашифрованным Windows DPAPI и не записывается в settings.json.",
+                AutoSize = false,
+                Size = new Size(680, 42),
+                ForeColor = Color.FromArgb(164, 176, 198),
+                Location = new Point(18, 42)
+            };
+            var curseForgeKeyInput = new TextBox
+            {
+                UseSystemPasswordChar = true,
+                PlaceholderText = "Вставь свой API key",
+                Location = new Point(18, 91),
+                Size = new Size(445, 34),
+                BackColor = Color.FromArgb(34, 37, 58),
+                ForeColor = Color.White
+            };
+            var curseForgeKeyStatus = new Label
+            {
+                Text = curseForgeApiKeyStore.HasKey ? "Ключ сохранён в зашифрованном виде" : "Ключ не настроен",
+                AutoSize = true,
+                Location = new Point(18, 135),
+                ForeColor = Color.FromArgb(173, 185, 204)
+            };
+            var saveCurseForgeKey = new Button
+            {
+                Text = "Проверить и сохранить",
+                Location = new Point(475, 91),
+                Size = new Size(205, 34),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(74, 61, 155),
+                ForeColor = Color.White
+            };
+            saveCurseForgeKey.FlatAppearance.BorderSize = 0;
+            saveCurseForgeKey.Click += async (_, _) =>
+            {
+                var candidate = curseForgeKeyInput.Text.Trim();
+                if (string.IsNullOrWhiteSpace(candidate))
+                {
+                    MessageBox.Show("Вставь собственный CurseForge API key.", "CurseForge", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+    
+                saveCurseForgeKey.Enabled = false;
+                try
+                {
+                    status.Text = "Проверяю API key CurseForge…";
+                    await curseForgeApi.ValidateKeyAsync(candidate);
+                    curseForgeApiKeyStore.Save(candidate);
+                    curseForgeKeyInput.Clear();
+                    curseForgeKeyStatus.Text = "Ключ проверен и сохранён через Windows DPAPI";
+                    status.Text = "CurseForge API подключён";
+                    WriteLog("CurseForge API key проверен и сохранён. Сам ключ в журнал не записывался.");
+                }
+                catch (Exception ex)
+                {
+                    Fail("Не удалось проверить CurseForge API key", ex);
+                }
+                finally
+                {
+                    saveCurseForgeKey.Enabled = true;
+                }
+            };
+            var removeCurseForgeKey = new Button
+            {
+                Text = "Удалить",
+                Location = new Point(475, 132),
+                Size = new Size(95, 30),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(43, 47, 63),
+                ForeColor = Color.White
+            };
+            removeCurseForgeKey.FlatAppearance.BorderSize = 0;
+            removeCurseForgeKey.Click += (_, _) =>
+            {
+                try
+                {
+                    curseForgeApiKeyStore.Delete();
+                    curseForgeKeyInput.Clear();
+                    curseForgeKeyStatus.Text = "Ключ удалён";
+                    status.Text = "Ключ CurseForge удалён";
+                }
+                catch (Exception ex) { Fail("Не удалось удалить CurseForge API key", ex); }
+            };
+            var openCurseForgeConsole = new LinkLabel
+            {
+                Text = "Открыть CurseForge Console",
+                AutoSize = true,
+                LinkColor = Color.FromArgb(164, 143, 255),
+                Location = new Point(18, 162)
+            };
+            openCurseForgeConsole.LinkClicked += (_, _) =>
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo("https://console.curseforge.com/") { UseShellExecute = true });
+                }
+                catch (Exception ex) { Fail("Не удалось открыть CurseForge Console", ex); }
+            };
+            curseForge.Controls.AddRange(new Control[]
+            {
+                curseForgeInfo, curseForgeKeyInput, curseForgeKeyStatus,
+                saveCurseForgeKey, removeCurseForgeKey, openCurseForgeConsole
+            });
+    
+            var save=ModernButton("✓  Сохранить настройки",210,42);save.Location=new Point(24,825);save.Click+=(_,_)=>{try{SaveSettings();status.Text="Настройки сохранены";}catch(Exception ex){Fail("Не удалось сохранить настройки",ex);}};p.Controls.AddRange(new Control[]{game,launch,save});
+            return p;
+        }
+}
