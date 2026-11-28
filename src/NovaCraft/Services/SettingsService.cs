@@ -16,7 +16,7 @@ static class SettingsService
             loaded.SchemaVersion = Math.Max(loaded.SchemaVersion, 2);
             if (string.IsNullOrWhiteSpace(loaded.GameDirectory))
                 loaded.GameDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovaCraft", "minecraft");
-            loaded.MaximumRamMb = Math.Clamp(loaded.MaximumRamMb, 1024, 8192);
+            loaded.MaximumRamMb = Math.Clamp(loaded.MaximumRamMb, 768, 8192);
             loaded.ScreenWidth = Math.Clamp(loaded.ScreenWidth, 800, 3840);
             loaded.ScreenHeight = Math.Clamp(loaded.ScreenHeight, 600, 2160);
             if (loaded.ModLoader is not ("vanilla" or "fabric" or "forge" or "quilt" or "neoforge"))

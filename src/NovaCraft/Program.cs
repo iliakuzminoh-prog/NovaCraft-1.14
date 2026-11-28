@@ -173,7 +173,7 @@ internal sealed class MainForm : Form
         // Shared controls must be initialized before the home page can launch Minecraft.
         // SaveSettings() reads them even when the Settings page has never been opened.
         gameDir.Text = settings.GameDirectory;
-        ram.Minimum = 1024;
+        ram.Minimum = 768;
         ram.Maximum = 8192;
         ram.Increment = 256;
         ram.Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
@@ -2408,6 +2408,12 @@ internal sealed class MainForm : Form
             var (projectId, projectName, slug) = PerformanceModCatalog.ForLoader(loader);
             ResolveActiveInstance();
 
+            var hardware = HardwareDiagnosticsService.Detect();
+            var compatibilityIssue = HardwareDiagnosticsService.GetModernRendererCompatibilityIssue(hardware);
+            if (compatibilityIssue is not null)
+                throw new NotSupportedException(
+                    projectName + " не будет установлен: " + compatibilityIssue);
+
             var gameFilter = Uri.EscapeDataString(JsonSerializer.Serialize(new[] { game }));
             var loaderFilter = Uri.EscapeDataString(JsonSerializer.Serialize(new[] { loader }));
             var endpoint = $"https://api.modrinth.com/v2/project/{projectId}/version?game_versions={gameFilter}&loaders={loaderFilter}&include_changelog=false";
@@ -2506,9 +2512,12 @@ internal sealed class MainForm : Form
         var b1 = ModernButton("Применить", 130, 38); b1.Location = new Point(18,125);
         b1.Click += (_,_) =>
         {
-            settings.MaximumRamMb = 2048;
+            var suggested = HardwareDiagnosticsService.CalculateSuggestedHeapMb(
+                HardwareDiagnosticsService.GetPhysicalMemoryStatus().TotalBytes,
+                HardwareDiagnosticsService.GetPhysicalMemoryStatus().AvailableBytes);
+            settings.MaximumRamMb = suggested > 0 ? Math.Min(2048, suggested) : 2048;
             settings.FpsBoost = false;
-            ram.Value = Math.Clamp(2048, (int)ram.Minimum, (int)ram.Maximum);
+            ram.Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
             boost.Checked = false;
             SettingsService.Save(settings);
             active.Text = "Текущий профиль: Сбалансированный";
@@ -2520,9 +2529,13 @@ internal sealed class MainForm : Form
         var b2 = ModernButton("Включить", 130, 38); b2.Location = new Point(18,125);
         b2.Click += (_,_) =>
         {
-            settings.MaximumRamMb = 3072;
+            var memory = HardwareDiagnosticsService.GetPhysicalMemoryStatus();
+            var suggested = memory.Available
+                ? HardwareDiagnosticsService.CalculateSuggestedHeapMb(memory.TotalBytes, memory.AvailableBytes)
+                : 0;
+            settings.MaximumRamMb = suggested > 0 ? Math.Min(3072, suggested) : 3072;
             settings.FpsBoost = true;
-            ram.Value = Math.Clamp(3072, (int)ram.Minimum, (int)ram.Maximum);
+            ram.Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
             boost.Checked = true;
             SettingsService.Save(settings);
             active.Text = "Текущий профиль: FPS BOOST";
@@ -2535,7 +2548,46 @@ internal sealed class MainForm : Form
         installMod.Location = new Point(18, 112);
         installMod.Click += async (_, _) => await InstallPerformanceModAsync();
         safe.Controls.Add(installMod);
-        p.Controls.AddRange(new Control[] { balanced, boostCard, safe }); return p;
+
+        var hardwareCard = ModernCard(841, 172, "ОБОРУДОВАНИЕ И ДРАЙВЕР", Color.FromArgb(22,25,39));
+        hardwareCard.Location = new Point(24, 540);
+        var hardwareDetails = new Label
+        {
+            Text = "Оборудование ещё не проверено. Проверка не меняет драйверы и настройки Windows.",
+            AutoSize = false,
+            Size = new Size(625, 78),
+            ForeColor = Color.FromArgb(181,190,207),
+            Location = new Point(18, 48)
+        };
+        var inspectHardware = ModernButton("Проверить", 128, 36);
+        inspectHardware.Location = new Point(670, 104);
+        inspectHardware.Click += (_, _) =>
+        {
+            var snapshot = HardwareDiagnosticsService.Detect();
+            var adapters = snapshot.DisplayAdapters.Count == 0
+                ? "видеокарта не определена"
+                : string.Join(", ", snapshot.DisplayAdapters);
+            var gl = snapshot.OpenGlVersion?.ToString() ?? "не определён";
+            var memory = snapshot.Memory.Available
+                ? $"{snapshot.Memory.TotalMb} МБ всего, {snapshot.Memory.AvailableMb} МБ свободно"
+                : "ОЗУ не определена: " + snapshot.Memory.Error;
+            var suggested = snapshot.SuggestedHeapMb > 0
+                ? snapshot.SuggestedHeapMb + " МБ"
+                : "не рекомендован (свободной памяти недостаточно)";
+            hardwareDetails.Text =
+                "Видеокарта: " + adapters + Environment.NewLine +
+                "OpenGL: " + gl + " · " + (snapshot.OpenGlRenderer ?? snapshot.GraphicsError ?? "renderer не определён") + Environment.NewLine +
+                "ОЗУ: " + memory + Environment.NewLine +
+                "Расчётный лимит Java: " + suggested;
+            var issue = HardwareDiagnosticsService.GetModernRendererCompatibilityIssue(snapshot);
+            if (issue is not null)
+                hardwareDetails.Text += Environment.NewLine + "Sodium/Embeddium: заблокированы — " + issue;
+            WriteLog("Проверка оборудования: " + hardwareDetails.Text.Replace(Environment.NewLine, " | "));
+        };
+        hardwareCard.Controls.Add(hardwareDetails);
+        hardwareCard.Controls.Add(inspectHardware);
+
+        p.Controls.AddRange(new Control[] { balanced, boostCard, safe, hardwareCard }); return p;
     }
 
     TabPage ServersPage()
@@ -2706,7 +2758,7 @@ internal sealed class MainForm : Form
         browse.Click+=(_,_)=>{using var d=new FolderBrowserDialog{Description="Выберите папку Minecraft",SelectedPath=gameDir.Text};if(d.ShowDialog()==DialogResult.OK)gameDir.Text=d.SelectedPath;};
         game.Controls.AddRange(new Control[]{gameDir,browse});
         game.Controls.Add(new Label{Text="Оперативная память",AutoSize=true,ForeColor=Color.Silver,Location=new Point(18,116)});
-        ram.Minimum=1024;ram.Maximum=8192;ram.Increment=256;ram.Value=Math.Clamp(settings.MaximumRamMb,1024,8192);ram.SetBounds(150,112,170,34);game.Controls.Add(ram);
+        ram.Minimum = 768;ram.Maximum=8192;ram.Increment=256;ram.Value=Math.Clamp(settings.MaximumRamMb,1024,8192);ram.SetBounds(150,112,170,34);game.Controls.Add(ram);
         game.Controls.Add(new Label{Text="МБ",AutoSize=true,ForeColor=Color.Silver,Location=new Point(325,120)});
         game.Controls.Add(new Label{Text="Разрешение",AutoSize=true,ForeColor=Color.Silver,Location=new Point(390,116)});
         widthInput=new NumericUpDown{Minimum=800,Maximum=7680,Value=Math.Clamp(settings.ScreenWidth,800,7680),Width=85,Location=new Point(470,112)};
@@ -3276,6 +3328,43 @@ internal sealed class MainForm : Form
         try
         {
             SaveSettings();
+
+            var memory = HardwareDiagnosticsService.GetPhysicalMemoryStatus();
+            if (memory.Available)
+            {
+                var safeHeap = HardwareDiagnosticsService.CalculateSuggestedHeapMb(
+                    memory.TotalBytes, memory.AvailableBytes);
+                if (safeHeap == 0)
+                    throw new InvalidOperationException(
+                        $"Сейчас доступно только {memory.AvailableMb} МБ ОЗУ. Для безопасного запуска Windows и лаунчера не хватает свободной памяти; закрой другие программы и повтори попытку.");
+
+                if (settings.MaximumRamMb > safeHeap)
+                {
+                    var previousHeap = settings.MaximumRamMb;
+                    settings.MaximumRamMb = safeHeap;
+                    ram.Value = Math.Clamp(safeHeap, (int)ram.Minimum, (int)ram.Maximum);
+                    SettingsService.Save(settings);
+                    MessageBox.Show(
+                        $"Свободной памяти сейчас {memory.AvailableMb} МБ. Лимит Java уменьшен с {previousHeap} до {safeHeap} МБ, чтобы оставить резерв Windows и NovaCraft.",
+                        "Защита ОЗУ",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+            }
+
+            var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
+            var rendererMods = HardwareDiagnosticsService.FindModernRendererMods(modsDirectory);
+            if (rendererMods.Count > 0)
+            {
+                var hardware = HardwareDiagnosticsService.Detect();
+                var compatibilityIssue = HardwareDiagnosticsService.GetModernRendererCompatibilityIssue(hardware);
+                if (compatibilityIssue is not null)
+                    throw new InvalidOperationException(
+                        compatibilityIssue + Environment.NewLine +
+                        "Найденные рендер-моды: " + string.Join(", ", rendererMods) +
+                        Environment.NewLine + "Они не будут загружены на неподтверждённой графике. Удали их из папки mods, если хочешь запустить игру без них.");
+            }
+
             SetBusy(true, "Подготовка игры…");
             launchVersion = await InstallSelectedLoaderAsync(v);
             var process = await GetLauncher().BuildProcessAsync(launchVersion, CreateLaunchOptions());
@@ -5126,15 +5215,20 @@ internal sealed class MainForm : Form
 
             notes.Add((await CheckJavaAsync()).Replace("\n", " "));
 
-            var availableMb = (int)(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1024 / 1024);
-            var safeLimit = Math.Clamp((int)(availableMb * 0.55), 1024, 8192);
-            if (settings.MaximumRamMb > safeLimit)
+            var memory = HardwareDiagnosticsService.GetPhysicalMemoryStatus();
+            var safeLimit = memory.Available
+                ? HardwareDiagnosticsService.CalculateSuggestedHeapMb(memory.TotalBytes, memory.AvailableBytes)
+                : 0;
+            if (safeLimit > 0 && settings.MaximumRamMb > safeLimit)
             {
                 settings.MaximumRamMb = safeLimit;
                 ram.Value = Math.Clamp(safeLimit, (int)ram.Minimum, (int)ram.Maximum);
-                notes.Add("Лимит памяти уменьшен до безопасного значения для доступной памяти.");
+                notes.Add($"Лимит памяти уменьшен до {safeLimit} МБ с резервом для Windows и лаунчера.");
             }
-            else notes.Add("Лимит памяти выглядит допустимым.");
+            else if (safeLimit > 0)
+                notes.Add($"Лимит памяти допустим; расчётный предел сейчас {safeLimit} МБ.");
+            else
+                notes.Add("Не удалось безопасно рассчитать лимит ОЗУ: оставлено текущее значение, проверь свободную память вручную.");
 
             var selected = version.SelectedItem?.ToString() ?? settings.LastVersion;
             if (!string.IsNullOrWhiteSpace(selected))
