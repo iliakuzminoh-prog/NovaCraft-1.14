@@ -681,6 +681,7 @@ internal sealed class MainForm : Form
         CreateTabbedHub(
             "Диагностика",
             ("Проверка", DiagnosticsPage),
+            ("Java runtime", JavaPage),
             ("Журнал", LogPage),
             ("Производительность", PerformancePage),
             ("Серверы", ServersPage),
@@ -2334,6 +2335,105 @@ internal sealed class MainForm : Form
         catch (Exception ex) { MessageBox.Show("Не удалось открыть Skin Studio: " + ex.Message); }
     }
 
+    async Task InstallPerformanceModAsync()
+    {
+        try
+        {
+            SaveSettings();
+            var game = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            if (string.IsNullOrWhiteSpace(game))
+                throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+            var loader = settings.ModLoader;
+            var (projectId, projectName, slug) = PerformanceModCatalog.ForLoader(loader);
+            ResolveActiveInstance();
+
+            var gameFilter = Uri.EscapeDataString(JsonSerializer.Serialize(new[] { game }));
+            var loaderFilter = Uri.EscapeDataString(JsonSerializer.Serialize(new[] { loader }));
+            var endpoint = $"https://api.modrinth.com/v2/project/{projectId}/version?game_versions={gameFilter}&loaders={loaderFilter}&include_changelog=false";
+
+            SetBusy(true, "Ищу стабильную версию " + projectName + " для Minecraft " + game + "…");
+            var versions = JsonNode.Parse(await http.GetStringAsync(endpoint))?.AsArray();
+            var release = versions?.FirstOrDefault(x =>
+                string.Equals(x?["version_type"]?.ToString(), "release", StringComparison.OrdinalIgnoreCase));
+
+            if (release is null)
+                throw new InvalidOperationException(
+                    projectName + " не имеет стабильной версии для Minecraft " + game +
+                    " и загрузчика " + loader + ". Несовместимый файл не будет установлен.");
+
+            var file = release["files"]?.AsArray()?.FirstOrDefault(x => x?["primary"]?.GetValue<bool>() == true)
+                ?? release["files"]?.AsArray()?.FirstOrDefault()
+                ?? throw new InvalidDataException("Modrinth не вернул файл оптимизационного мода.");
+
+            var filename = Path.GetFileName(file["filename"]?.ToString() ?? "");
+            var download = file["url"]?.ToString() ?? "";
+            var hash = file["hashes"]?["sha512"]?.ToString();
+
+            if (string.IsNullOrWhiteSpace(filename) ||
+                !filename.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Modrinth вернул некорректное имя JAR.");
+            if (!Uri.TryCreate(download, UriKind.Absolute, out var uri) ||
+                uri.Scheme != "https" ||
+                !string.Equals(uri.Host, "cdn.modrinth.com", StringComparison.OrdinalIgnoreCase))
+                throw new SecurityException("Загрузка разрешена только с официального HTTPS CDN Modrinth.");
+            if (string.IsNullOrWhiteSpace(hash) || hash.Length != 128 || !hash.All(Uri.IsHexDigit))
+                throw new InvalidDataException("У файла отсутствует корректный SHA-512.");
+
+            var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
+            Directory.CreateDirectory(modsDirectory);
+
+            var sameMod = Directory.EnumerateFiles(modsDirectory, "*.jar")
+                .FirstOrDefault(path => Path.GetFileName(path).Contains(slug, StringComparison.OrdinalIgnoreCase));
+            if (sameMod is not null)
+                throw new IOException(
+                    projectName + " уже найден в папке mods: " + Path.GetFileName(sameMod) +
+                    ". Чтобы не создавать конфликт версий, автоматическая замена отключена.");
+
+            var versionName = release["version_number"]?.ToString() ?? "стабильная версия";
+            var approval = MessageBox.Show(
+                "Мод: " + projectName + "\nВерсия: " + versionName +
+                "\nMinecraft: " + game + "\nЗагрузчик: " + loader +
+                "\nПапка: " + modsDirectory +
+                "\nИсточник: Modrinth CDN\nПроверка: SHA-512." +
+                "\n\nВажно: старые видеокарты могут не поддерживаться Sodium. Для AMD Radeon HD 6900 Series совместимость не гарантируется." +
+                "\n\nУстановить мод?",
+                "FPS-мод NovaCraft",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+            if (approval != DialogResult.Yes) return;
+
+            SetBusy(true, "Загружаю и проверяю " + projectName + "…");
+            var installedPath = await DownloadService.DownloadVerifiedAsync(
+                http,
+                uri,
+                hash,
+                modsDirectory,
+                filename,
+                new[] { ".jar" },
+                200L * 1024 * 1024,
+                null,
+                CancellationToken.None,
+                _ => true);
+
+            WriteLog("Установлен FPS-мод " + projectName + ": " + installedPath);
+            status.Text = projectName + " установлен. Он будет загружен при следующем запуске Minecraft.";
+            MessageBox.Show(
+                projectName + " установлен и проверен по SHA-512.\n\nМод включится при следующем запуске Minecraft.",
+                "NovaCraft",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            Fail("Не удалось установить FPS-мод", ex);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
     TabPage PerformancePage()
     {
         var p = new TabPage("Производительность") { BackColor = Color.FromArgb(13,15,25), Padding = new Padding(24), AutoScroll = true };
@@ -2356,7 +2456,7 @@ internal sealed class MainForm : Form
         };
         balanced.Controls.Add(b1);
         var boostCard = ModernCard(410, 180, "FPS BOOST", Color.FromArgb(27,25,45)); boostCard.Location = new Point(455,145);
-        boostCard.Controls.Add(new Label { Text = "Для максимальной отзывчивости.\nПамять: 3 ГБ\nFPS Boost: включен", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
+        boostCard.Controls.Add(new Label { Text = "Настройки JVM для совместимых сборок.\nПамять: 3 ГБ\nЭто не устанавливает FPS-мод.", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
         var b2 = ModernButton("Включить", 130, 38); b2.Location = new Point(18,125);
         b2.Click += (_,_) =>
         {
@@ -2370,7 +2470,11 @@ internal sealed class MainForm : Form
         };
         boostCard.Controls.Add(b2);
         var safe = ModernCard(841, 175, "БЕЗОПАСНОСТЬ", Color.FromArgb(22,25,39)); safe.Location = new Point(24,345);
-        safe.Controls.Add(new Label { Text = "NovaCraft не меняет реестр, не отключает защиту Windows и не запускает скрытые процессы.\nПрофиль меняет только параметры запуска Minecraft.", AutoSize = true, ForeColor = Color.FromArgb(181,190,207), Location = new Point(18,52) });
+        safe.Controls.Add(new Label { Text = "JVM-профиль меняет только параметры запуска. Кнопка ниже отдельно устанавливает оптимизационный мод из Modrinth с проверкой SHA-512.", AutoSize = false, Size = new Size(800, 44), ForeColor = Color.FromArgb(181,190,207), Location = new Point(18,48) });
+        var installMod = ModernButton("Установить FPS-мод", 190, 38);
+        installMod.Location = new Point(18, 112);
+        installMod.Click += async (_, _) => await InstallPerformanceModAsync();
+        safe.Controls.Add(installMod);
         p.Controls.AddRange(new Control[] { balanced, boostCard, safe }); return p;
     }
 
@@ -2863,6 +2967,54 @@ internal sealed class MainForm : Form
         finally { SetBusy(false); }
     }
 
+    static Bitmap CreateProjectPlaceholder(string title, string projectType)
+    {
+        var bitmap = new Bitmap(70, 70);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        graphics.Clear(Color.FromArgb(25, 30, 47));
+
+        var (baseColor, accent, glyph) = projectType switch
+        {
+            "resourcepack" => (Color.FromArgb(27, 73, 100), Color.FromArgb(93, 197, 232), "▧"),
+            "shader" => (Color.FromArgb(64, 43, 93), Color.FromArgb(192, 139, 255), "✦"),
+            "datapack" => (Color.FromArgb(79, 58, 34), Color.FromArgb(236, 177, 86), "▦"),
+            "modpack" => (Color.FromArgb(34, 73, 61), Color.FromArgb(102, 211, 157), "▤"),
+            _ => (Color.FromArgb(44, 49, 88), Color.FromArgb(149, 129, 255), "◆")
+        };
+
+        using (var background = new System.Drawing.Drawing2D.LinearGradientBrush(
+            new Rectangle(0, 0, 70, 70),
+            baseColor,
+            Color.FromArgb(18, 22, 36),
+            45f))
+        {
+            graphics.FillRectangle(background, 0, 0, 70, 70);
+        }
+
+        using (var glow = new SolidBrush(Color.FromArgb(40, accent)))
+            graphics.FillEllipse(glow, 8, 8, 54, 54);
+
+        using (var tile = new SolidBrush(Color.FromArgb(65, accent)))
+            graphics.FillRectangle(tile, 17, 15, 36, 36);
+
+        using (var glyphFont = new Font("Segoe UI Symbol", 27, FontStyle.Bold, GraphicsUnit.Point))
+        using (var glyphBrush = new SolidBrush(Color.White))
+        using (var glyphFormat = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+        {
+            graphics.DrawString(glyph, glyphFont, glyphBrush, new RectangleF(12, 8, 46, 48), glyphFormat);
+        }
+
+        var initial = string.IsNullOrWhiteSpace(title) ? "?" : title.Trim().Substring(0, 1).ToUpperInvariant();
+        using (var initialFont = new Font("Segoe UI Semibold", 8, FontStyle.Bold))
+        using (var initialBrush = new SolidBrush(Color.FromArgb(225, 233, 247)))
+        {
+            graphics.DrawString(initial, initialFont, initialBrush, new PointF(55, 53));
+        }
+
+        return bitmap;
+    }
+
     Panel CreateProjectCard(JsonNode hit, out PictureBox icon, string projectType = "mod")
     {
         var projectId = hit?["project_id"]?.ToString() ?? "";
@@ -2887,7 +3039,13 @@ internal sealed class MainForm : Form
             Location = new Point(14, 14),
             Size = new Size(70, 70),
             SizeMode = PictureBoxSizeMode.Zoom,
-            BackColor = Color.FromArgb(35, 39, 58)
+            BackColor = Color.FromArgb(35, 39, 58),
+            Image = CreateProjectPlaceholder(title, projectType)
+        };
+        icon.Disposed += (_, _) =>
+        {
+            icon.Image?.Dispose();
+            icon.Image = null;
         };
 
         var source = new Label
