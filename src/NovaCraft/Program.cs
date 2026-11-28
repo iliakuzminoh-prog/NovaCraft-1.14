@@ -411,6 +411,16 @@ internal sealed class MainForm : Form
         return bitmap;
     }
 
+    void ShowCatalogBuilds()
+    {
+        ShowNavigationPage(1);
+        var innerTabs = navigationPages[1].Controls.Find("HubTabs", true)
+            .OfType<TabControl>()
+            .FirstOrDefault();
+        if (innerTabs is not null && innerTabs.TabPages.Count > 1)
+            innerTabs.SelectedIndex = 1;
+    }
+
     TabPage CreateTabbedHub(
         string title,
         params (string Caption, Func<TabPage> Factory)[] sections)
@@ -423,6 +433,7 @@ internal sealed class MainForm : Form
 
         var tabs = new TabControl
         {
+            Name = "HubTabs",
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI Semibold", 9.5f),
             Padding = new Point(14, 5),
@@ -1093,7 +1104,7 @@ internal sealed class MainForm : Form
         }, 0, 0);
         var buildsButton = ModernButton("Открыть сборки", 160, 34);
         buildsButton.Anchor = AnchorStyles.Left;
-        buildsButton.Click += (_, _) => ShowNavigationPage(1);
+        buildsButton.Click += (_, _) => ShowCatalogBuilds();
         buildsContent.Controls.Add(buildsButton, 0, 1);
         dashboard.Controls.Add(CreateHomeCard("ИГРОВЫЕ ПРОФИЛИ", buildsContent), 1, 0);
 
@@ -2174,11 +2185,31 @@ internal sealed class MainForm : Form
         var balanced = ModernCard(410, 180, "СБАЛАНСИРОВАННЫЙ", Color.FromArgb(23,27,42)); balanced.Location = new Point(24,145);
         balanced.Controls.Add(new Label { Text = "Для обычной игры и слабых ПК.\nПамять: 2 ГБ\nFPS Boost: выключен", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
         var b1 = ModernButton("Применить", 130, 38); b1.Location = new Point(18,125);
-        b1.Click += (_,_) => { settings.MaximumRamMb = 2048; settings.FpsBoost = false; SettingsService.Save(settings); active.Text = "Текущий профиль: Сбалансированный"; status.Text = "Профиль применён"; }; balanced.Controls.Add(b1);
+        b1.Click += (_,_) =>
+        {
+            settings.MaximumRamMb = 2048;
+            settings.FpsBoost = false;
+            ram.Value = Math.Clamp(2048, (int)ram.Minimum, (int)ram.Maximum);
+            boost.Checked = false;
+            SettingsService.Save(settings);
+            active.Text = "Текущий профиль: Сбалансированный";
+            status.Text = "Профиль применён";
+        };
+        balanced.Controls.Add(b1);
         var boostCard = ModernCard(410, 180, "FPS BOOST", Color.FromArgb(27,25,45)); boostCard.Location = new Point(455,145);
         boostCard.Controls.Add(new Label { Text = "Для максимальной отзывчивости.\nПамять: 3 ГБ\nFPS Boost: включен", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
         var b2 = ModernButton("Включить", 130, 38); b2.Location = new Point(18,125);
-        b2.Click += (_,_) => { settings.MaximumRamMb = 3072; settings.FpsBoost = true; SettingsService.Save(settings); active.Text = "Текущий профиль: FPS BOOST"; status.Text = "FPS Boost включён"; }; boostCard.Controls.Add(b2);
+        b2.Click += (_,_) =>
+        {
+            settings.MaximumRamMb = 3072;
+            settings.FpsBoost = true;
+            ram.Value = Math.Clamp(3072, (int)ram.Minimum, (int)ram.Maximum);
+            boost.Checked = true;
+            SettingsService.Save(settings);
+            active.Text = "Текущий профиль: FPS BOOST";
+            status.Text = "FPS Boost включён";
+        };
+        boostCard.Controls.Add(b2);
         var safe = ModernCard(841, 175, "БЕЗОПАСНОСТЬ", Color.FromArgb(22,25,39)); safe.Location = new Point(24,345);
         safe.Controls.Add(new Label { Text = "NovaCraft не меняет реестр, не отключает защиту Windows и не запускает скрытые процессы.\nПрофиль меняет только параметры запуска Minecraft.", AutoSize = true, ForeColor = Color.FromArgb(181,190,207), Location = new Point(18,52) });
         p.Controls.AddRange(new Control[] { balanced, boostCard, safe }); return p;
@@ -2255,6 +2286,7 @@ internal sealed class MainForm : Form
                 var (host, port) = ParseAddress(value);
                 var selectedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
                 if (string.IsNullOrWhiteSpace(selectedVersion)) throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+                SaveSettings();
                 SetBusy(true, "Подготавливаю подключение к " + host + ":" + port + "…");
                 await InstallSelectedLoaderAsync(selectedVersion);
                 var option = CreateLaunchOptions();
@@ -3118,7 +3150,26 @@ internal sealed class MainForm : Form
         settings.Username = activeProfile.Username;
         settings.MaximumRamMb = (int)ram.Value;
         settings.FpsBoost = boost.Checked;
-        settings.GameDirectory = gameDir.Text.Trim();
+        var requestedGameDirectory = Path.GetFullPath(gameDir.Text.Trim());
+        if (!string.IsNullOrWhiteSpace(settings.ActiveBuildId))
+        {
+            var currentBuildStore = new BuildProfileStore(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NovaCraft", "builds.json"));
+            var currentBuild = currentBuildStore.Load().FirstOrDefault(x =>
+                string.Equals(x.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase));
+            if (currentBuild is not null &&
+                !string.IsNullOrWhiteSpace(currentBuild.GameDirectory) &&
+                !string.Equals(
+                    Path.GetFullPath(currentBuild.GameDirectory),
+                    requestedGameDirectory,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                // An explicit folder change detaches the old build selection.
+                settings.ActiveBuildId = "";
+            }
+        }
+        settings.GameDirectory = requestedGameDirectory;
         settings.LastVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
         settings.ModLoader = gameLoader.SelectedItem?.ToString() switch { "Forge" => "forge", "Quilt" => "quilt", "Vanilla" => "vanilla", _ => "fabric" };
         settings.ScreenWidth = (int)(widthInput?.Value ?? settings.ScreenWidth);
@@ -3193,8 +3244,19 @@ internal sealed class MainForm : Form
         settings.ActiveBuildId = "";
 
         // Adopt a pre-instance non-empty folder without moving or deleting user data.
-        var legacy = instanceStore.MigrateLegacy(
-            settings.GameDirectory, selectedVersion, selectedLoader);
+        InstanceInfo? legacy = null;
+        var requestedDirectory = Path.GetFullPath(settings.GameDirectory);
+        var defaultDirectory = Path.GetFullPath(Path.Combine(root, "minecraft"));
+        var isDefaultEmptyDirectory =
+            string.Equals(requestedDirectory, defaultDirectory, StringComparison.OrdinalIgnoreCase) &&
+            Directory.Exists(requestedDirectory) &&
+            !Directory.EnumerateFileSystemEntries(requestedDirectory).Any();
+
+        // Preserve the shared-storage default for a fresh installation, but honour
+        // a user-selected external folder even when it is currently empty.
+        if (!isDefaultEmptyDirectory)
+            legacy = instanceStore.MigrateLegacy(
+                requestedDirectory, selectedVersion, selectedLoader);
         var resolved = legacy ?? instanceStore.Resolve(
             settings.ActiveInstanceId, selectedVersion, selectedLoader);
         instanceStore.EnsureSaved(resolved);
