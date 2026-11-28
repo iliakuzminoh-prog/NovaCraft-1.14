@@ -149,7 +149,7 @@ public static class CurseForgePackService
                     "Загрузка файлов CurseForge", installed, selected.Count, entry.Path));
             }
 
-            var copiedOverrides = CopyOverrides(archive, staging, plan.OverridesFolder, selected);
+            var copiedOverrides = CopyOverrides(archive, staging, plan.OverridesFolder, plan.Files);
             cancellationToken.ThrowIfCancellationRequested();
 
             if (Directory.Exists(destination))
