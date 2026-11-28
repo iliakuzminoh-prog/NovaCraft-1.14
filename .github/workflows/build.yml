@@ -22,7 +22,7 @@ jobs:
       - name: Run xUnit tests and verify TRX
         shell: pwsh
         run: |
-          dotnet test tests/NovaCraft.Tests/NovaCraft.Tests.csproj -c Release --no-build --no-restore --logger "console;verbosity=normal" --logger "trx;LogFileName=NovaCraft.Tests.trx" --results-directory TestResults
+          dotnet test NovaCraft.sln -c Release --no-build --no-restore --logger "console;verbosity=normal" --logger "trx;LogFileName=NovaCraft.Tests.trx" --results-directory TestResults
           if ($LASTEXITCODE -ne 0) { throw "Unit tests failed with exit code $LASTEXITCODE" }
 
           $trxFiles = @(Get-ChildItem "TestResults" -Filter "*.trx" -File -Recurse -ErrorAction SilentlyContinue)
