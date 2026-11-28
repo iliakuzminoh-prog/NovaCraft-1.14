@@ -398,7 +398,7 @@ public static class CurseForgePackService
         var overrides = manifest["overrides"]?.ToString()?.Trim();
         if (string.IsNullOrWhiteSpace(overrides))
             overrides = "overrides";
-        if (overrides.Contains('/') || overrides.Contains('\') || overrides is "." or ".." ||
+        if (overrides.Contains('/') || overrides.Contains('\\') || overrides is "." or ".." ||
             Path.IsPathRooted(overrides) || overrides.Contains(':'))
             throw new SecurityException("Название папки overrides в манифесте небезопасно.");
 
@@ -512,7 +512,7 @@ public static class CurseForgePackService
     private static string ValidateRelativePath(string value)
     {
         if (string.IsNullOrWhiteSpace(value) || value.Length > 512 ||
-            value.Contains('\') || value.Contains(':') ||
+            value.Contains('\\') || value.Contains(':') ||
             value.StartsWith("/", StringComparison.Ordinal) || Path.IsPathRooted(value) ||
             value.IndexOf('\0') >= 0)
             throw new SecurityException("В сборке указан небезопасный путь: " + value);
