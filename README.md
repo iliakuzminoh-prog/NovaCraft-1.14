@@ -5,6 +5,14 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 ## Implemented in the current source
 
 ### Stage A (2026-11-19)
+
+### Stage C — first navigation pass (2026-11-28)
+- Replaced 14 top-level navigation entries with five sections and preserved existing feature pages as nested tabs.
+- Added a lazy-loaded Catalog hub for versions, saved builds, mods, resource packs, shaders, datapacks and modpacks; Tools and Settings also use grouped sub-tabs.
+- Added an official Mojang version-manifest client with historical version types, duplicate-ID handling, release-time sorting, search and type filters.
+- Removed the previous 100-entry cutoff from the version list and synchronized the selected version with the home quick-launch selector.
+- Added parser tests for historical entries, duplicate IDs, sorting and invalid manifest data.
+- CI now runs on `feature/**` branches so feature work can be built and tested before merging.
 - Canonical Minecraft offline UUID calculation now matches Java UUID.nameUUIDFromBytes: MD5 with version 3 and RFC 4122 variant bits, without Guid byte-order conversion.
 - A single nickname validator enforces 3–16 ASCII characters from A-Z, a-z, 0-9 and underscore for profile creation, renaming and launch validation.
 - Nicknames are no longer silently copied from the home field into the active profile; renaming is an explicit profile action.
@@ -15,10 +23,10 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 
 
 
-- Dark Russian-language interface with Home, Builds, Mods, Resource Packs, Shaders, Datapacks, Modpacks, Music, Skin, Settings and Diagnostics pages.
+- Dark Russian-language interface organized into five top-level sections: Home, Catalog, Profiles, Tools and Settings. The Catalog contains nested tabs for Minecraft versions, saved build presets, mods, resource packs, shaders, datapacks and modpacks; Tools groups music, performance, servers and news; Settings groups general settings and diagnostics.
 - Self-contained Windows x64 executable; the installer allows choosing the installation folder, creates a Start Menu shortcut, optionally creates a desktop shortcut, and supports uninstall.
 - Minecraft game directory can be selected on any drive.
-- Minecraft release list and game installation through CmlLib.Core.
+- Minecraft version catalog is loaded from Mojang's official `version_manifest_v2.json` endpoint. It retains all valid manifest entries (release, snapshot, old beta and old alpha), removes duplicate IDs, sorts by release time, and supports type filtering and ID search. There is no fixed 100-version truncation. Installation and launch remain handled through CmlLib.Core; the presence of an ID in Mojang's manifest does not guarantee every third-party loader supports that version.
 - Offline nickname session. Microsoft/Mojang account sign-in is not implemented.
 - Loader installation code paths for Vanilla, Fabric, Forge and Quilt. Successful compilation does not prove runtime compatibility for every Minecraft version/loader combination; these combinations still require testing.
 - Modrinth popular-mod feed and search.
@@ -34,7 +42,7 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 ## Not implemented / not verified
 
 - Stage B isolated instances and shared CmlLib storage have not been implemented yet.
-- Stage C interface restructuring into five navigation areas and DPI/layout verification has not been implemented yet.
+- Stage C is partially implemented: the 14 top-level navigation buttons are grouped into five main areas with lazy-loaded category tabs. Several legacy pages still use fixed coordinates and have not yet passed the planned 100/125/150% DPI layout checks; a full component/theme migration is not complete.
 - Stage D dependency/update manifest management is only partially present; the centralized download path is implemented, but the full dependency graph and /version_files/update workflow are not complete.
 - Stage E .mrpack import/export is not implemented.
 - Stage F Java installation, worlds/screenshots management and full repair polish are not implemented yet.
