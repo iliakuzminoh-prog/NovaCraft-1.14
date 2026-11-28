@@ -257,7 +257,8 @@ public static class ModrinthModManifestStore
             !string.Equals(Path.GetExtension(name), ".jar", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("В манифесте указано небезопасное имя JAR-файла.");
 
-        if (mod.Sha512.Length != 128 || !mod.Sha512.All(Uri.IsHexDigit))
+        if (string.IsNullOrWhiteSpace(mod.Sha512) ||
+            mod.Sha512.Length != 128 || !mod.Sha512.All(Uri.IsHexDigit))
             throw new InvalidDataException("В манифесте указан некорректный SHA-512.");
     }
 
