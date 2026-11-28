@@ -68,6 +68,35 @@ public sealed class CurseForgePackServiceTests
     }
 
     [Fact]
+    public async Task Import_RejectsOverridesThatReplaceSkippedOptionalFiles()
+    {
+        using var temp = new TemporaryDirectory();
+        var archivePath = Path.Combine(temp.Path, "optional-pack.zip");
+        CreatePack(
+            archivePath,
+            Manifest(
+                """[{ "projectID": 12, "fileID": 34, "required": false, "path": "mods/optional.jar" }]""",
+                "[]"),
+            ("overrides/mods/optional.jar", "unverified override"));
+
+        var destination = Path.Combine(temp.Path, "instances", "optional-pack");
+        using var apiHttp = new HttpClient(new UnexpectedRequestHandler());
+        using var downloadHttp = new HttpClient(new UnexpectedRequestHandler());
+        var api = new CurseForgeApiClient(apiHttp);
+
+        await Assert.ThrowsAsync<SecurityException>(() =>
+            CurseForgePackService.ImportAsync(
+                api,
+                downloadHttp,
+                "unused-test-key",
+                archivePath,
+                destination,
+                includeOptionalFiles: false));
+
+        Assert.False(Directory.Exists(destination));
+    }
+
+    [Fact]
     public void Inspect_RejectsUnknownLoaderInsteadOfPretendingItIsForge()
     {
         using var temp = new TemporaryDirectory();
@@ -93,13 +122,34 @@ public sealed class CurseForgePackServiceTests
     }
     """;
 
-    private static void CreatePack(string path, string manifest)
+    private static void CreatePack(
+        string path,
+        string manifest,
+        params (string Path, string Content)[] additionalEntries)
     {
         using var file = File.Create(path);
         using var archive = new ZipArchive(file, ZipArchiveMode.Create);
-        var entry = archive.CreateEntry("manifest.json");
-        using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
-        writer.Write(manifest);
+        var manifestEntry = archive.CreateEntry("manifest.json");
+        using (var writer = new StreamWriter(manifestEntry.Open(), new UTF8Encoding(false)))
+            writer.Write(manifest);
+
+        foreach (var item in additionalEntries)
+        {
+            var entry = archive.CreateEntry(item.Path);
+            using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
+            writer.Write(item.Content);
+        }
+    }
+
+    private sealed class UnexpectedRequestHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            throw new InvalidOperationException(
+                "The optional-file override regression test must not make HTTP requests.");
+        }
     }
 
     private sealed class TemporaryDirectory : IDisposable
