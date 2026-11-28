@@ -150,6 +150,7 @@ internal sealed class MainForm : Form
     readonly List<MinecraftVersionEntry> availableVersions = new();
     Action? updateVersionCatalogUi;
     ComboBox? homeQuickVersion;
+    bool versionsLoading;
     readonly HttpClient http = new(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromMinutes(3) };
 
     public MainForm()
@@ -174,6 +175,24 @@ internal sealed class MainForm : Form
         }
 
         Text = "NovaCraft 1.14";
+
+        // Shared controls must be initialized before the home page can launch Minecraft.
+        // SaveSettings() reads them even when the Settings page has never been opened.
+        gameDir.Text = settings.GameDirectory;
+        ram.Minimum = 1024;
+        ram.Maximum = 8192;
+        ram.Increment = 256;
+        ram.Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
+        gameLoader.Items.AddRange(new object[] { "Fabric", "Forge", "Quilt", "Vanilla" });
+        gameLoader.SelectedItem = settings.ModLoader switch
+        {
+            "forge" => "Forge",
+            "quilt" => "Quilt",
+            "vanilla" => "Vanilla",
+            _ => "Fabric"
+        };
+        boost.Checked = settings.FpsBoost;
+
         username.ReadOnly = true;
         username.TabStop = false;
         Width = 1180; Height = 760; MinimumSize = new Size(980, 650);
@@ -200,19 +219,105 @@ internal sealed class MainForm : Form
 
     static Bitmap LoadHeroArt()
     {
-        var bitmap = new Bitmap(1100, 235);
+        const int width = 1600;
+        const int height = 360;
+        var bitmap = new Bitmap(width, height);
         using var graphics = Graphics.FromImage(bitmap);
-        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        using var background = new System.Drawing.Drawing2D.LinearGradientBrush(
-            new Rectangle(0, 0, bitmap.Width, bitmap.Height),
-            Color.FromArgb(48, 30, 92),
-            Color.FromArgb(20, 24, 54),
-            15f);
-        graphics.FillRectangle(background, 0, 0, bitmap.Width, bitmap.Height);
-        using var glow = new SolidBrush(Color.FromArgb(45, 128, 91, 235));
-        graphics.FillEllipse(glow, bitmap.Width - 330, -120, 420, 420);
-        using var glow2 = new SolidBrush(Color.FromArgb(35, 64, 180, 255));
-        graphics.FillEllipse(glow2, bitmap.Width - 160, 100, 260, 260);
+        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
+        graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+
+        using (var sky = new System.Drawing.Drawing2D.LinearGradientBrush(
+            new Rectangle(0, 0, width, height),
+            Color.FromArgb(28, 53, 78),
+            Color.FromArgb(118, 147, 151),
+            90f))
+        {
+            graphics.FillRectangle(sky, 0, 0, width, height);
+        }
+
+        void Polygon(Color color, params Point[] points)
+        {
+            using var brush = new SolidBrush(color);
+            graphics.FillPolygon(brush, points);
+        }
+
+        using (var sun = new SolidBrush(Color.FromArgb(231, 211, 157)))
+            graphics.FillRectangle(sun, 1240, 48, 72, 72);
+        using (var sunHighlight = new SolidBrush(Color.FromArgb(70, 255, 244, 203)))
+            graphics.FillRectangle(sunHighlight, 1250, 58, 52, 52);
+
+        Polygon(Color.FromArgb(95, 115, 124),
+            new Point(0, 240), new Point(116, 190), new Point(210, 213),
+            new Point(330, 134), new Point(454, 205), new Point(566, 153),
+            new Point(676, 218), new Point(826, 122), new Point(1005, 218),
+            new Point(1140, 170), new Point(1278, 224), new Point(1424, 156),
+            new Point(1600, 219), new Point(1600, 360), new Point(0, 360));
+
+        Polygon(Color.FromArgb(176, 188, 184),
+            new Point(273, 171), new Point(330, 134), new Point(384, 164),
+            new Point(354, 158), new Point(330, 145), new Point(305, 162));
+        Polygon(Color.FromArgb(184, 194, 184),
+            new Point(758, 159), new Point(826, 122), new Point(888, 166),
+            new Point(854, 156), new Point(826, 135), new Point(800, 154));
+        Polygon(Color.FromArgb(171, 186, 181),
+            new Point(1368, 183), new Point(1424, 156), new Point(1483, 190),
+            new Point(1450, 182), new Point(1424, 166), new Point(1398, 184));
+
+        Polygon(Color.FromArgb(65, 101, 91),
+            new Point(0, 270), new Point(192, 233), new Point(376, 269),
+            new Point(552, 224), new Point(740, 267), new Point(920, 226),
+            new Point(1110, 265), new Point(1300, 220), new Point(1480, 263),
+            new Point(1600, 240), new Point(1600, 360), new Point(0, 360));
+
+        for (var i = 0; i < 13; i++)
+        {
+            var x = 32 + i * 126;
+            var y = 280 + (i % 3) * 8;
+            using var leaves = new SolidBrush(Color.FromArgb(30 + (i % 2) * 8, 57, 55));
+            using var trunk = new SolidBrush(Color.FromArgb(78, 62, 47));
+            graphics.FillRectangle(leaves, x - 19, y - 57, 38, 24);
+            graphics.FillRectangle(leaves, x - 13, y - 76, 26, 28);
+            graphics.FillRectangle(leaves, x - 7, y - 92, 14, 25);
+            graphics.FillRectangle(trunk, x - 4, y - 33, 8, 38);
+        }
+
+        Polygon(Color.FromArgb(76, 123, 76),
+            new Point(0, 290), new Point(210, 275), new Point(400, 300),
+            new Point(596, 278), new Point(805, 301), new Point(1012, 280),
+            new Point(1212, 301), new Point(1400, 276), new Point(1600, 292),
+            new Point(1600, 360), new Point(0, 360));
+        Polygon(Color.FromArgb(102, 78, 58),
+            new Point(0, 323), new Point(210, 308), new Point(400, 333),
+            new Point(596, 310), new Point(805, 334), new Point(1012, 312),
+            new Point(1212, 334), new Point(1400, 309), new Point(1600, 325),
+            new Point(1600, 360), new Point(0, 360));
+
+        using (var path = new SolidBrush(Color.FromArgb(148, 124, 91)))
+        {
+            graphics.FillPolygon(path, new[]
+            {
+                new Point(690, 360), new Point(795, 316), new Point(902, 316),
+                new Point(1010, 360)
+            });
+        }
+
+        void Cube(int x, int y, int size, Color top, Color left, Color right)
+        {
+            Polygon(top, new Point(x, y), new Point(x + size / 2, y - size / 4),
+                new Point(x + size, y), new Point(x + size / 2, y + size / 4));
+            Polygon(left, new Point(x, y), new Point(x + size / 2, y + size / 4),
+                new Point(x + size / 2, y + size * 3 / 4), new Point(x, y + size / 2));
+            Polygon(right, new Point(x + size / 2, y + size / 4), new Point(x + size, y),
+                new Point(x + size, y + size / 2), new Point(x + size / 2, y + size * 3 / 4));
+        }
+
+        Cube(1358, 292, 58, Color.FromArgb(124, 151, 88),
+            Color.FromArgb(62, 106, 66), Color.FromArgb(48, 87, 57));
+        Cube(1418, 310, 42, Color.FromArgb(142, 111, 80),
+            Color.FromArgb(97, 69, 53), Color.FromArgb(74, 53, 43));
+        Cube(1298, 315, 36, Color.FromArgb(132, 157, 94),
+            Color.FromArgb(75, 111, 67), Color.FromArgb(56, 90, 57));
+
         return bitmap;
     }
 
@@ -394,8 +499,16 @@ internal sealed class MainForm : Form
     TabPage SystemHubPage() =>
         CreateTabbedHub(
             "Настройки",
-            ("Общие настройки", SettingsPage),
-            ("Диагностика", DiagnosticsPage));
+            ("Общие настройки", SettingsPage));
+
+    TabPage DiagnosticsHubPage() =>
+        CreateTabbedHub(
+            "Диагностика",
+            ("Проверка", DiagnosticsPage),
+            ("Производительность", PerformancePage),
+            ("Серверы", ServersPage),
+            ("Музыка", MusicPage),
+            ("Новости", NewsPage));
 
     void BuildUi()
     {
@@ -430,14 +543,34 @@ internal sealed class MainForm : Form
             "♙  " + (activeProfile?.Username ?? settings.Username),
             190,
             40);
-        profileButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        profileButton.Location = new Point(Math.Max(250, ClientSize.Width - 224), 15);
         profileButton.Click += (_, _) => ShowNavigationPage(2);
-        header.Controls.AddRange(new Control[] { brand, tagline, profileButton });
-        header.Resize += (_, _) =>
+
+        play.Text = "▶  Играть";
+        play.Size = new Size(128, 40);
+        play.FlatStyle = FlatStyle.Flat;
+        play.FlatAppearance.BorderSize = 0;
+        play.BackColor = Color.FromArgb(111, 79, 231);
+        play.ForeColor = Color.White;
+        play.Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold);
+        play.Cursor = Cursors.Hand;
+        play.Click += async (_, _) => await LaunchAsync();
+
+        var headerActions = new FlowLayoutPanel
         {
-            profileButton.Location = new Point(Math.Max(250, header.ClientSize.Width - profileButton.Width - 18), 15);
+            Dock = DockStyle.Right,
+            Width = 334,
+            Height = 48,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 7, 0, 0),
+            Margin = Padding.Empty
         };
+        headerActions.Controls.Add(play);
+        headerActions.Controls.Add(profileButton);
+        header.Controls.Add(headerActions);
+        header.Controls.Add(brand);
+        header.Controls.Add(tagline);
 
         var sidebar = new Panel
         {
@@ -485,8 +618,8 @@ internal sealed class MainForm : Form
             ("Главная", "⌂", HomePage),
             ("Каталог", "▦", CatalogHubPage),
             ("Профили", "♙", AccountPage),
-            ("Инструменты", "⚡", ToolsHubPage),
-            ("Настройки", "⚙", SystemHubPage)
+            ("Настройки", "⚙", SystemHubPage),
+            ("Диагностика", "✓", DiagnosticsHubPage)
         };
 
         foreach (var item in pages)
@@ -655,52 +788,138 @@ internal sealed class MainForm : Form
 
     TabPage HomePage()
     {
-        var p = new TabPage("Главная") { BackColor = Color.FromArgb(13, 15, 25), Padding = new Padding(18) };
-
-        var top = new Panel { Dock = DockStyle.Top, Height = 52, BackColor = Color.FromArgb(13, 15, 25) };
-        var search = new TextBox
+        var page = new TabPage("Главная")
         {
-            PlaceholderText = "Поиск модов, сборок и версий…",
-            Font = new Font("Segoe UI", 10.5f),
-            ForeColor = Color.White,
-            BackColor = Color.FromArgb(29, 31, 49),
-            BorderStyle = BorderStyle.FixedSingle,
-            Location = new Point(8, 7),
-            Width = 590,
-            Height = 36
+            BackColor = Color.FromArgb(13, 16, 25),
+            Padding = new Padding(14),
+            AutoScroll = true
         };
-        top.Controls.Add(search);
-        var settingsButton = new Button { Text = "⚙", Width = 42, Height = 36, Location = new Point(610, 7), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(29,31,49), ForeColor = Color.White };
-        settingsButton.FlatAppearance.BorderSize = 0;
-        settingsButton.Click += (_, _) => ShowNavigationPage(4);
-        top.Controls.Add(settingsButton);
 
-        var body = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(13, 15, 25), Padding = new Padding(0, 8, 0, 0), AutoScroll = true };
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.FromArgb(13, 16, 25),
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 228));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var hero = new Panel { Dock = DockStyle.Top, Height = 235, BackColor = Color.FromArgb(39, 29, 76), Padding = new Padding(28) };
-        var artwork = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.StretchImage, BackColor = Color.FromArgb(39,29,76), Image = LoadHeroArt() };
+        var hero = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(31, 48, 62),
+            Margin = new Padding(0, 0, 0, 14),
+            Padding = new Padding(20)
+        };
+        var artwork = new PictureBox
+        {
+            Dock = DockStyle.Fill,
+            Image = LoadHeroArt(),
+            SizeMode = PictureBoxSizeMode.StretchImage,
+            BackColor = Color.FromArgb(31, 48, 62)
+        };
         hero.Controls.Add(artwork);
-        var heroShade = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(105, 12, 15, 28) };
-        hero.Controls.Add(heroShade);
-        var welcome = new Label { Text = "Добро пожаловать в\nNovaCraft!", AutoSize = true, Location = new Point(28, 24), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold) };
-        var subtitle = new Label { Text = "Современный лаунчер Minecraft Java", AutoSize = true, Location = new Point(31, 92), ForeColor = Color.FromArgb(224, 225, 240), Font = new Font("Segoe UI", 11) };
-        var playHero = new Button { Text = "▶  Играть", Location = new Point(28, 145), Width = 170, Height = 48, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(91, 39, 235), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold) };
-        playHero.FlatAppearance.BorderSize = 0;
-        playHero.Click += async (_, _) => await LaunchAsync();
-        hero.Controls.AddRange(new Control[] { welcome, subtitle, playHero });
 
-        var content = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, 14, 0, 30), BackColor = Color.FromArgb(13,15,25) };
+        var shade = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(105, 7, 14, 24),
+            Padding = new Padding(24)
+        };
+        hero.Controls.Add(shade);
 
-        var latest = ModernCard(440, 185, "ПОСЛЕДНЯЯ ВЕРСИЯ", Color.FromArgb(25,28,45));
-        latest.Controls.Add(new Label { Text = "⬛  " + settings.LastVersion, AutoSize = true, Location = new Point(18, 45), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 22, FontStyle.Bold) });
-        latest.Controls.Add(new Label { Text = "●  Установлена", AutoSize = true, Location = new Point(20, 86), ForeColor = Color.FromArgb(50, 225, 140), Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold) });
-        var check = ModernButton("↻  Проверить обновления", 230, 38);
-        check.Location = new Point(18, 124);
-        check.Click += async (_, _) => await RefreshVersionsAsync();
-        latest.Controls.Add(check);
+        var heroLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        heroLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
+        heroLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 26));
+        heroLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 26));
 
-        var quick = ModernCard(440, 185, "БЫСТРЫЙ ЗАПУСК", Color.FromArgb(25,28,45));
-        var quickVersion = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(18, 42), Width = 250, Height = 32, BackColor = Color.FromArgb(34,37,58), ForeColor = Color.White };
+        heroLayout.Controls.Add(new Label
+        {
+            Text = "ТВОЙ МИР. ТВОЯ ВЕРСИЯ.",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 24, FontStyle.Bold),
+            TextAlign = ContentAlignment.BottomLeft,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty
+        }, 0, 0);
+        heroLayout.Controls.Add(new Label
+        {
+            Text = "Версии Minecraft, моды и игровые профили — в одном лаунчере.",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(221, 229, 238),
+            Font = new Font("Segoe UI", 10.5f),
+            TextAlign = ContentAlignment.MiddleLeft,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty
+        }, 0, 1);
+
+        var heroActions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 4, 0, 0),
+            Margin = Padding.Empty
+        };
+        var openVersions = ModernButton("Выбрать версию", 156, 38);
+        openVersions.Click += (_, _) => ShowNavigationPage(1);
+        var openCatalog = ModernButton("Каталог Modrinth", 166, 38);
+        openCatalog.BackColor = Color.FromArgb(43, 65, 83);
+        openCatalog.Click += (_, _) => ShowNavigationPage(1);
+        heroActions.Controls.Add(openVersions);
+        heroActions.Controls.Add(openCatalog);
+        heroLayout.Controls.Add(heroActions, 0, 2);
+        shade.Controls.Add(heroLayout);
+
+        var dashboard = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        dashboard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        dashboard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        dashboard.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        dashboard.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+
+        var quickContent = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 3, 0, 0)
+        };
+        quickContent.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
+        quickContent.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+        quickContent.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
+        quickContent.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+
+        var quickVersion = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = Color.FromArgb(31, 38, 55),
+            ForeColor = Color.White,
+            Margin = new Padding(0, 3, 8, 8),
+            Font = new Font("Segoe UI", 9.5f)
+        };
         homeQuickVersion = quickVersion;
         if (availableVersions.Count > 0)
         {
@@ -714,51 +933,177 @@ internal sealed class MainForm : Form
         quickVersion.SelectedItem = quickVersion.Items.Contains(settings.LastVersion)
             ? settings.LastVersion
             : quickVersion.Items.Count > 0 ? quickVersion.Items[0] : null;
-        var quickLoader = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(18, 82), Width = 250, Height = 32, BackColor = Color.FromArgb(34,37,58), ForeColor = Color.White };
-        quickLoader.Items.AddRange(new object[]{"Fabric","Forge","Quilt","Vanilla"});
+
+        var quickLoader = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = Color.FromArgb(31, 38, 55),
+            ForeColor = Color.White,
+            Margin = new Padding(0, 3, 0, 8),
+            Font = new Font("Segoe UI", 9.5f)
+        };
+        quickLoader.Items.AddRange(new object[] { "Fabric", "Forge", "Quilt", "Vanilla" });
         quickLoader.SelectedItem = gameLoader.SelectedItem?.ToString() ?? "Fabric";
-        var quickPlay = ModernButton("▶  Запустить", 250, 38);
-        quickPlay.Location = new Point(18, 126);
+
+        var quickStatus = new Label
+        {
+            Dock = DockStyle.Fill,
+            Text = "Версия для следующего запуска",
+            ForeColor = Color.FromArgb(153, 169, 192),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Font = new Font("Segoe UI", 8.5f),
+            Margin = new Padding(0, 0, 8, 0)
+        };
+        var quickPlay = ModernButton("▶  Запустить", 142, 36);
+        quickPlay.Dock = DockStyle.Right;
+        quickPlay.Margin = new Padding(0, 0, 0, 2);
         quickPlay.Click += async (_, _) =>
         {
-            if (quickVersion.SelectedItem is string v) version.SelectedItem = v;
-            if (quickLoader.SelectedItem is string l && gameLoader.Items.Contains(l)) gameLoader.SelectedItem = l;
+            if (quickVersion.SelectedItem is string selectedVersion)
+            {
+                if (!version.Items.Contains(selectedVersion))
+                    version.Items.Add(selectedVersion);
+                version.SelectedItem = selectedVersion;
+                settings.LastVersion = selectedVersion;
+            }
+
+            if (quickLoader.SelectedItem is string loader)
+            {
+                gameLoader.SelectedItem = loader;
+                settings.ModLoader = loader switch
+                {
+                    "Forge" => "forge",
+                    "Quilt" => "quilt",
+                    "Vanilla" => "vanilla",
+                    _ => "fabric"
+                };
+            }
+
             await LaunchAsync();
         };
-        quick.Controls.AddRange(new Control[]{quickVersion,quickLoader,quickPlay});
+        quickContent.Controls.Add(quickVersion, 0, 0);
+        quickContent.Controls.Add(quickLoader, 1, 0);
+        quickContent.Controls.Add(quickStatus, 0, 1);
+        quickContent.Controls.Add(quickPlay, 1, 1);
+        dashboard.Controls.Add(CreateHomeCard("БЫСТРЫЙ ЗАПУСК", quickContent), 0, 0);
 
-        var buildsCard = ModernCard(440, 185, "ПОПУЛЯРНЫЕ СБОРКИ", Color.FromArgb(25,28,45));
-        var buildFlow = new FlowLayoutPanel { Location = new Point(14, 43), Size = new Size(408, 120), AutoScroll = true, WrapContents = false, BackColor = Color.Transparent };
-        if (settings.SavedBuilds.Count == 0)
+        var buildsContent = new TableLayoutPanel
         {
-            buildFlow.Controls.Add(new Label { Text = "Здесь появятся твои сохранённые профили.\nСоздай первую сборку во вкладке «Сборки».", AutoSize = true, ForeColor = Color.Silver, Padding = new Padding(10,15,0,0) });
-        }
-        else
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 3, 0, 0)
+        };
+        buildsContent.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        buildsContent.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+        buildsContent.Controls.Add(new Label
         {
-            foreach (var saved in settings.SavedBuilds.Take(4))
-            {
-                var parts = saved.Split('|');
-                var b = new Panel { Width = 175, Height = 100, BackColor = Color.FromArgb(33,37,61), Margin = new Padding(4) };
-                b.Controls.Add(new Label { Text = parts[0], Location = new Point(10,10), Size = new Size(150,40), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 10, FontStyle.Bold), AutoEllipsis = true });
-                b.Controls.Add(new Label { Text = parts.Length>1 ? parts[1] : "", Location = new Point(10,54), AutoSize = true, ForeColor = Color.FromArgb(170,180,205) });
-                buildFlow.Controls.Add(b);
-            }
-        }
-        buildsCard.Controls.Add(buildFlow);
+            Dock = DockStyle.Fill,
+            Text = settings.SavedBuilds.Count == 0
+                ? "Сохранённых сборок пока нет. Создай профиль с нужной версией и загрузчиком."
+                : $"Сохранено профилей: {settings.SavedBuilds.Count:N0}. Они доступны в каталоге.",
+            ForeColor = Color.FromArgb(192, 203, 220),
+            Font = new Font("Segoe UI", 9.5f),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, 0);
+        var buildsButton = ModernButton("Открыть сборки", 160, 34);
+        buildsButton.Anchor = AnchorStyles.Left;
+        buildsButton.Click += (_, _) => ShowNavigationPage(1);
+        buildsContent.Controls.Add(buildsButton, 0, 1);
+        dashboard.Controls.Add(CreateHomeCard("ИГРОВЫЕ ПРОФИЛИ", buildsContent), 1, 0);
 
-        var modsCard = ModernCard(440, 185, "НОВЫЕ МОДЫ", Color.FromArgb(25,28,45));
-        var modInfo = new Label { Text = "Каталог Modrinth\nИконки, авторы, описания и загрузки\nзагружаются из реального каталога.", AutoSize = true, Location = new Point(18, 46), ForeColor = Color.FromArgb(195,200,220), Font = new Font("Segoe UI", 10) };
-        modsCard.Controls.Add(modInfo);
-        var modsOpen = ModernButton("Открыть каталог →", 180, 38);
-        modsOpen.Location = new Point(18, 122);
-        modsOpen.Click += (_, _) => ShowNavigationPage(1);
-        modsCard.Controls.Add(modsOpen);
+        var catalogContent = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 3, 0, 0)
+        };
+        catalogContent.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        catalogContent.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+        catalogContent.Controls.Add(new Label
+        {
+            Dock = DockStyle.Fill,
+            Text = "Моды, ресурспаки, шейдеры, датапаки и сборки Modrinth с иконками и проверенными загрузками.",
+            ForeColor = Color.FromArgb(192, 203, 220),
+            Font = new Font("Segoe UI", 9.5f),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, 0);
+        var catalogButton = ModernButton("Перейти в каталог", 174, 34);
+        catalogButton.Anchor = AnchorStyles.Left;
+        catalogButton.Click += (_, _) => ShowNavigationPage(1);
+        catalogContent.Controls.Add(catalogButton, 0, 1);
+        dashboard.Controls.Add(CreateHomeCard("КАТАЛОГ КОНТЕНТА", catalogContent), 0, 1);
 
-        content.Controls.AddRange(new Control[] { latest, quick, buildsCard, modsCard });
-        body.Controls.Add(content);
-        p.Controls.Add(body);
-        p.Controls.Add(top);
-        return p;
+        var diagnosticsContent = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 3, 0, 0)
+        };
+        diagnosticsContent.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        diagnosticsContent.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+        diagnosticsContent.Controls.Add(new Label
+        {
+            Dock = DockStyle.Fill,
+            Text = "Проверка Java, папки игры, выделенной памяти и восстановление игровых файлов.",
+            ForeColor = Color.FromArgb(192, 203, 220),
+            Font = new Font("Segoe UI", 9.5f),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, 0);
+        var diagnosticsButton = ModernButton("Открыть диагностику", 194, 34);
+        diagnosticsButton.Anchor = AnchorStyles.Left;
+        diagnosticsButton.Click += (_, _) => ShowNavigationPage(4);
+        diagnosticsContent.Controls.Add(diagnosticsButton, 0, 1);
+        dashboard.Controls.Add(CreateHomeCard("ДИАГНОСТИКА", diagnosticsContent), 1, 1);
+
+        root.Controls.Add(hero, 0, 0);
+        root.Controls.Add(dashboard, 0, 1);
+        page.Controls.Add(root);
+        return page;
+    }
+
+    Panel CreateHomeCard(string heading, Control content)
+    {
+        var card = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(23, 29, 44),
+            Padding = new Padding(16),
+            Margin = new Padding(0, 0, 12, 12)
+        };
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+            BackColor = Color.Transparent
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.Controls.Add(new Label
+        {
+            Text = heading,
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(146, 162, 190),
+            Font = new Font("Segoe UI Semibold", 8.2f, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, 0);
+        content.Dock = DockStyle.Fill;
+        layout.Controls.Add(content, 0, 1);
+        card.Controls.Add(layout);
+        return card;
     }
 
     TabPage VersionsPage()
@@ -896,9 +1241,10 @@ internal sealed class MainForm : Form
                 version.Items.Add(selected.Id);
 
             version.SelectedItem = selected.Id;
-            if (homeQuickVersion is { IsDisposed: false } &&
-                homeQuickVersion.Items.Contains(selected.Id))
+            if (homeQuickVersion is { IsDisposed: false })
             {
+                if (!homeQuickVersion.Items.Contains(selected.Id))
+                    homeQuickVersion.Items.Add(selected.Id);
                 homeQuickVersion.SelectedItem = selected.Id;
             }
             settings.LastVersion = selected.Id;
@@ -2064,6 +2410,10 @@ internal sealed class MainForm : Form
 
     async Task RefreshVersionsAsync()
     {
+        if (versionsLoading)
+            return;
+
+        versionsLoading = true;
         try
         {
             status.Text = "Получение полного списка версий Mojang…";
@@ -2110,6 +2460,10 @@ internal sealed class MainForm : Form
         {
             WriteLog("Не удалось обновить каталог версий: " + ex);
             Fail("Не удалось получить официальный список версий", ex);
+        }
+        finally
+        {
+            versionsLoading = false;
         }
     }
 
