@@ -8,6 +8,7 @@ using System.IO.Compression;
 using System.Diagnostics;
 using CmlLib.Core;
 using NovaCraft.Services;
+using NovaCraft.Builds;
 using CmlLib.Core.Auth;
 using CmlLib.Core.ProcessBuilder;
 using CmlLib.Core.ModLoaders.FabricMC;
@@ -72,6 +73,8 @@ internal sealed class LauncherSettings
     public string GameDirectory { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovaCraft", "minecraft");
     public string Username { get; set; } = "NovaPlayer";
     public string ActiveProfileId { get; set; } = "";
+    public string ActiveBuildId { get; set; } = "";
+    public string ActiveInstanceId { get; set; } = "";
     public List<OfflineProfile> OfflineProfiles { get; set; } = new();
     public int MaximumRamMb { get; set; } = 2048;
     public bool FpsBoost { get; set; }
@@ -1054,6 +1057,19 @@ internal sealed class MainForm : Form
         quickContent.Controls.Add(quickPlay, 1, 1);
         dashboard.Controls.Add(CreateHomeCard("БЫСТРЫЙ ЗАПУСК", quickContent), 0, 0);
 
+        var savedBuildCount = settings.SavedBuilds.Count;
+        try
+        {
+            var profileStore = new BuildProfileStore(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NovaCraft", "builds.json"));
+            savedBuildCount += profileStore.Load().Count;
+        }
+        catch (Exception ex)
+        {
+            WriteLog("Не удалось прочитать каталог сборок: " + ex.Message);
+        }
+
         var buildsContent = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -1067,9 +1083,9 @@ internal sealed class MainForm : Form
         buildsContent.Controls.Add(new Label
         {
             Dock = DockStyle.Fill,
-            Text = settings.SavedBuilds.Count == 0
+            Text = savedBuildCount == 0
                 ? "Сохранённых сборок пока нет. Создай профиль с нужной версией и загрузчиком."
-                : $"Сохранено профилей: {settings.SavedBuilds.Count:N0}. Они доступны в каталоге.",
+                : $"Сохранено профилей: {savedBuildCount:N0}. Они доступны в каталоге.",
             ForeColor = Color.FromArgb(192, 203, 220),
             Font = new Font("Segoe UI", 9.5f),
             TextAlign = ContentAlignment.MiddleLeft,
@@ -1690,114 +1706,19 @@ internal sealed class MainForm : Form
         return p;
     }
 
-    TabPage BuildsPage()
-    {
-        var p = new TabPage("Сборки") { BackColor = Color.FromArgb(13,15,25), Padding = new Padding(24), AutoScroll = true };
-
-        var title = new Label { Text = "Мои сборки", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 26, FontStyle.Bold), Location = new Point(24,18) };
-        var subtitle = new Label { Text = "Отдельные профили Minecraft, загрузчика и параметров запуска.", AutoSize = true, ForeColor = Color.FromArgb(151,161,183), Location = new Point(27,62) };
-        p.Controls.AddRange(new Control[] { title, subtitle });
-
-        var createCard = new Panel
-        {
-            Location = new Point(24, 102),
-            Size = new Size(880, 112),
-            BackColor = Color.FromArgb(25,28,45),
-            Padding = new Padding(18)
-        };
-        createCard.Controls.Add(new Label { Text = "Создать профиль", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold), Location = new Point(18,12) });
-        var name = new TextBox { PlaceholderText = "Например: Survival Fabric", Location = new Point(18,48), Width = 300, Height = 36 };
-        var add = ModernButton("+  Сохранить текущий профиль", 240, 38); add.Location = new Point(334,47);
-        createCard.Controls.AddRange(new Control[] { name, add });
-        p.Controls.Add(createCard);
-
-        var list = new FlowLayoutPanel
-        {
-            Location = new Point(24, 232),
-            Size = new Size(900, 360),
-            AutoScroll = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight,
-            BackColor = Color.Transparent,
-            Padding = new Padding(0)
-        };
-        p.Controls.Add(list);
-
-        void RefreshBuildList()
-        {
-            list.Controls.Clear();
-            if (settings.SavedBuilds.Count == 0)
-            {
-                var empty = new Panel { Width = 860, Height = 150, BackColor = Color.FromArgb(22,25,38), Padding = new Padding(22) };
-                empty.Controls.Add(new Label { Text = "Пока нет сохранённых сборок", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold), Location = new Point(22,22) });
-                empty.Controls.Add(new Label { Text = "Выбери версию и загрузчик на главной, затем сохрани профиль здесь.", AutoSize = true, ForeColor = Color.FromArgb(155,164,184), Location = new Point(22,58) });
-                list.Controls.Add(empty);
-                return;
-            }
-
-            foreach (var saved in settings.SavedBuilds.Select((value,index) => (value,index)))
-            {
-                var parts = saved.value.Split('|');
-                var buildName = parts.Length >= 3 ? parts[0] : saved.value;
-                var buildVersion = parts.Length >= 3 ? parts[1] : settings.LastVersion;
-                var buildLoader = parts.Length >= 3 ? parts[2] : "Fabric";
-
-                var card = new Panel { Width = 275, Height = 145, Margin = new Padding(0,0,12,12), BackColor = Color.FromArgb(25,28,45), Padding = new Padding(16) };
-                card.Controls.Add(new Label { Text = buildName, Location = new Point(16,14), Size = new Size(235,26), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold), AutoEllipsis = true });
-                card.Controls.Add(new Label { Text = "Minecraft " + buildVersion, AutoSize = true, Location = new Point(16,47), ForeColor = Color.FromArgb(166,176,198) });
-                card.Controls.Add(new Label { Text = "◆  " + buildLoader, AutoSize = true, Location = new Point(16,70), ForeColor = Color.FromArgb(101,214,173) });
-
-                var launch = ModernButton("▶  Запустить", 112, 34); launch.Location = new Point(16,100);
-                launch.Click += async (_,_) =>
-                {
-                    settings.LastVersion = buildVersion;
-                    if (gameLoader.Items.Contains(buildLoader)) gameLoader.SelectedItem = buildLoader;
-                    version.SelectedItem = buildVersion;
-                    SettingsService.Save(settings);
-                    ShowNavigationPage(0);
-                    await LaunchAsync();
-                };
-                var remove = new Button { Text = "Удалить", Width = 78, Height = 34, Location = new Point(138,100), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(38,42,57), ForeColor = Color.White, Cursor = Cursors.Hand };
-                remove.FlatAppearance.BorderSize = 0;
-                remove.Click += (_,_) =>
-                {
-                    if (saved.index < 0 || saved.index >= settings.SavedBuilds.Count) return;
-                    if (MessageBox.Show("Удалить профиль «" + buildName + "»?", "Удаление сборки", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-                    settings.SavedBuilds.RemoveAt(saved.index);
-                    SettingsService.Save(settings);
-                    RefreshBuildList();
-                };
-                var folder = new Button { Text = "Папка", Width = 66, Height = 34, Location = new Point(222,100), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(38,42,57), ForeColor = Color.White, Cursor = Cursors.Hand };
-                folder.FlatAppearance.BorderSize = 0;
-                folder.Click += (_,_) =>
-                {
-                    try
-                    {
-                        Directory.CreateDirectory(settings.GameDirectory);
-                        Process.Start(new ProcessStartInfo("explorer.exe", """ + settings.GameDirectory + """) { UseShellExecute = true });
-                    }
-                    catch (Exception ex) { Fail("Не удалось открыть папку Minecraft", ex); }
-                };
-                card.Controls.AddRange(new Control[] { launch, remove, folder });
-                list.Controls.Add(card);
-            }
-        }
-
-        add.Click += (_,_) =>
-        {
-            var buildName = string.IsNullOrWhiteSpace(name.Text) ? "Моя сборка " + (settings.SavedBuilds.Count + 1) : name.Text.Trim();
-            var gv = version.SelectedItem?.ToString() ?? settings.LastVersion;
-            var loader = gameLoader.SelectedItem?.ToString() ?? "Fabric";
-            settings.SavedBuilds.Add(buildName + "|" + gv + "|" + loader);
-            SettingsService.Save(settings);
-            name.Clear();
-            RefreshBuildList();
-            status.Text = "Профиль сохранён";
-        };
-
-        RefreshBuildList();
-        return p;
-    }
+    TabPage BuildsPage() =>
+        BuildsPageFactory.Create(
+            settings,
+            version,
+            gameLoader,
+            ram,
+            boost,
+            gameDir,
+            homeQuickVersion,
+            homeQuickLoader,
+            SaveSettings,
+            message => status.Text = message,
+            LaunchAsync);
 
     TabPage NewsPage()
     {
@@ -2591,7 +2512,7 @@ internal sealed class MainForm : Form
 
         WriteLog("Установка " + loaderName + " для Minecraft " + vanillaVersion);
         string installedId;
-        var path = new MinecraftPath(settings.GameDirectory);
+        var path = GetMinecraftPath();
         if (loaderName == "fabric")
         {
             var fabric = new FabricInstaller(http);
@@ -2622,6 +2543,7 @@ internal sealed class MainForm : Form
         if(version.SelectedItem is not string v)return;
         try
         {
+            SaveSettings();
             SetBusy(true,"Установка " + settings.ModLoader + " для " + v + "…");
             var installedId = await InstallSelectedLoaderAsync(v);
             settings.LastVersion = v;
@@ -3029,6 +2951,8 @@ internal sealed class MainForm : Form
     {
         try
         {
+            SaveSettings();
+            ResolveActiveInstance();
             var game = version.SelectedItem?.ToString()
                 ?? throw new InvalidOperationException("Сначала выбери версию Minecraft на главной странице.");
             status.Text = "Получение версии проекта…";
@@ -3091,6 +3015,8 @@ internal sealed class MainForm : Form
         if (string.IsNullOrWhiteSpace(selectedModProject)) return;
         try
         {
+            SaveSettings();
+            ResolveActiveInstance();
             if (settings.ModLoader == "vanilla")
                 throw new InvalidOperationException("Для установки модов выбери Fabric, Quilt или Forge.");
             var game = version.SelectedItem?.ToString() ?? throw new InvalidOperationException("Сначала выбери версию Minecraft.");
@@ -3207,15 +3133,96 @@ internal sealed class MainForm : Form
         status.Text = "Настройки сохранены";
     }
 
+    InstanceInfo ResolveActiveInstance()
+    {
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var instanceStore = new InstanceStore(root);
+        var selectedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+        var selectedLoader = LoaderIds.Normalize(settings.ModLoader);
+
+        if (string.IsNullOrWhiteSpace(selectedVersion))
+            throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+        var buildStore = new BuildProfileStore(Path.Combine(root, "builds.json"));
+        var builds = buildStore.Load().ToList();
+        var activeBuild = string.IsNullOrWhiteSpace(settings.ActiveBuildId)
+            ? null
+            : builds.FirstOrDefault(x => string.Equals(
+                x.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase));
+
+        if (activeBuild is not null &&
+            string.Equals(activeBuild.MinecraftVersion, selectedVersion, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(LoaderIds.Normalize(activeBuild.Loader), selectedLoader, StringComparison.Ordinal))
+        {
+            var instance = instanceStore.Load(activeBuild.Id);
+            if (instance is null)
+            {
+                instance = new InstanceInfo
+                {
+                    Id = activeBuild.Id,
+                    Name = activeBuild.Name,
+                    MinecraftVersion = activeBuild.MinecraftVersion,
+                    Loader = LoaderIds.Normalize(activeBuild.Loader),
+                    UsesSharedStorage = true
+                };
+                instanceStore.Save(instance);
+            }
+            else if (!InstanceStore.Matches(instance, activeBuild.MinecraftVersion, activeBuild.Loader))
+            {
+                throw new InvalidDataException("Профиль сборки и его экземпляр Minecraft не совпадают.");
+            }
+
+            var instanceDirectory = instanceStore.GameDir(instance);
+            if (!string.Equals(activeBuild.GameDirectory, instanceDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                activeBuild.GameDirectory = instanceDirectory;
+                buildStore.Save(builds);
+            }
+
+            settings.ActiveInstanceId = instance.Id;
+            settings.GameDirectory = instanceDirectory;
+            gameDir.Text = instanceDirectory;
+            SettingsService.Save(settings);
+            return instance;
+        }
+
+        // A manual version/loader change detaches the previous build and chooses
+        // a matching instance, preventing different mod loaders from sharing mods/config/saves.
+        settings.ActiveBuildId = "";
+
+        // Adopt a pre-instance non-empty folder without moving or deleting user data.
+        var legacy = instanceStore.MigrateLegacy(
+            settings.GameDirectory, selectedVersion, selectedLoader);
+        var resolved = legacy ?? instanceStore.Resolve(
+            settings.ActiveInstanceId, selectedVersion, selectedLoader);
+        instanceStore.EnsureSaved(resolved);
+
+        var resolvedDirectory = instanceStore.GameDir(resolved);
+        if (!string.Equals(settings.GameDirectory, resolvedDirectory, StringComparison.OrdinalIgnoreCase))
+            launcher = null;
+
+        settings.ActiveInstanceId = resolved.Id;
+        settings.GameDirectory = resolvedDirectory;
+        gameDir.Text = resolvedDirectory;
+        SettingsService.Save(settings);
+        return resolved;
+    }
+
+    MinecraftPath GetMinecraftPath()
+    {
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var store = new InstanceStore(root);
+        return store.CreateMinecraftPath(ResolveActiveInstance());
+    }
+
     MinecraftLauncher GetLauncher()
     {
         if (launcher != null) return launcher;
-
-        if (string.IsNullOrWhiteSpace(settings.GameDirectory))
-            throw new InvalidOperationException("Не выбрана папка Minecraft.");
-
-        Directory.CreateDirectory(settings.GameDirectory);
-        launcher = new MinecraftLauncher(new MinecraftPath(settings.GameDirectory));
+        launcher = new MinecraftLauncher(GetMinecraftPath());
         return launcher;
     }
 
