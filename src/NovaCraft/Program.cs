@@ -3429,6 +3429,346 @@ internal sealed class MainForm : Form
         catch (Exception ex) { Fail("Каталог Modrinth недоступен", ex); }
     }
 
+    async Task<BuildProfile?> ChooseAndImportMrpackAsync()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Выбери сборку Modrinth",
+            Filter = "Modrinth modpack (*.mrpack)|*.mrpack",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return null;
+
+        return await ImportMrpackFileAsync(dialog.FileName);
+    }
+
+    async Task<BuildProfile?> ImportMrpackFileAsync(string archivePath)
+    {
+        var metadata = MrpackService.Inspect(archivePath);
+        var details = "Сборка: " + metadata.Name +
+                      "\nMinecraft: " + metadata.MinecraftVersion +
+                      "\nЗагрузчик: " + LoaderIds.ToDisplay(metadata.Loader) +
+                      (string.IsNullOrWhiteSpace(metadata.LoaderVersion) ? "" : " " + metadata.LoaderVersion) +
+                      "\nОбязательных файлов: " + metadata.RequiredFiles +
+                      "\nНеобязательных файлов: " + metadata.OptionalFiles +
+                      "\nНеподдерживаемых файлов: " + metadata.UnsupportedFiles;
+
+        bool includeOptional = false;
+        if (metadata.OptionalFiles > 0)
+        {
+            var choice = MessageBox.Show(
+                details + "\n\nДобавить необязательные клиентские файлы?\nДа — добавить, Нет — пропустить, Отмена — отменить импорт.",
+                "Проверка .mrpack",
+                MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Information);
+            if (choice == DialogResult.Cancel)
+                return null;
+            includeOptional = choice == DialogResult.Yes;
+        }
+        else
+        {
+            var approval = MessageBox.Show(
+                details + "\n\nСоздать отдельный экземпляр и импортировать эту сборку?",
+                "Проверка .mrpack",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information);
+            if (approval != DialogResult.Yes)
+                return null;
+        }
+
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var instanceStore = new InstanceStore(root);
+        var instance = instanceStore.Create(
+            metadata.Name,
+            metadata.MinecraftVersion,
+            metadata.Loader,
+            metadata.LoaderVersion);
+
+        try
+        {
+            SetBusy(true, "Создаю отдельный экземпляр для " + metadata.Name + "…");
+            var progress = new Progress<MrpackProgress>(item =>
+            {
+                status.Text = item.Total > 0
+                    ? item.Stage + " — " + item.Completed + "/" + item.Total
+                    : item.Stage;
+            });
+
+            var result = await MrpackService.ImportAsync(
+                http,
+                archivePath,
+                instanceStore.GameDir(instance),
+                includeOptional,
+                progress);
+
+            WriteLog(
+                $"Импорт .mrpack завершён: {metadata.Name}; файлов установлено {result.InstalledFiles}; " +
+                $"необязательных пропущено {result.SkippedOptionalFiles}; неподдерживаемых {result.SkippedUnsupportedFiles}.");
+
+            return new BuildProfile
+            {
+                Id = instance.Id,
+                Name = metadata.Name,
+                MinecraftVersion = metadata.MinecraftVersion,
+                Loader = metadata.Loader,
+                LoaderVersion = metadata.LoaderVersion,
+                GameDirectory = instanceStore.GameDir(instance),
+                MaximumRamMb = settings.MaximumRamMb,
+                FpsBoost = false
+            };
+        }
+        catch
+        {
+            // This instance belongs to this failed import only; existing build folders are never touched.
+            instanceStore.Delete(instance.Id);
+            throw;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    void SaveImportedBuild(BuildProfile build)
+    {
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var store = new BuildProfileStore(Path.Combine(root, "builds.json"));
+        var builds = store.Load().ToList();
+        store.Add(builds, build);
+        store.Save(builds);
+    }
+
+    void RefreshBuildsTab()
+    {
+        if (navigationPages.Count < 2)
+            return;
+
+        var tabs = navigationPages[1].Controls.Find("HubTabs", true)
+            .OfType<TabControl>()
+            .FirstOrDefault();
+        if (tabs is null)
+            return;
+
+        var oldPage = tabs.TabPages.Cast<TabPage>()
+            .FirstOrDefault(page => page.Text == "Мои сборки");
+        if (oldPage is null || oldPage.Tag is Func<TabPage>)
+            return;
+
+        var index = tabs.TabPages.IndexOf(oldPage);
+        var wasSelected = tabs.SelectedIndex == index;
+        var replacement = BuildsPage();
+        replacement.Text = oldPage.Text;
+        replacement.Dock = DockStyle.Fill;
+
+        tabs.TabPages.RemoveAt(index);
+        oldPage.Dispose();
+        tabs.TabPages.Insert(index, replacement);
+        if (wasSelected)
+            tabs.SelectedIndex = index;
+    }
+
+    async Task ExportBuildMrpackAsync(BuildProfile build)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+
+        var loaderVersion = build.LoaderVersion;
+        if (string.IsNullOrWhiteSpace(loaderVersion) && build.Loader != "vanilla")
+        {
+            var root = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NovaCraft");
+            loaderVersion = new InstanceStore(root).Load(build.Id)?.LoaderVersion;
+        }
+
+        if (build.Loader != "vanilla" && string.IsNullOrWhiteSpace(loaderVersion))
+        {
+            throw new InvalidOperationException(
+                "Точная версия загрузчика этой сборки не записана. Сначала установи и запусти её из NovaCraft, чтобы сохранить точную версию.");
+        }
+
+        var safeName = string.Join("-", build.Name.Split(
+            Path.GetInvalidFileNameChars(),
+            StringSplitOptions.RemoveEmptyEntries));
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Экспорт сборки Modrinth",
+            Filter = "Modrinth modpack (*.mrpack)|*.mrpack",
+            FileName = (string.IsNullOrWhiteSpace(safeName) ? "NovaCraft-Pack" : safeName) + ".mrpack",
+            AddExtension = true,
+            DefaultExt = "mrpack",
+            OverwritePrompt = true
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        try
+        {
+            SetBusy(true, "Экспортирую сборку в .mrpack…");
+            var progress = new Progress<MrpackProgress>(item =>
+            {
+                status.Text = item.Total > 0
+                    ? item.Stage + " — " + item.Completed + "/" + item.Total
+                    : item.Stage;
+            });
+            await MrpackService.ExportAsync(
+                build.GameDirectory,
+                dialog.FileName,
+                build.Name,
+                build.MinecraftVersion,
+                build.Loader,
+                loaderVersion ?? "",
+                progress);
+            status.Text = "Сборка экспортирована: " + Path.GetFileName(dialog.FileName);
+            WriteLog("Экспорт .mrpack: " + dialog.FileName);
+            MessageBox.Show(
+                "Сборка экспортирована.\n\n" + dialog.FileName,
+                "NovaCraft",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    async Task DownloadAndImportModrinthPackAsync(string projectId, string title)
+    {
+        string? downloadPath = null;
+        try
+        {
+            var game = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            if (string.IsNullOrWhiteSpace(game))
+                throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+            status.Text = "Ищу совместимые версии модпака Modrinth…";
+            var gameFilter = Uri.EscapeDataString(JsonSerializer.Serialize(new[] { game }));
+            var endpoint = "https://api.modrinth.com/v2/project/" +
+                           Uri.EscapeDataString(projectId) +
+                           "/version?game_versions=" + gameFilter;
+
+            using var response = await http.GetAsync(endpoint, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+            var jsonBytes = await ReadBoundedContentAsync(response.Content, 8 * 1024 * 1024);
+            var versionNodes = JsonNode.Parse(jsonBytes)?.AsArray()
+                ?? throw new InvalidDataException("Modrinth вернул некорректный список версий модпака.");
+
+            var compatible = versionNodes
+                .Where(item => item?["game_versions"]?.AsArray().Any(entry =>
+                    string.Equals(entry?.ToString(), game, StringComparison.OrdinalIgnoreCase)) == true)
+                .Select(item => new
+                {
+                    Node = item!,
+                    PackFiles = (item?["files"]?.AsArray() ?? new JsonArray())
+                        .Where(file => file?["filename"]?.ToString().EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase) == true)
+                        .ToList()
+                })
+                .Where(item => item.PackFiles.Count > 0)
+                .ToList();
+
+            if (compatible.Count == 0)
+                throw new InvalidOperationException(
+                    "Для Minecraft " + game + " Modrinth не опубликовал совместимую .mrpack-версию этого проекта.");
+
+            var chosen = compatible
+                .OrderBy(item => string.Equals(item.Node["version_type"]?.ToString(), "release", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ThenByDescending(item =>
+                    DateTimeOffset.TryParse(
+                        item.Node["date_published"]?.ToString(),
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal,
+                        out var date)
+                        ? date
+                        : DateTimeOffset.MinValue)
+                .First();
+
+            var packFile = chosen.PackFiles.FirstOrDefault(file => file?["primary"]?.GetValue<bool>() == true)
+                           ?? chosen.PackFiles[0];
+            var sourceUrl = packFile?["url"]?.ToString()
+                ?? throw new InvalidDataException("У .mrpack-файла отсутствует ссылка.");
+
+            if (!Uri.TryCreate(sourceUrl, UriKind.Absolute, out var sourceUri) ||
+                sourceUri.Scheme != Uri.UriSchemeHttps ||
+                !string.IsNullOrEmpty(sourceUri.UserInfo) ||
+                !sourceUri.Host.Equals("cdn.modrinth.com", StringComparison.OrdinalIgnoreCase))
+                throw new SecurityException("Ссылка .mrpack не относится к официальному CDN Modrinth.");
+
+            var expectedSha512 = packFile?["hashes"]?["sha512"]?.ToString();
+            if (string.IsNullOrWhiteSpace(expectedSha512) ||
+                expectedSha512.Length != 128 ||
+                !expectedSha512.All(Uri.IsHexDigit))
+                throw new InvalidDataException("У .mrpack-файла отсутствует корректный SHA-512.");
+
+            var versionType = chosen.Node["version_type"]?.ToString() ?? "unknown";
+            var versionNumber = chosen.Node["version_number"]?.ToString() ?? "unknown";
+            var originalFilename = packFile?["filename"]?.ToString() ?? "pack.mrpack";
+            var approval = MessageBox.Show(
+                "Проект: " + title +
+                "\nВерсия пакета: " + versionNumber +
+                "\nТип публикации: " + versionType +
+                "\nMinecraft: " + game +
+                "\nФайл: " + originalFilename +
+                "\nИсточник: официальный Modrinth CDN" +
+                "\nПроверка: SHA-512.\n\nСкачать и импортировать как отдельную сборку?",
+                "Установка Modrinth-сборки",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information);
+            if (approval != DialogResult.Yes)
+                return;
+
+            var root = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NovaCraft");
+            var downloadDirectory = Path.Combine(root, "cache", "mrpack-downloads");
+            var uniqueFilename = projectId + "-" + Guid.NewGuid().ToString("N") + ".mrpack";
+
+            SetBusy(true, "Загружаю модпак…");
+            var downloadProgress = new Progress<double>(value =>
+                status.Text = "Загрузка модпака: " + Math.Round(value * 100) + "%");
+
+            downloadPath = await DownloadService.DownloadVerifiedAsync(
+                http,
+                sourceUri,
+                expectedSha512,
+                downloadDirectory,
+                uniqueFilename,
+                new[] { ".mrpack" },
+                1024L * 1024 * 1024,
+                downloadProgress,
+                CancellationToken.None,
+                _ => true);
+
+            var imported = await ImportMrpackFileAsync(downloadPath);
+            if (imported is null)
+                return;
+
+            SaveImportedBuild(imported);
+            RefreshBuildsTab();
+            ShowCatalogBuilds();
+            status.Text = "Модпак импортирован в отдельную сборку: " + imported.Name;
+        }
+        catch (Exception ex)
+        {
+            Fail("Не удалось установить модпак Modrinth", ex);
+        }
+        finally
+        {
+            SetBusy(false);
+            if (downloadPath is not null && File.Exists(downloadPath))
+            {
+                try { File.Delete(downloadPath); }
+                catch (Exception ex) { WriteLog("Не удалось удалить временный .mrpack: " + ex.Message); }
+            }
+        }
+    }
+
     async Task DownloadCatalogArchiveAsync(string projectId, string title, string projectType, string? worldDirectory = null)
     {
         try
