@@ -2269,49 +2269,122 @@ internal sealed class MainForm : Form
     {
         try
         {
+            SaveSettings();
+            var activeInstance = ResolveActiveInstance();
             var game = version.SelectedItem?.ToString() ?? settings.LastVersion;
-            var loader = settings.ModLoader;
+            var loader = LoaderIds.Normalize(settings.ModLoader);
+
             if (loader == "vanilla")
-                throw new InvalidOperationException("Для локальных скинов через Skin Bridge нужен Fabric, Forge или Quilt.");
-            var versionsUrl = "https://api.modrinth.com/v2/project/customskinloader/version?game_versions=" +
-                              Uri.EscapeDataString(JsonSerializer.Serialize(new[] { game })) +
-                              "&loaders=" + Uri.EscapeDataString(JsonSerializer.Serialize(new[] { loader })) +
-                              "&include_changelog=false";
-            var versions = JsonNode.Parse(await http.GetStringAsync(versionsUrl))?.AsArray();
-            var file = versions?.FirstOrDefault()?["files"]?.AsArray()?.FirstOrDefault();
-            var url = file?["url"]?.ToString();
-            var sha = file?["hashes"]?["sha512"]?.ToString();
-            var filename = file?["filename"]?.ToString();
-            if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(sha) || string.IsNullOrWhiteSpace(filename))
-                throw new InvalidOperationException("Для выбранной версии Minecraft и загрузчика совместимый CustomSkinLoader не найден.");
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
-                throw new SecurityException("Некорректная ссылка Skin Bridge.");
-            result.Text = "Скачиваю Skin Bridge и проверяю SHA-512…";
-            var mods = Path.Combine(settings.GameDirectory, "mods");
-            await DownloadService.DownloadVerifiedAsync(
-                http, uri, sha, mods, filename, new[] { ".jar" }, 50L * 1024 * 1024,
-                null, CancellationToken.None,
-                name => MessageBox.Show(
-                    "Установить Skin Bridge: " + name + "?",
-                    "Подтверждение установки",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes);
+                throw new InvalidOperationException(
+                    "Для локальных скинов через Skin Bridge нужен Fabric, Forge, NeoForge или Quilt.");
+
+            await InstallSelectedLoaderAsync(game);
+
+            SetBusy(true, "Подбираю совместимую версию Skin Bridge...");
+            var selectedVersion = await ModrinthDependencyResolver.GetBestCompatibleProjectVersionAsync(
+                http,
+                "customskinloader",
+                game,
+                loader,
+                CancellationToken.None);
+
+            var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
+            var plan = await ModrinthModInstaller.PrepareAsync(
+                http,
+                "customskinloader",
+                selectedVersion,
+                game,
+                loader,
+                modsDirectory,
+                CancellationToken.None);
+
+            if (plan.Resolution.UnresolvedRequired.Count > 0)
+            {
+                var details = string.Join(
+                    Environment.NewLine,
+                    plan.Resolution.UnresolvedRequired.Select(item =>
+                        "- " + (item.FileName ?? item.ProjectId) + ": " + item.Reason));
+                throw new InvalidOperationException(
+                    "Не удалось разрешить обязательные зависимости Skin Bridge:" +
+                    Environment.NewLine + details);
+            }
+
+            var message = new StringBuilder();
+            message.AppendLine("Установить Skin Bridge в экземпляр «" + activeInstance.Name + "»?");
+            message.AppendLine("Minecraft: " + game);
+            message.AppendLine("Загрузчик: " + loader);
+            message.AppendLine("Обязательных файлов: " + plan.Resolution.RequiredFiles.Count);
+            message.AppendLine("Необязательных файлов (не будут установлены автоматически): " +
+                plan.Resolution.OptionalFiles.Count);
+            if (plan.Resolution.IncompatibleDependencies.Count > 0)
+            {
+                message.AppendLine();
+                message.AppendLine("Предупреждения о несовместимых зависимостях:");
+                foreach (var item in plan.Resolution.IncompatibleDependencies)
+                    message.AppendLine("- " + item);
+            }
+            message.AppendLine();
+            message.AppendLine("Загрузка проверяется по SHA-512 и сначала выполняется во временную папку.");
+            message.AppendLine("Существующие файлы не будут автоматически перезаписаны.");
+
+            SetBusy(false);
+            if (MessageBox.Show(
+                    message.ToString(),
+                    "Skin Bridge",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
+
+            SetBusy(true, "Устанавливаю Skin Bridge и проверяю файлы...");
+            var installResult = await ModrinthModInstaller.InstallAsync(
+                http,
+                plan,
+                includeOptionalDependencies: false,
+                progress: null,
+                cancellationToken: CancellationToken.None);
+
+            var skinRoot = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NovaCraft",
+                "skins");
+
             foreach (var profile in settings.OfflineProfiles)
             {
-                if (string.IsNullOrWhiteSpace(profile.SkinPath) || !File.Exists(profile.SkinPath)) continue;
-                var destination = GetProfileSkinPath(profile);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                File.Copy(profile.SkinPath, destination, true);
+                if (string.IsNullOrWhiteSpace(profile.SkinPath) || !File.Exists(profile.SkinPath))
+                    continue;
+
+                profile.SkinPath = ProfileSkinStore.EnsureCanonicalPath(
+                    skinRoot,
+                    profile.Id,
+                    profile.SkinPath);
             }
+
             SettingsService.Save(settings);
-            result.Text = "Skin Bridge установлен. Локальный скин будет загружаться через CustomSkinLoader.";
+            result.Text = installResult.InstalledFiles > 0
+                ? "Skin Bridge установлен в " + activeInstance.Name + ". Локальные скины подготовлены."
+                : "Skin Bridge уже установлен в " + activeInstance.Name + ". Локальные скины подготовлены.";
             status.Text = "Skin Bridge готов";
+            WriteLog(
+                "Skin Bridge: instance=" + activeInstance.Id +
+                ", installed=" + installResult.InstalledFiles +
+                ", already=" + installResult.AlreadyInstalledFiles);
         }
-        catch (Exception ex) { Fail("Не удалось установить Skin Bridge", ex); }
+        catch (Exception ex)
+        {
+            Fail("Не удалось установить Skin Bridge", ex);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
     }
 
+
     string GetProfileSkinPath(OfflineProfile profile) =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "NovaCraft", "skins", profile.Id + ".png");
+        ProfileSkinStore.GetCanonicalPath(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NovaCraft", "skins"),
+            profile.Id);
 
     void SyncActiveProfileSkinToGame()
     {
