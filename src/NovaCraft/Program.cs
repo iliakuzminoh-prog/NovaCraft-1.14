@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Security;
@@ -6,11 +7,14 @@ using System.Text;
 using System.IO.Compression;
 using System.Diagnostics;
 using CmlLib.Core;
+using Imazen.WebP;
 using NovaCraft.Services;
+using NovaCraft.Builds;
 using CmlLib.Core.Auth;
 using CmlLib.Core.ProcessBuilder;
 using CmlLib.Core.ModLoaders.FabricMC;
 using CmlLib.Core.Installer.Forge;
+using CmlLib.Core.Installer.NeoForge;
 using CmlLib.Core.Installers;
 using CmlLib.Core.ModLoaders.QuiltMC;
 
@@ -71,6 +75,8 @@ internal sealed class LauncherSettings
     public string GameDirectory { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovaCraft", "minecraft");
     public string Username { get; set; } = "NovaPlayer";
     public string ActiveProfileId { get; set; } = "";
+    public string ActiveBuildId { get; set; } = "";
+    public string ActiveInstanceId { get; set; } = "";
     public List<OfflineProfile> OfflineProfiles { get; set; } = new();
     public int MaximumRamMb { get; set; } = 2048;
     public bool FpsBoost { get; set; }
@@ -146,12 +152,37 @@ internal sealed class MainForm : Form
     string modFeedSort = "downloads";
     int modFeedOffset;
     bool modFeedLoading;
+    readonly List<MinecraftVersionEntry> availableVersions = new();
+    Action? updateVersionCatalogUi;
+    ComboBox? homeQuickVersion;
+    bool versionsLoading;
+    Button? profileHeaderButton;
+    ComboBox? homeQuickLoader;
+    Button? homeQuickPlay;
     readonly HttpClient http = new(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromMinutes(3) };
+    // Never forward x-api-key through an automatic HTTP redirect.
+    readonly HttpClient curseForgeApiHttp = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        AutomaticDecompression = System.Net.DecompressionMethods.All
+    }) { Timeout = TimeSpan.FromSeconds(30) };
+    readonly CurseForgeApiKeyStore curseForgeApiKeyStore = new();
+    readonly CurseForgeApiClient curseForgeApi;
+    readonly HttpClient curseForgeDownloadHttp = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        AutomaticDecompression = System.Net.DecompressionMethods.All
+    }) { Timeout = TimeSpan.FromMinutes(3) };
+    int curseForgeModFeedOffset;
+    bool curseForgeModFeedLoading;
+
+    readonly MinecraftVersionCatalogCache versionCatalogCache = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovaCraft", "cache", "minecraft-version-catalog.json"));
 
     public MainForm()
     {
         settings = SettingsService.Load();
         http.DefaultRequestHeaders.UserAgent.ParseAdd("NovaCraft/1.14 (https://github.com/iliakuzminoh-prog/NovaCraft-1.14)");
+        curseForgeApi = new CurseForgeApiClient(curseForgeApiHttp);
         // Не создаём MinecraftLauncher в конструкторе: старый/недоступный путь игры
         // не должен блокировать запуск самого лаунчера. Он создаётся только при
         // установке/запуске игры, когда папка уже проверена.
@@ -170,6 +201,25 @@ internal sealed class MainForm : Form
         }
 
         Text = "NovaCraft 1.14";
+
+        // Shared controls must be initialized before the home page can launch Minecraft.
+        // SaveSettings() reads them even when the Settings page has never been opened.
+        gameDir.Text = settings.GameDirectory;
+        ram.Minimum = 1024;
+        ram.Maximum = 8192;
+        ram.Increment = 256;
+        ram.Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
+        gameLoader.Items.AddRange(new object[] { "Fabric", "Forge", "NeoForge", "Quilt", "Vanilla" });
+        gameLoader.SelectedItem = settings.ModLoader switch
+        {
+            "forge" => "Forge",
+            "neoforge" => "NeoForge",
+            "quilt" => "Quilt",
+            "vanilla" => "Vanilla",
+            _ => "Fabric"
+        };
+        boost.Checked = settings.FpsBoost;
+
         username.ReadOnly = true;
         username.TabStop = false;
         Width = 1180; Height = 760; MinimumSize = new Size(980, 650);
@@ -178,6 +228,7 @@ internal sealed class MainForm : Form
         Font = new Font("Segoe UI", 10); StartPosition = FormStartPosition.CenterScreen;
 
         BuildUi();
+        RestoreCachedVersionCatalog();
 
         // Лаунчер должен открываться даже при недоступном интернете.
         // Сеть используется уже после отображения главного окна.
@@ -196,20 +247,42 @@ internal sealed class MainForm : Form
 
     static Bitmap LoadHeroArt()
     {
-        var bitmap = new Bitmap(1100, 235);
-        using var graphics = Graphics.FromImage(bitmap);
-        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        using var background = new System.Drawing.Drawing2D.LinearGradientBrush(
-            new Rectangle(0, 0, bitmap.Width, bitmap.Height),
-            Color.FromArgb(48, 30, 92),
-            Color.FromArgb(20, 24, 54),
-            15f);
-        graphics.FillRectangle(background, 0, 0, bitmap.Width, bitmap.Height);
-        using var glow = new SolidBrush(Color.FromArgb(45, 128, 91, 235));
-        graphics.FillEllipse(glow, bitmap.Width - 330, -120, 420, 420);
-        using var glow2 = new SolidBrush(Color.FromArgb(35, 64, 180, 255));
-        graphics.FillEllipse(glow2, bitmap.Width - 160, 100, 260, 260);
-        return bitmap;
+        try
+        {
+            var assembly = typeof(MainForm).Assembly;
+            var resourceName = assembly.GetManifestResourceNames()
+                .FirstOrDefault(name => name.EndsWith("novacraft-hero.webp", StringComparison.OrdinalIgnoreCase));
+            if (resourceName is null)
+                throw new InvalidOperationException("Встроенная иллюстрация NovaCraft WebP не найдена.");
+
+            using var stream = assembly.GetManifestResourceStream(resourceName)
+                ?? throw new InvalidOperationException("Не удалось открыть встроенную иллюстрацию NovaCraft.");
+            using var memory = new MemoryStream();
+            stream.CopyTo(memory);
+            var imageBytes = memory.ToArray();
+            if (imageBytes.Length is 0 or > 5 * 1024 * 1024)
+                throw new InvalidDataException("Размер встроенной иллюстрации NovaCraft выходит за допустимые пределы.");
+
+            using var source = new SimpleDecoder().DecodeFromBytes(imageBytes, imageBytes.LongLength);
+            if (source.Width < 320 || source.Height < 90 ||
+                source.Width > 4096 || source.Height > 2048)
+                throw new InvalidDataException("Размер встроенной иллюстрации NovaCraft некорректен.");
+
+            return new Bitmap(source);
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.Report(ex, "HeroArt");
+            var fallback = new Bitmap(1200, 369);
+            using var graphics = Graphics.FromImage(fallback);
+            using var gradient = new System.Drawing.Drawing2D.LinearGradientBrush(
+                new Rectangle(0, 0, fallback.Width, fallback.Height),
+                Color.FromArgb(22, 38, 53),
+                Color.FromArgb(48, 66, 75),
+                0f);
+            graphics.FillRectangle(gradient, 0, 0, fallback.Width, fallback.Height);
+            return fallback;
+        }
     }
 
     static void RoundCorners(Control control, int radius = 14)
@@ -296,119 +369,509 @@ internal sealed class MainForm : Form
         return bitmap;
     }
 
-    void BuildUi()
+    void ShowCatalogBuilds()
     {
-        var header = new Panel { Dock = DockStyle.Top, Height = 76, BackColor = Color.FromArgb(17, 19, 30), Padding = new Padding(18, 8, 18, 8) };
-        header.Controls.Add(new Label { Text = "◆  NOVACRAFT", Font = new Font("Segoe UI Semibold", 21, FontStyle.Bold), AutoSize = true, Location = new Point(18, 13), ForeColor = Color.White });
-        header.Controls.Add(new Label { Text = "Minecraft Java · лаунчер без рекламы и фоновых служб", AutoSize = true, Location = new Point(250, 26), ForeColor = Color.FromArgb(160, 170, 190) });
+        ShowNavigationPage(1);
+        var innerTabs = navigationPages[1].Controls.Find("HubTabs", true)
+            .OfType<TabControl>()
+            .FirstOrDefault();
+        if (innerTabs is not null && innerTabs.TabPages.Count > 1)
+            innerTabs.SelectedIndex = 1;
+    }
 
-        var sidebar = new Panel { Dock = DockStyle.Left, Width = 252, BackColor = Color.FromArgb(15, 17, 27), Padding = new Padding(12, 14, 12, 10) };
-        var navSearch = new TextBox { PlaceholderText = "⌕  Поиск раздела…", Dock = DockStyle.Top, Height = 36, BackColor = Color.FromArgb(28,31,47), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
-        sidebar.Controls.Add(navSearch);
-        var navScroll = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Color.Transparent };
-        sidebar.Controls.Add(navScroll);
-
-        var pages = new (string Name, Func<TabPage> Factory)[]
+    TabPage CreateTabbedHub(
+        string title,
+        params (string Caption, Func<TabPage> Factory)[] sections)
+    {
+        var root = new TabPage(title)
         {
-            ("⌂  Главная", HomePage),
-            ("◈  Версии", VersionsPage),
-            ("▣  Сборки", BuildsPage),
-            ("✦  Моды", ModsPage),
-            ("▧  Ресурспаки", () => CatalogPage("Ресурспаки Modrinth", "resourcepack")),
-            ("✧  Шейдеры", () => CatalogPage("Шейдеры Modrinth", "shader")),
-            ("▦  Датапаки", () => CatalogPage("Датапаки Modrinth", "datapack")),
-            ("▤  Каталог", () => CatalogPage("Сборки Modrinth", "modpack")),
-            ("♫  Музыка", MusicPage),
-            ("♙  Скины", AccountPage),
-            ("⚡  Производительность", PerformancePage),
-            ("◆  Сервера", ServersPage),
-            ("⚙  Настройки", SettingsPage),
-            ("✓  Исправление", DiagnosticsPage)
+            BackColor = Color.FromArgb(13, 15, 25),
+            Padding = new Padding(0)
         };
 
-        var sectionLabels = new Dictionary<int, string>
+        var tabs = new TabControl
         {
-            [0] = "ИГРА",
-            [3] = "КОНТЕНТ",
-            [8] = "ИНСТРУМЕНТЫ"
+            Name = "HubTabs",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI Semibold", 9.5f),
+            Padding = new Point(14, 5),
+            BackColor = Color.FromArgb(13, 15, 25)
         };
 
-        foreach (var item in pages.Select((value, index) => (value, index)))
+        foreach (var section in sections)
         {
-            if (sectionLabels.TryGetValue(item.index, out var sectionTitle))
-            {
-                navScroll.Controls.Add(new Label
-                {
-                    Text = sectionTitle,
-                    Width = 226,
-                    Height = 24,
-                    Margin = new Padding(4, item.index == 0 ? 0 : 12, 0, 2),
-                    ForeColor = Color.FromArgb(104, 114, 137),
-                    Font = new Font("Segoe UI Semibold", 8, FontStyle.Bold),
-                    TextAlign = ContentAlignment.BottomLeft
-                });
-            }
-
-            var page = new TabPage(item.value.Name)
+            var placeholder = new TabPage(section.Caption)
             {
                 BackColor = Color.FromArgb(13, 15, 25),
-                Padding = new Padding(24)
+                Tag = section.Factory,
+                Padding = new Padding(0)
             };
-            navigationFactories.Add(item.value.Factory);
+            tabs.TabPages.Add(placeholder);
+        }
+
+        bool replacingTab = false;
+
+        void EnsureSelectedTabLoaded()
+        {
+            if (replacingTab) return;
+
+            var index = tabs.SelectedIndex;
+            if (index < 0) return;
+
+            var placeholder = tabs.TabPages[index];
+            if (placeholder.Tag is not Func<TabPage> factory) return;
+
+            var caption = placeholder.Text;
+            var loaded = factory();
+            loaded.Text = caption;
+            loaded.Dock = DockStyle.Fill;
+
+            replacingTab = true;
+            try
+            {
+                tabs.TabPages.RemoveAt(index);
+                placeholder.Dispose();
+                tabs.TabPages.Insert(index, loaded);
+                tabs.SelectedIndex = index;
+            }
+            finally
+            {
+                replacingTab = false;
+            }
+        }
+
+        tabs.SelectedIndexChanged += (_, _) => EnsureSelectedTabLoaded();
+        root.Controls.Add(tabs);
+
+        if (tabs.TabPages.Count > 0)
+        {
+            tabs.SelectedIndex = 0;
+            EnsureSelectedTabLoaded();
+        }
+
+        return root;
+    }
+
+    TabPage CatalogHubPage() =>
+        CreateTabbedHub(
+            "Каталог",
+            ("Версии", VersionsPage),
+            ("Мои сборки", BuildsPage),
+            ("Моды", ModsPage),
+            ("Ресурспаки", () => CatalogPage("Ресурспаки Modrinth", "resourcepack")),
+            ("Шейдеры", () => CatalogPage("Шейдеры Modrinth", "shader")),
+            ("Датапаки", () => CatalogPage("Датапаки Modrinth", "datapack")),
+            ("Модпаки", () => CatalogPage("Модпаки Modrinth", "modpack")));
+
+    TabPage ToolsHubPage() =>
+        CreateTabbedHub(
+            "Инструменты",
+            ("Java", JavaPage),
+            ("Музыка", MusicPage),
+            ("Производительность", PerformancePage),
+            ("Серверы", ServersPage),
+            ("Новости", NewsPage));
+
+    TabPage JavaPage()
+    {
+        var page = new TabPage("Java")
+        {
+            BackColor = Color.FromArgb(13, 15, 25),
+            Padding = new Padding(24),
+            AutoScroll = true
+        };
+
+        page.Controls.Add(new Label
+        {
+            Text = "JAVA RUNTIME",
+            AutoSize = true,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold),
+            Location = new Point(24, 20)
+        });
+        page.Controls.Add(new Label
+        {
+            Text = "NovaCraft проверяет Java, подходящую выбранной версии Minecraft, и использует runtime CmlLib.",
+            AutoSize = false,
+            Size = new Size(800, 42),
+            ForeColor = Color.FromArgb(160, 170, 195),
+            Location = new Point(27, 64)
+        });
+
+        var selected = new Label
+        {
+            Text = "Выбранная версия: " + (version.SelectedItem?.ToString() ?? settings.LastVersion),
+            AutoSize = true,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold),
+            Location = new Point(28, 126)
+        };
+        page.Controls.Add(selected);
+        version.SelectedIndexChanged += (_, _) =>
+        {
+            if (!selected.IsDisposed)
+                selected.Text = "Выбранная версия: " + (version.SelectedItem?.ToString() ?? settings.LastVersion);
+        };
+
+        var javaPath = new TextBox
+        {
+            ReadOnly = true,
+            Width = 780,
+            Height = 36,
+            Location = new Point(28, 166),
+            BackColor = Color.FromArgb(31, 35, 44),
+            ForeColor = Color.White,
+            BorderStyle = BorderStyle.FixedSingle
+        };
+        page.Controls.Add(javaPath);
+
+        var details = new Label
+        {
+            Text = "Нажми «Проверить runtime». Если нужной Java ещё нет, используй подготовку выбранной версии.",
+            AutoSize = false,
+            Size = new Size(820, 72),
+            ForeColor = Color.FromArgb(176, 188, 207),
+            Location = new Point(28, 218)
+        };
+        page.Controls.Add(details);
+
+        var actions = new FlowLayoutPanel
+        {
+            Location = new Point(24, 306),
+            Width = 820,
+            Height = 58,
+            WrapContents = true,
+            FlowDirection = FlowDirection.LeftToRight,
+            BackColor = Color.Transparent
+        };
+
+        var inspect = ModernButton("Проверить runtime", 190, 42);
+        var prepare = ModernButton("Подготовить Minecraft + Java", 250, 42);
+        var open = ModernButton("Открыть папку", 150, 42);
+        open.Enabled = false;
+
+        async Task InspectJavaAsync(bool prepareVersion)
+        {
+            try
+            {
+                var selectedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+                if (string.IsNullOrWhiteSpace(selectedVersion))
+                    throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+                SaveSettings();
+                SetBusy(true, prepareVersion
+                    ? "Устанавливаю выбранную версию и её Java runtime…"
+                    : "Проверяю Java runtime для выбранной версии…");
+
+                var launchVersion = selectedVersion;
+                if (prepareVersion)
+                    launchVersion = await InstallSelectedLoaderAsync(selectedVersion);
+                else
+                    ResolveActiveInstance();
+
+                var activeLauncher = GetLauncher();
+                var metadata = await activeLauncher.GetVersionAsync(launchVersion);
+                var resolvedJava = activeLauncher.GetJavaPath(metadata);
+
+                if (string.IsNullOrWhiteSpace(resolvedJava) || !File.Exists(resolvedJava))
+                    resolvedJava = activeLauncher.GetDefaultJavaPath();
+
+                if (string.IsNullOrWhiteSpace(resolvedJava) || !File.Exists(resolvedJava))
+                    throw new FileNotFoundException(
+                        "CmlLib не обнаружил установленный Java runtime для выбранной версии. Подготовь версию Minecraft.");
+
+                javaPath.Text = Path.GetFullPath(resolvedJava);
+                open.Enabled = true;
+
+                var fileVersion = FileVersionInfo.GetVersionInfo(resolvedJava);
+                var versionText = string.IsNullOrWhiteSpace(fileVersion.ProductVersion)
+                    ? fileVersion.FileVersion ?? "версия не указана"
+                    : fileVersion.ProductVersion;
+
+                details.Text = "Runtime найден. Версия Java: " + versionText +
+                    Environment.NewLine + "Путь получен через CmlLib для версии " + launchVersion + ".";
+                status.Text = "Java runtime проверен";
+            }
+            catch (Exception ex)
+            {
+                Fail("Не удалось проверить Java runtime", ex);
+                details.Text = "Java runtime не подтверждён. Подробности записаны в журнал." +
+                    Environment.NewLine + ex.Message;
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        inspect.Click += async (_, _) => await InspectJavaAsync(false);
+        prepare.Click += async (_, _) => await InspectJavaAsync(true);
+        open.Click += (_, _) =>
+        {
+            var directory = Path.GetDirectoryName(javaPath.Text);
+            if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+                return;
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = directory,
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                Fail("Не удалось открыть папку Java", ex);
+            }
+        };
+
+        actions.Controls.AddRange(new Control[] { inspect, prepare, open });
+        page.Controls.Add(actions);
+        return page;
+    }
+
+    TabPage SystemHubPage() =>
+        CreateTabbedHub(
+            "Настройки",
+            ("Общие настройки", SettingsPage));
+
+    TabPage DiagnosticsHubPage() =>
+        CreateTabbedHub(
+            "Диагностика",
+            ("Проверка", DiagnosticsPage),
+            ("Java runtime", JavaPage),
+            ("Журнал", LogPage),
+            ("Производительность", PerformancePage),
+            ("Серверы", ServersPage),
+            ("Музыка", MusicPage),
+            ("Новости", NewsPage));
+
+    TabPage LogPage()
+    {
+        var page = new TabPage("Журнал")
+        {
+            BackColor = Color.FromArgb(13, 16, 25),
+            Padding = new Padding(14)
+        };
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var copy = ModernButton("Скопировать журнал", 176, 36);
+        copy.Anchor = AnchorStyles.Left;
+        copy.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(log.Text))
+            {
+                Clipboard.SetText(log.Text);
+                status.Text = "Журнал скопирован";
+            }
+        };
+
+        var view = new RichTextBox
+        {
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            DetectUrls = true,
+            WordWrap = false,
+            BackColor = Color.FromArgb(17, 22, 34),
+            ForeColor = Color.FromArgb(204, 214, 231),
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Consolas", 9),
+            Text = log.Text
+        };
+
+        log.TextChanged += (_, _) =>
+        {
+            if (view.IsDisposed)
+                return;
+
+            view.Text = log.Text;
+            view.SelectionStart = view.TextLength;
+            view.ScrollToCaret();
+        };
+
+        layout.Controls.Add(copy, 0, 0);
+        layout.Controls.Add(view, 0, 1);
+        page.Controls.Add(layout);
+        return page;
+    }
+
+    void BuildUi()
+    {
+        var header = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 72,
+            BackColor = Color.FromArgb(17, 19, 30),
+            Padding = new Padding(22, 8, 20, 8)
+        };
+
+        var brand = new Label
+        {
+            Text = "◆  NOVACRAFT",
+            AutoSize = true,
+            Location = new Point(22, 12),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 19, FontStyle.Bold)
+        };
+        var tagline = new Label
+        {
+            Text = "Minecraft Java Launcher  ·  без рекламы и фоновых служб",
+            AutoSize = true,
+            Location = new Point(230, 25),
+            ForeColor = Color.FromArgb(151, 162, 185),
+            Font = new Font("Segoe UI", 9.5f)
+        };
+
+        var activeProfile = settings.OfflineProfiles
+            .FirstOrDefault(profile => profile.Id == settings.ActiveProfileId);
+        var profileButton = ModernButton(
+            "♙  " + (activeProfile?.Username ?? settings.Username),
+            190,
+            40);
+        profileHeaderButton = profileButton;
+        profileButton.Click += (_, _) => ShowNavigationPage(2);
+
+        play.Text = "▶  Играть";
+        play.Size = new Size(128, 40);
+        play.FlatStyle = FlatStyle.Flat;
+        play.FlatAppearance.BorderSize = 0;
+        play.BackColor = Color.FromArgb(111, 79, 231);
+        play.ForeColor = Color.White;
+        play.Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold);
+        play.Cursor = Cursors.Hand;
+        play.Click += async (_, _) => await LaunchAsync();
+
+        var headerActions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            Width = 334,
+            Height = 48,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 7, 0, 0),
+            Margin = Padding.Empty
+        };
+        headerActions.Controls.Add(play);
+        headerActions.Controls.Add(profileButton);
+        header.Controls.Add(headerActions);
+        header.Controls.Add(brand);
+        header.Controls.Add(tagline);
+
+        var sidebar = new Panel
+        {
+            Dock = DockStyle.Left,
+            Width = 220,
+            BackColor = Color.FromArgb(15, 17, 27),
+            Padding = new Padding(10, 14, 10, 10)
+        };
+
+        var sidebarLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        sidebarLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 74));
+        sidebarLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        sidebarLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+
+        var sidebarBrand = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
+        sidebarBrand.Controls.Add(new Label
+        {
+            Text = "РАЗДЕЛЫ",
+            AutoSize = true,
+            Location = new Point(12, 16),
+            ForeColor = Color.FromArgb(104, 114, 137),
+            Font = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold)
+        });
+        var navScroll = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = true,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 3, 0, 0),
+            Margin = new Padding(0)
+        };
+
+        var pages = new (string Name, string Glyph, Func<TabPage> Factory)[]
+        {
+            ("Главная", "⌂", HomePage),
+            ("Каталог", "▦", CatalogHubPage),
+            ("Профили", "♙", AccountPage),
+            ("Настройки", "⚙", SystemHubPage),
+            ("Диагностика", "✓", DiagnosticsHubPage)
+        };
+
+        foreach (var item in pages)
+        {
+            var page = new TabPage(item.Name)
+            {
+                BackColor = Color.FromArgb(13, 15, 25),
+                Padding = new Padding(20)
+            };
+            navigationFactories.Add(item.Factory);
             navigationInitialized.Add(false);
             navigationPages.Add(page);
             pageHost.TabPages.Add(page);
 
-            var parts = item.value.Name.Split(new[] { "  " }, StringSplitOptions.None);
-            var glyph = parts.Length > 1 ? parts[0] : "◆";
-            var caption = parts.Length > 1 ? parts[1] : item.value.Name;
             var button = new Button
             {
-                Text = caption,
-                Width = 226,
-                Height = 46,
-                Margin = new Padding(0, 2, 0, 5),
+                Text = item.Name,
+                Width = 190,
+                Height = 48,
+                Margin = new Padding(2, 3, 2, 5),
                 TextAlign = ContentAlignment.MiddleLeft,
-                Image = CreateNavIcon(glyph),
+                Image = CreateNavIcon(item.Glyph),
                 ImageAlign = ContentAlignment.MiddleLeft,
                 TextImageRelation = TextImageRelation.ImageBeforeText,
-                Padding = new Padding(12, 0, 8, 0),
+                Padding = new Padding(13, 0, 8, 0),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(15, 17, 27),
-                ForeColor = Color.FromArgb(198, 204, 220),
-                Font = new Font("Segoe UI Semibold", 9.5f)
+                ForeColor = Color.FromArgb(190, 198, 215),
+                Font = new Font("Segoe UI Semibold", 9.5f),
+                Cursor = Cursors.Hand,
+                AccessibleName = item.Name
             };
             button.FlatAppearance.BorderSize = 0;
-            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(39, 34, 61);
+            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(34, 31, 52);
             var index = navigationPages.Count - 1;
             var tooltip = new ToolTip { AutoPopDelay = 5000, InitialDelay = 350, ReshowDelay = 100 };
-            tooltip.SetToolTip(button, caption);
-            button.MouseEnter += (_, _) =>
-            {
-                if (pageHost.SelectedIndex != index)
-                    button.BackColor = Color.FromArgb(30, 27, 45);
-            };
-            button.MouseLeave += (_, _) =>
-            {
-                if (pageHost.SelectedIndex != index)
-                    button.BackColor = Color.FromArgb(22, 24, 35);
-            };
+            tooltip.SetToolTip(button, item.Name);
             button.Click += (_, _) => ShowNavigationPage(index);
             navigationButtons.Add(button);
             navScroll.Controls.Add(button);
         }
 
-        var sideFooter = new Label
+        var sidebarFooter = new Label
         {
-            Text = "NOVACRAFT 1.14\nMinecraft Java",
-            Dock = DockStyle.Bottom,
-            Height = 48,
+            Text = "NOVACRAFT 1.14\n5 основных разделов",
+            Dock = DockStyle.Fill,
             ForeColor = Color.FromArgb(88, 97, 119),
             Font = new Font("Segoe UI Semibold", 8, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleLeft,
             Padding = new Padding(10, 0, 0, 0)
         };
-        sidebar.Controls.Add(sideFooter);
+
+        sidebarLayout.Controls.Add(sidebarBrand, 0, 0);
+        sidebarLayout.Controls.Add(navScroll, 0, 1);
+        sidebarLayout.Controls.Add(sidebarFooter, 0, 2);
+        sidebar.Controls.Add(sidebarLayout);
 
         status.Text = "Готов";
         status.Dock = DockStyle.Bottom;
@@ -421,8 +884,8 @@ internal sealed class MainForm : Form
         Controls.Add(sidebar);
         Controls.Add(header);
         Controls.Add(status);
+
         ApplyDarkTheme(this);
-        navSearch.TextChanged += (_, _) => { var q = navSearch.Text.Trim(); foreach (var button in navigationButtons) button.Visible = string.IsNullOrWhiteSpace(q) || button.Text.Contains(q, StringComparison.OrdinalIgnoreCase); };
         ShowNavigationPage(0);
     }
 
@@ -521,195 +984,604 @@ internal sealed class MainForm : Form
 
     TabPage HomePage()
     {
-        var p = new TabPage("Главная") { BackColor = Color.FromArgb(13, 15, 25), Padding = new Padding(18) };
-
-        var top = new Panel { Dock = DockStyle.Top, Height = 52, BackColor = Color.FromArgb(13, 15, 25) };
-        var search = new TextBox
+        var page = new TabPage("Главная")
         {
-            PlaceholderText = "Поиск модов, сборок и версий…",
-            Font = new Font("Segoe UI", 10.5f),
-            ForeColor = Color.White,
-            BackColor = Color.FromArgb(29, 31, 49),
-            BorderStyle = BorderStyle.FixedSingle,
-            Location = new Point(8, 7),
-            Width = 590,
-            Height = 36
+            BackColor = Color.FromArgb(13, 16, 25),
+            Padding = new Padding(14),
+            AutoScroll = true
         };
-        top.Controls.Add(search);
-        var settingsButton = new Button { Text = "⚙", Width = 42, Height = 36, Location = new Point(610, 7), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(29,31,49), ForeColor = Color.White };
-        settingsButton.FlatAppearance.BorderSize = 0;
-        settingsButton.Click += (_, _) => ShowNavigationPage(10);
-        top.Controls.Add(settingsButton);
 
-        var body = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(13, 15, 25), Padding = new Padding(0, 8, 0, 0), AutoScroll = true };
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.FromArgb(13, 16, 25),
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 270));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var hero = new Panel { Dock = DockStyle.Top, Height = 235, BackColor = Color.FromArgb(39, 29, 76), Padding = new Padding(28) };
-        var artwork = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.StretchImage, BackColor = Color.FromArgb(39,29,76), Image = LoadHeroArt() };
+        var hero = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(31, 48, 62),
+            Margin = new Padding(0, 0, 0, 14),
+            Padding = new Padding(20)
+        };
+        var artwork = new PictureBox
+        {
+            Dock = DockStyle.Fill,
+            Image = LoadHeroArt(),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            BackColor = Color.FromArgb(31, 48, 62)
+        };
         hero.Controls.Add(artwork);
-        var heroShade = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(105, 12, 15, 28) };
-        hero.Controls.Add(heroShade);
-        var welcome = new Label { Text = "Добро пожаловать в\nNovaCraft!", AutoSize = true, Location = new Point(28, 24), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold) };
-        var subtitle = new Label { Text = "Современный лаунчер Minecraft Java", AutoSize = true, Location = new Point(31, 92), ForeColor = Color.FromArgb(224, 225, 240), Font = new Font("Segoe UI", 11) };
-        var playHero = new Button { Text = "▶  Играть", Location = new Point(28, 145), Width = 170, Height = 48, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(91, 39, 235), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold) };
-        playHero.FlatAppearance.BorderSize = 0;
-        playHero.Click += async (_, _) => await LaunchAsync();
-        hero.Controls.AddRange(new Control[] { welcome, subtitle, playHero });
 
-        var content = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, 14, 0, 30), BackColor = Color.FromArgb(13,15,25) };
-
-        var latest = ModernCard(440, 185, "ПОСЛЕДНЯЯ ВЕРСИЯ", Color.FromArgb(25,28,45));
-        latest.Controls.Add(new Label { Text = "⬛  " + settings.LastVersion, AutoSize = true, Location = new Point(18, 45), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 22, FontStyle.Bold) });
-        latest.Controls.Add(new Label { Text = "●  Установлена", AutoSize = true, Location = new Point(20, 86), ForeColor = Color.FromArgb(50, 225, 140), Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold) });
-        var check = ModernButton("↻  Проверить обновления", 230, 38);
-        check.Location = new Point(18, 124);
-        check.Click += async (_, _) => await RefreshVersionsAsync();
-        latest.Controls.Add(check);
-
-        var quick = ModernCard(440, 185, "БЫСТРЫЙ ЗАПУСК", Color.FromArgb(25,28,45));
-        var quickVersion = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(18, 42), Width = 250, Height = 32, BackColor = Color.FromArgb(34,37,58), ForeColor = Color.White };
-        quickVersion.Items.Add(settings.LastVersion);
-        quickVersion.SelectedIndex = 0;
-        var quickLoader = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(18, 82), Width = 250, Height = 32, BackColor = Color.FromArgb(34,37,58), ForeColor = Color.White };
-        quickLoader.Items.AddRange(new object[]{"Fabric","Forge","Quilt","Vanilla"});
-        quickLoader.SelectedItem = gameLoader.SelectedItem?.ToString() ?? "Fabric";
-        var quickPlay = ModernButton("▶  Запустить", 250, 38);
-        quickPlay.Location = new Point(18, 126);
-        quickPlay.Click += async (_, _) =>
+        var shade = new Panel
         {
-            if (quickVersion.SelectedItem is string v) version.SelectedItem = v;
-            if (quickLoader.SelectedItem is string l && gameLoader.Items.Contains(l)) gameLoader.SelectedItem = l;
-            await LaunchAsync();
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(105, 7, 14, 24),
+            Padding = new Padding(24)
         };
-        quick.Controls.AddRange(new Control[]{quickVersion,quickLoader,quickPlay});
+        hero.Controls.Add(shade);
 
-        var buildsCard = ModernCard(440, 185, "ПОПУЛЯРНЫЕ СБОРКИ", Color.FromArgb(25,28,45));
-        var buildFlow = new FlowLayoutPanel { Location = new Point(14, 43), Size = new Size(408, 120), AutoScroll = true, WrapContents = false, BackColor = Color.Transparent };
-        if (settings.SavedBuilds.Count == 0)
+        var heroLayout = new TableLayoutPanel
         {
-            buildFlow.Controls.Add(new Label { Text = "Здесь появятся твои сохранённые профили.\nСоздай первую сборку во вкладке «Сборки».", AutoSize = true, ForeColor = Color.Silver, Padding = new Padding(10,15,0,0) });
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        heroLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
+        heroLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 26));
+        heroLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 26));
+
+        heroLayout.Controls.Add(new Label
+        {
+            Text = "ТВОЙ МИР. ТВОЯ ВЕРСИЯ.",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 24, FontStyle.Bold),
+            TextAlign = ContentAlignment.BottomLeft,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty
+        }, 0, 0);
+        heroLayout.Controls.Add(new Label
+        {
+            Text = "Версии Minecraft, моды и игровые профили — в одном лаунчере.",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(221, 229, 238),
+            Font = new Font("Segoe UI", 10.5f),
+            TextAlign = ContentAlignment.MiddleLeft,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty
+        }, 0, 1);
+
+        var heroActions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 4, 0, 0),
+            Margin = Padding.Empty
+        };
+        var openVersions = ModernButton("Выбрать версию", 156, 38);
+        openVersions.Click += (_, _) => ShowNavigationPage(1);
+        var openCatalog = ModernButton("Каталог Modrinth", 166, 38);
+        openCatalog.BackColor = Color.FromArgb(43, 65, 83);
+        openCatalog.Click += (_, _) => ShowNavigationPage(1);
+        heroActions.Controls.Add(openVersions);
+        heroActions.Controls.Add(openCatalog);
+        heroLayout.Controls.Add(heroActions, 0, 2);
+        shade.Controls.Add(heroLayout);
+
+        var dashboard = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        dashboard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        dashboard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        dashboard.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        dashboard.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+
+        var quickContent = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 3, 0, 0)
+        };
+        quickContent.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
+        quickContent.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+        quickContent.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
+        quickContent.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+
+        var quickVersion = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = Color.FromArgb(31, 38, 55),
+            ForeColor = Color.White,
+            Margin = new Padding(0, 3, 8, 8),
+            Font = new Font("Segoe UI", 9.5f)
+        };
+        homeQuickVersion = quickVersion;
+        if (availableVersions.Count > 0)
+        {
+            foreach (var entry in availableVersions)
+                quickVersion.Items.Add(entry.Id);
         }
         else
         {
-            foreach (var saved in settings.SavedBuilds.Take(4))
-            {
-                var parts = saved.Split('|');
-                var b = new Panel { Width = 175, Height = 100, BackColor = Color.FromArgb(33,37,61), Margin = new Padding(4) };
-                b.Controls.Add(new Label { Text = parts[0], Location = new Point(10,10), Size = new Size(150,40), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 10, FontStyle.Bold), AutoEllipsis = true });
-                b.Controls.Add(new Label { Text = parts.Length>1 ? parts[1] : "", Location = new Point(10,54), AutoSize = true, ForeColor = Color.FromArgb(170,180,205) });
-                buildFlow.Controls.Add(b);
-            }
+            quickVersion.Items.Add(settings.LastVersion);
         }
-        buildsCard.Controls.Add(buildFlow);
+        quickVersion.SelectedItem = quickVersion.Items.Contains(settings.LastVersion)
+            ? settings.LastVersion
+            : quickVersion.Items.Count > 0 ? quickVersion.Items[0] : null;
 
-        var modsCard = ModernCard(440, 185, "НОВЫЕ МОДЫ", Color.FromArgb(25,28,45));
-        var modInfo = new Label { Text = "Каталог Modrinth\nИконки, авторы, описания и загрузки\nзагружаются из реального каталога.", AutoSize = true, Location = new Point(18, 46), ForeColor = Color.FromArgb(195,200,220), Font = new Font("Segoe UI", 10) };
-        modsCard.Controls.Add(modInfo);
-        var modsOpen = ModernButton("Открыть каталог →", 180, 38);
-        modsOpen.Location = new Point(18, 122);
-        modsOpen.Click += (_, _) => ShowNavigationPage(3);
-        modsCard.Controls.Add(modsOpen);
+        var quickLoader = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = Color.FromArgb(31, 38, 55),
+            ForeColor = Color.White,
+            Margin = new Padding(0, 3, 0, 8),
+            Font = new Font("Segoe UI", 9.5f)
+        };
+        quickLoader.Items.AddRange(new object[] { "Fabric", "Forge", "Quilt", "Vanilla" });
+        quickLoader.SelectedItem = gameLoader.SelectedItem?.ToString() ?? "Fabric";
+        homeQuickLoader = quickLoader;
 
-        content.Controls.AddRange(new Control[] { latest, quick, buildsCard, modsCard });
-        body.Controls.Add(content);
-        p.Controls.Add(body);
-        p.Controls.Add(top);
-        return p;
+        var quickStatus = new Label
+        {
+            Dock = DockStyle.Fill,
+            Text = "Версия для следующего запуска",
+            ForeColor = Color.FromArgb(153, 169, 192),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Font = new Font("Segoe UI", 8.5f),
+            Margin = new Padding(0, 0, 8, 0)
+        };
+        var quickPlay = ModernButton("▶  Запустить", 142, 36);
+        homeQuickPlay = quickPlay;
+        quickPlay.Dock = DockStyle.Right;
+        quickPlay.Margin = new Padding(0, 0, 0, 2);
+        quickPlay.Click += async (_, _) =>
+        {
+            if (quickVersion.SelectedItem is string selectedVersion)
+            {
+                if (!version.Items.Contains(selectedVersion))
+                    version.Items.Add(selectedVersion);
+                version.SelectedItem = selectedVersion;
+                settings.LastVersion = selectedVersion;
+            }
+
+            if (quickLoader.SelectedItem is string loader)
+            {
+                gameLoader.SelectedItem = loader;
+                settings.ModLoader = loader switch
+                {
+                    "Forge" => "forge",
+                    "Quilt" => "quilt",
+                    "Vanilla" => "vanilla",
+                    _ => "fabric"
+                };
+            }
+
+            await LaunchAsync();
+        };
+        quickContent.Controls.Add(quickVersion, 0, 0);
+        quickContent.Controls.Add(quickLoader, 1, 0);
+        quickContent.Controls.Add(quickStatus, 0, 1);
+        quickContent.Controls.Add(quickPlay, 1, 1);
+        dashboard.Controls.Add(CreateHomeCard("БЫСТРЫЙ ЗАПУСК", quickContent), 0, 0);
+
+        var savedBuildCount = settings.SavedBuilds.Count;
+        try
+        {
+            var profileStore = new BuildProfileStore(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NovaCraft", "builds.json"));
+            savedBuildCount += profileStore.Load().Count;
+        }
+        catch (Exception ex)
+        {
+            WriteLog("Не удалось прочитать каталог сборок: " + ex.Message);
+        }
+
+        var buildsContent = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 3, 0, 0)
+        };
+        buildsContent.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        buildsContent.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+        buildsContent.Controls.Add(new Label
+        {
+            Dock = DockStyle.Fill,
+            Text = savedBuildCount == 0
+                ? "Сохранённых сборок пока нет. Создай профиль с нужной версией и загрузчиком."
+                : $"Сохранено профилей: {savedBuildCount:N0}. Они доступны в каталоге.",
+            ForeColor = Color.FromArgb(192, 203, 220),
+            Font = new Font("Segoe UI", 9.5f),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, 0);
+        var buildsButton = ModernButton("Открыть сборки", 160, 34);
+        buildsButton.Anchor = AnchorStyles.Left;
+        buildsButton.Click += (_, _) => ShowCatalogBuilds();
+        buildsContent.Controls.Add(buildsButton, 0, 1);
+        dashboard.Controls.Add(CreateHomeCard("ИГРОВЫЕ ПРОФИЛИ", buildsContent), 1, 0);
+
+        var catalogContent = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 3, 0, 0)
+        };
+        catalogContent.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        catalogContent.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+        catalogContent.Controls.Add(new Label
+        {
+            Dock = DockStyle.Fill,
+            Text = "Моды, ресурспаки, шейдеры, датапаки и сборки Modrinth с иконками и проверенными загрузками.",
+            ForeColor = Color.FromArgb(192, 203, 220),
+            Font = new Font("Segoe UI", 9.5f),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, 0);
+        var catalogButton = ModernButton("Перейти в каталог", 174, 34);
+        catalogButton.Anchor = AnchorStyles.Left;
+        catalogButton.Click += (_, _) => ShowNavigationPage(1);
+        catalogContent.Controls.Add(catalogButton, 0, 1);
+        dashboard.Controls.Add(CreateHomeCard("КАТАЛОГ КОНТЕНТА", catalogContent), 0, 1);
+
+        var diagnosticsContent = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 3, 0, 0)
+        };
+        diagnosticsContent.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        diagnosticsContent.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+        diagnosticsContent.Controls.Add(new Label
+        {
+            Dock = DockStyle.Fill,
+            Text = "Проверка Java, папки игры, выделенной памяти и восстановление игровых файлов.",
+            ForeColor = Color.FromArgb(192, 203, 220),
+            Font = new Font("Segoe UI", 9.5f),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, 0);
+        var diagnosticsButton = ModernButton("Открыть диагностику", 194, 34);
+        diagnosticsButton.Anchor = AnchorStyles.Left;
+        diagnosticsButton.Click += (_, _) => ShowNavigationPage(4);
+        diagnosticsContent.Controls.Add(diagnosticsButton, 0, 1);
+        dashboard.Controls.Add(CreateHomeCard("ДИАГНОСТИКА", diagnosticsContent), 1, 1);
+
+        root.Controls.Add(hero, 0, 0);
+        root.Controls.Add(dashboard, 0, 1);
+        page.Controls.Add(root);
+        return page;
+    }
+
+    Panel CreateHomeCard(string heading, Control content)
+    {
+        var card = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(23, 29, 44),
+            Padding = new Padding(16),
+            Margin = new Padding(0, 0, 12, 12)
+        };
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+            BackColor = Color.Transparent
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.Controls.Add(new Label
+        {
+            Text = heading,
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(146, 162, 190),
+            Font = new Font("Segoe UI Semibold", 8.2f, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, 0);
+        content.Dock = DockStyle.Fill;
+        layout.Controls.Add(content, 0, 1);
+        card.Controls.Add(layout);
+        return card;
     }
 
     TabPage VersionsPage()
     {
-        var p = new TabPage("Версии") { BackColor = Color.FromArgb(13,15,25), Padding = new Padding(24) };
+        var page = new TabPage("Версии")
+        {
+            BackColor = Color.FromArgb(13, 15, 25),
+            Padding = new Padding(0)
+        };
 
-        p.Controls.Add(new Label
+        var visibleVersions = new List<MinecraftVersionEntry>();
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4,
+            BackColor = Color.FromArgb(13, 15, 25),
+            Padding = new Padding(24, 18, 24, 14)
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+
+        var heading = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
+        heading.Controls.Add(new Label
         {
             Text = "Версии Minecraft",
             AutoSize = true,
+            Location = new Point(0, 0),
             ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold),
-            Location = new Point(24,18)
+            Font = new Font("Segoe UI Semibold", 23, FontStyle.Bold)
         });
-        p.Controls.Add(new Label
+        heading.Controls.Add(new Label
         {
-            Text = "Быстрый выбор версии с понятным статусом и запуском в один клик.",
+            Text = "Полный официальный список Mojang: релизы, снапшоты и исторические версии.",
             AutoSize = true,
-            ForeColor = Color.FromArgb(151,161,183),
-            Location = new Point(27,61)
+            Location = new Point(3, 39),
+            ForeColor = Color.FromArgb(151, 161, 183),
+            Font = new Font("Segoe UI", 9.5f)
         });
 
+        var filterRow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            AutoScroll = true,
+            Padding = new Padding(0, 7, 0, 4),
+            BackColor = Color.Transparent
+        };
         var search = new TextBox
         {
-            PlaceholderText = "⌕  Поиск версии…",
-            Location = new Point(27,96),
-            Width = 420,
-            Height = 38
+            PlaceholderText = "Поиск по ID версии…",
+            Width = 330,
+            Height = 34,
+            Margin = new Padding(0, 0, 10, 0),
+            Font = new Font("Segoe UI", 9.5f)
         };
-
-        var refresh = ModernButton("↻  Обновить", 120, 38);
-        refresh.Location = new Point(455,96);
-        refresh.Click += async (_,_) => await RefreshVersionsAsync();
-
-        var selected = new Label
+        var typeFilter = new ComboBox
         {
-            Text = "Выбрано: " + settings.LastVersion,
-            AutoSize = true,
-            ForeColor = Color.FromArgb(145,155,178),
-            Location = new Point(600,106)
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 190,
+            Height = 34,
+            Margin = new Padding(0, 0, 10, 0),
+            Font = new Font("Segoe UI", 9.5f)
         };
+        typeFilter.Items.AddRange(new object[]
+        {
+            "Все типы",
+            "Релизы",
+            "Снапшоты",
+            "Старые бета",
+            "Старые альфа"
+        });
+        typeFilter.SelectedIndex = 0;
+
+        var refresh = ModernButton("↻  Обновить", 132, 36);
+        refresh.Margin = new Padding(0);
+        refresh.Click += async (_, _) => await RefreshVersionsAsync();
+        filterRow.Controls.AddRange(new Control[] { search, typeFilter, refresh });
 
         var list = new ListView
         {
-            Location = new Point(27,150),
-            Size = new Size(900,480),
-            View = View.Tile,
-            TileSize = new Size(850,72),
+            Dock = DockStyle.Fill,
+            View = View.Details,
             FullRowSelect = true,
+            MultiSelect = false,
             HideSelection = false,
             BorderStyle = BorderStyle.None,
-            BackColor = Color.FromArgb(18,21,34),
-            ForeColor = Color.White
+            BackColor = Color.FromArgb(18, 21, 34),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 9.5f),
+            HeaderStyle = ColumnHeaderStyle.Nonclickable,
+            UseCompatibleStateImageBehavior = false,
+            VirtualMode = true,
+            VirtualListSize = 0
+        };
+        list.Columns.Add("Версия", 250);
+        list.Columns.Add("Тип", 150);
+        list.Columns.Add("Дата публикации", 210);
+
+        list.RetrieveVirtualItem += (_, e) =>
+        {
+            if (e.ItemIndex < 0 || e.ItemIndex >= visibleVersions.Count)
+            {
+                e.Item = new ListViewItem("");
+                return;
+            }
+
+            var entry = visibleVersions[e.ItemIndex];
+            var date = DateTimeOffset.TryParse(
+                entry.ReleaseTime,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal,
+                out var releaseDate)
+                ? releaseDate.ToLocalTime().ToString("dd.MM.yyyy")
+                : "—";
+
+            var row = new ListViewItem(entry.Id);
+            row.SubItems.Add(entry.TypeLabel);
+            row.SubItems.Add(date);
+            e.Item = row;
         };
 
-        void Render(string query)
+        var footer = new Panel
         {
-            var wanted = query.Trim();
-            var versions = list.Tag as List<string> ?? new List<string>();
-            list.BeginUpdate();
-            list.Items.Clear();
-            foreach (var item in versions.Where(v => string.IsNullOrWhiteSpace(wanted) || v.Contains(wanted, StringComparison.OrdinalIgnoreCase)))
+            Dock = DockStyle.Fill,
+            BackColor = Color.Transparent
+        };
+        var countLabel = new Label
+        {
+            Text = "Загружаю каталог…",
+            AutoSize = true,
+            Location = new Point(0, 17),
+            ForeColor = Color.FromArgb(151, 161, 183),
+            Font = new Font("Segoe UI", 9)
+        };
+        var selectedLabel = new Label
+        {
+            Text = "Версия не выбрана",
+            AutoSize = true,
+            Location = new Point(220, 17),
+            ForeColor = Color.FromArgb(188, 198, 215),
+            Font = new Font("Segoe UI Semibold", 9)
+        };
+        var selectButton = ModernButton("Использовать версию", 190, 38);
+        selectButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        selectButton.Location = new Point(Math.Max(250, layout.ClientSize.Width - 210), 6);
+        selectButton.Enabled = false;
+        footer.Resize += (_, _) =>
+            selectButton.Location = new Point(Math.Max(250, footer.ClientSize.Width - selectButton.Width), 6);
+
+        void ApplySelectedVersion()
+        {
+            if (list.SelectedIndices.Count == 0)
+                return;
+
+            var selectedIndex = list.SelectedIndices[0];
+            if (selectedIndex < 0 || selectedIndex >= visibleVersions.Count)
+                return;
+
+            var selected = visibleVersions[selectedIndex];
+
+            if ((selected.Type == "old_alpha" || selected.Type == "old_beta") &&
+                settings.ModLoader != "vanilla")
             {
-                var row = new ListViewItem(item);
-                row.SubItems.Add(item == settings.LastVersion ? "Последняя выбранная" : "Готово к установке");
-                row.ForeColor = Color.White;
-                list.Items.Add(row);
+                var switchToVanilla = MessageBox.Show(
+                    "Это историческая Alpha/Beta-версия. Fabric, Forge и Quilt для неё не подходят. " +
+                    "Переключить загрузчик на Vanilla?",
+                    "Историческая версия Minecraft",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning);
+
+                if (switchToVanilla != DialogResult.Yes)
+                    return;
+
+                settings.ModLoader = "vanilla";
+                gameLoader.SelectedItem = "Vanilla";
+                if (homeQuickLoader is { IsDisposed: false })
+                    homeQuickLoader.SelectedItem = "Vanilla";
             }
-            list.EndUpdate();
-            selected.Text = "Показано: " + list.Items.Count;
+
+            if (!version.Items.Contains(selected.Id))
+                version.Items.Add(selected.Id);
+
+            version.SelectedItem = selected.Id;
+            if (homeQuickVersion is { IsDisposed: false })
+            {
+                if (!homeQuickVersion.Items.Contains(selected.Id))
+                    homeQuickVersion.Items.Add(selected.Id);
+                homeQuickVersion.SelectedItem = selected.Id;
+            }
+
+            settings.LastVersion = selected.Id;
+            SettingsService.Save(settings);
+            selectedLabel.Text = "Выбрано: " + selected.Id;
+            status.Text = "Выбрана версия Minecraft " + selected.Id;
         }
 
-        list.DoubleClick += async (_,_) =>
+        void RenderVersions()
         {
-            if (list.SelectedItems.Count == 0) return;
-            version.SelectedItem = list.SelectedItems[0].Text;
-            settings.LastVersion = list.SelectedItems[0].Text;
-            SettingsService.Save(settings);
-            selected.Text = "Выбрано: " + settings.LastVersion;
-            ShowNavigationPage(0);
-            await Task.CompletedTask;
-        };
+            var query = search.Text.Trim();
+            var type = typeFilter.SelectedIndex switch
+            {
+                1 => "release",
+                2 => "snapshot",
+                3 => "old_beta",
+                4 => "old_alpha",
+                _ => string.Empty
+            };
 
-        list.SelectedIndexChanged += (_,_) =>
+            var filtered = availableVersions.Where(entry =>
+                (string.IsNullOrEmpty(type) ||
+                 string.Equals(entry.Type, type, StringComparison.OrdinalIgnoreCase)) &&
+                (string.IsNullOrEmpty(query) ||
+                 entry.Id.Contains(query, StringComparison.OrdinalIgnoreCase)));
+
+            list.BeginUpdate();
+            visibleVersions.Clear();
+            visibleVersions.AddRange(filtered);
+            list.VirtualListSize = visibleVersions.Count;
+            list.EndUpdate();
+
+            if (visibleVersions.Count > 0)
+                list.RedrawItems(0, visibleVersions.Count - 1, false);
+
+            countLabel.Text = availableVersions.Count == 0
+                ? "Каталог пока не загружен"
+                : $"Показано {visibleVersions.Count:N0} из {availableVersions.Count:N0} версий";
+
+            if (list.SelectedIndices.Count == 0)
+            {
+                selectedLabel.Text = string.IsNullOrWhiteSpace(settings.LastVersion)
+                    ? "Выбери версию"
+                    : "Текущая: " + settings.LastVersion;
+            }
+
+            selectButton.Enabled = list.SelectedIndices.Count > 0;
+        }
+
+        list.SelectedIndexChanged += (_, _) =>
         {
-            if (list.SelectedItems.Count == 0) return;
-            selected.Text = "Выбрано: " + list.SelectedItems[0].Text;
+            selectButton.Enabled = list.SelectedIndices.Count > 0;
+            if (list.SelectedIndices.Count > 0)
+            {
+                var index = list.SelectedIndices[0];
+                if (index >= 0 && index < visibleVersions.Count)
+                    selectedLabel.Text = "Выбрано: " + visibleVersions[index].Id;
+            }
         };
+        list.DoubleClick += (_, _) => ApplySelectedVersion();
+        search.TextChanged += (_, _) => RenderVersions();
+        typeFilter.SelectedIndexChanged += (_, _) => RenderVersions();
+        selectButton.Click += (_, _) => ApplySelectedVersion();
 
-        search.TextChanged += (_,_) => Render(search.Text);
+        footer.Controls.AddRange(new Control[] { countLabel, selectedLabel, selectButton });
+        layout.Controls.Add(heading, 0, 0);
+        layout.Controls.Add(filterRow, 0, 1);
+        layout.Controls.Add(list, 0, 2);
+        layout.Controls.Add(footer, 0, 3);
+        page.Controls.Add(layout);
 
-        p.Controls.AddRange(new Control[] { search, refresh, selected, list });
-        version.Tag = list;
-        list.Tag = new List<string> { settings.LastVersion };
-        Render("");
-        return p;
+        updateVersionCatalogUi = RenderVersions;
+        RenderVersions();
+        return page;
     }
 
     TabPage ModsPage()
@@ -749,8 +1621,8 @@ internal sealed class MainForm : Form
 
         modLoader.DropDownStyle = ComboBoxStyle.DropDownList;
         modLoader.Items.Clear();
-        modLoader.Items.AddRange(new object[] { "Fabric", "Forge", "Quilt" });
-        modLoader.SelectedItem = settings.ModLoader switch { "forge" => "Forge", "quilt" => "Quilt", _ => "Fabric" };
+        modLoader.Items.AddRange(new object[] { "Fabric", "Forge", "NeoForge", "Quilt" });
+        modLoader.SelectedItem = settings.ModLoader switch { "forge" => "Forge", "neoforge" => "NeoForge", "quilt" => "Quilt", _ => "Fabric" };
         modLoader.SetBounds(534, 78, 130, 38);
 
         var sort = new ComboBox
@@ -759,13 +1631,25 @@ internal sealed class MainForm : Form
             BackColor = Color.FromArgb(27,30,47),
             ForeColor = Color.White,
             Location = new Point(676,78),
-            Width = 170,
+            Width = 160,
             Height = 38
         };
         sort.Items.AddRange(new object[] { "Популярные", "Новые", "Обновлённые" });
         sort.SelectedIndex = 0;
 
-        top.Controls.AddRange(new Control[] { search, searchButton, modLoader, sort });
+        var source = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = Color.FromArgb(27,30,47),
+            ForeColor = Color.White,
+            Location = new Point(844,78),
+            Width = 142,
+            Height = 38
+        };
+        source.Items.AddRange(new object[] { "Modrinth", "CurseForge" });
+        source.SelectedIndex = 0;
+
+        top.Controls.AddRange(new Control[] { search, searchButton, modLoader, sort, source });
 
         modCards.Dock = DockStyle.Fill;
         modCards.Padding = new Padding(4, 8, 10, 40);
@@ -777,17 +1661,23 @@ internal sealed class MainForm : Form
             modFeedQuery = search.Text.Trim();
             modFeedSort = sort.SelectedIndex switch { 1 => "newest", 2 => "updated", _ => "downloads" };
             modFeedOffset = 0;
-            await LoadModFeedAsync(true);
+            curseForgeModFeedOffset = 0;
+            if (source.SelectedIndex == 1)
+                await LoadCurseForgeModFeedAsync(true);
+            else
+                await LoadModFeedAsync(true);
         }
 
         searchButton.Click += async (_, _) => await Reload();
         search.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await Reload(); } };
         sort.SelectedIndexChanged += async (_, _) => await Reload();
-        modLoader.SelectedIndexChanged += (_, _) =>
+        source.SelectedIndexChanged += async (_, _) => await Reload();
+        modLoader.SelectedIndexChanged += async (_, _) =>
         {
-            settings.ModLoader = modLoader.SelectedItem?.ToString() switch { "Forge" => "forge", "Quilt" => "quilt", _ => "fabric" };
+            settings.ModLoader = modLoader.SelectedItem?.ToString() switch { "Forge" => "forge", "NeoForge" => "neoforge", "Quilt" => "quilt", _ => "fabric" };
             if (gameLoader.Items.Contains(modLoader.SelectedItem)) gameLoader.SelectedItem = modLoader.SelectedItem;
             SettingsService.Save(settings);
+            await Reload();
         };
 
         p.Controls.Add(modCards);
@@ -799,14 +1689,22 @@ internal sealed class MainForm : Form
                 modFeedQuery = "";
                 modFeedSort = "downloads";
                 modFeedOffset = 0;
-                await LoadModFeedAsync(true);
+                curseForgeModFeedOffset = 0;
+                if (source.SelectedIndex == 1)
+                    await LoadCurseForgeModFeedAsync(true);
+                else
+                    await LoadModFeedAsync(true);
             }
         };
         modCards.Scroll += async (_, e) =>
         {
             if (e.ScrollOrientation != ScrollOrientation.VerticalScroll) return;
             var nearBottom = modCards.VerticalScroll.Value >= Math.Max(0, modCards.VerticalScroll.Maximum - modCards.ClientSize.Height - 180);
-            if (nearBottom) await LoadModFeedAsync(false);
+            if (!nearBottom) return;
+            if (source.SelectedIndex == 1)
+                await LoadCurseForgeModFeedAsync(false);
+            else
+                await LoadModFeedAsync(false);
         };
         return p;
     }
@@ -853,6 +1751,23 @@ internal sealed class MainForm : Form
         sort.Items.AddRange(new object[] { "Популярные", "Новые", "Обновлённые" });
         sort.SelectedIndex = 0;
 
+        ComboBox? source = null;
+        if (projectType == "modpack")
+        {
+            source = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Location = new Point(708, 72),
+                Width = 150,
+                Height = 36,
+                BackColor = Color.FromArgb(27, 30, 47),
+                ForeColor = Color.White
+            };
+            source.Items.AddRange(new object[] { "Modrinth", "CurseForge" });
+            source.SelectedIndex = 0;
+            description.Text = "Сборки Modrinth и CurseForge · установка в отдельную папку экземпляра";
+        }
+
         var worldButton = (Button?)null;
         var worldCaption = (Label?)null;
         if (projectType == "datapack")
@@ -875,6 +1790,7 @@ internal sealed class MainForm : Form
         }
 
         toolbar.Controls.AddRange(new Control[] { heading, description, search, find, sort });
+        if (source is not null) toolbar.Controls.Add(source);
         if (worldButton != null) toolbar.Controls.Add(worldButton);
         if (worldCaption != null) toolbar.Controls.Add(worldCaption);
 
@@ -901,7 +1817,7 @@ internal sealed class MainForm : Form
                 if (reset)
                 {
                     offset = 0;
-                    results.Controls.Clear();
+                    DisposeChildControls(results);
                 }
 
                 status.Text = offset == 0 ? "Загружаю каталог Modrinth…" : "Загружаю следующую страницу…";
@@ -918,7 +1834,7 @@ internal sealed class MainForm : Form
                 {
                     var card = CreateProjectCard(hit!, out var picture, projectType);
                     results.Controls.Add(card);
-                    iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate));
+                    iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate, hit?["project_id"]?.ToString()));
                 }
 
                 offset += hits.Count;
@@ -932,11 +1848,63 @@ internal sealed class MainForm : Form
             finally { loading = false; }
         }
 
+        async Task LoadCurseForgePage(bool reset)
+        {
+            if (loading) return;
+            loading = true;
+            try
+            {
+                if (reset)
+                {
+                    offset = 0;
+                    DisposeChildControls(results);
+                }
+
+                var apiKey = RequireCurseForgeApiKey();
+                var selectedGameVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+                status.Text = offset == 0 ? "Ищу сборки CurseForge…" : "Загружаю следующую страницу CurseForge…";
+                var hits = await curseForgeApi.SearchAsync(
+                    apiKey,
+                    query,
+                    modpacks: true,
+                    selectedGameVersion,
+                    settings.ModLoader,
+                    offset,
+                    24,
+                    sort.SelectedIndex switch { 1 => 11, 2 => 3, _ => 2 });
+
+                using var gate = new SemaphoreSlim(4);
+                var iconTasks = new List<Task>();
+                foreach (var hit in hits)
+                {
+                    if (hit is not JsonObject project) continue;
+                    var card = CreateCurseForgeProjectCard(project, modpack: true, out var picture);
+                    results.Controls.Add(card);
+                    iconTasks.Add(LoadCurseForgeIconAsync(picture, project["logo"]?["url"]?.ToString(), project["screenshots"] as JsonArray, project["id"]?.ToString() ?? "unknown", gate));
+                }
+
+                offset += hits.Count;
+                await Task.WhenAll(iconTasks);
+                status.Text = hits.Count == 0 ? "Больше сборок CurseForge не найдено" : "Загружено сборок CurseForge: " + offset;
+            }
+            catch (Exception ex)
+            {
+                Fail("Каталог сборок CurseForge недоступен", ex);
+            }
+            finally { loading = false; }
+        }
+
         async Task Reload()
         {
             query = search.Text.Trim();
-            await LoadPage(true);
+            if (source?.SelectedIndex == 1)
+                await LoadCurseForgePage(true);
+            else
+                await LoadPage(true);
         }
+
+        if (source is not null)
+            source.SelectedIndexChanged += async (_, _) => await Reload();
 
         find.Click += async (_, _) => await Reload();
         search.KeyDown += async (_, e) =>
@@ -951,11 +1919,21 @@ internal sealed class MainForm : Form
         {
             if (e.ScrollOrientation != ScrollOrientation.VerticalScroll) return;
             var nearBottom = results.VerticalScroll.Value >= Math.Max(0, results.VerticalScroll.Maximum - results.ClientSize.Height - 220);
-            if (nearBottom) await LoadPage(false);
+            if (!nearBottom) return;
+            if (source?.SelectedIndex == 1)
+                await LoadCurseForgePage(false);
+            else
+                await LoadPage(false);
         };
         p.Enter += async (_, _) =>
         {
-            if (results.Controls.Count == 0) await LoadPage(true);
+            if (results.Controls.Count == 0)
+            {
+                if (source?.SelectedIndex == 1)
+                    await LoadCurseForgePage(true);
+                else
+                    await LoadPage(true);
+            }
         };
 
         p.Controls.Add(results);
@@ -963,114 +1941,22 @@ internal sealed class MainForm : Form
         return p;
     }
 
-    TabPage BuildsPage()
-    {
-        var p = new TabPage("Сборки") { BackColor = Color.FromArgb(13,15,25), Padding = new Padding(24), AutoScroll = true };
-
-        var title = new Label { Text = "Мои сборки", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 26, FontStyle.Bold), Location = new Point(24,18) };
-        var subtitle = new Label { Text = "Отдельные профили Minecraft, загрузчика и параметров запуска.", AutoSize = true, ForeColor = Color.FromArgb(151,161,183), Location = new Point(27,62) };
-        p.Controls.AddRange(new Control[] { title, subtitle });
-
-        var createCard = new Panel
-        {
-            Location = new Point(24, 102),
-            Size = new Size(880, 112),
-            BackColor = Color.FromArgb(25,28,45),
-            Padding = new Padding(18)
-        };
-        createCard.Controls.Add(new Label { Text = "Создать профиль", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold), Location = new Point(18,12) });
-        var name = new TextBox { PlaceholderText = "Например: Survival Fabric", Location = new Point(18,48), Width = 300, Height = 36 };
-        var add = ModernButton("+  Сохранить текущий профиль", 240, 38); add.Location = new Point(334,47);
-        createCard.Controls.AddRange(new Control[] { name, add });
-        p.Controls.Add(createCard);
-
-        var list = new FlowLayoutPanel
-        {
-            Location = new Point(24, 232),
-            Size = new Size(900, 360),
-            AutoScroll = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight,
-            BackColor = Color.Transparent,
-            Padding = new Padding(0)
-        };
-        p.Controls.Add(list);
-
-        void RefreshBuildList()
-        {
-            list.Controls.Clear();
-            if (settings.SavedBuilds.Count == 0)
-            {
-                var empty = new Panel { Width = 860, Height = 150, BackColor = Color.FromArgb(22,25,38), Padding = new Padding(22) };
-                empty.Controls.Add(new Label { Text = "Пока нет сохранённых сборок", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold), Location = new Point(22,22) });
-                empty.Controls.Add(new Label { Text = "Выбери версию и загрузчик на главной, затем сохрани профиль здесь.", AutoSize = true, ForeColor = Color.FromArgb(155,164,184), Location = new Point(22,58) });
-                list.Controls.Add(empty);
-                return;
-            }
-
-            foreach (var saved in settings.SavedBuilds.Select((value,index) => (value,index)))
-            {
-                var parts = saved.value.Split('|');
-                var buildName = parts.Length >= 3 ? parts[0] : saved.value;
-                var buildVersion = parts.Length >= 3 ? parts[1] : settings.LastVersion;
-                var buildLoader = parts.Length >= 3 ? parts[2] : "Fabric";
-
-                var card = new Panel { Width = 275, Height = 145, Margin = new Padding(0,0,12,12), BackColor = Color.FromArgb(25,28,45), Padding = new Padding(16) };
-                card.Controls.Add(new Label { Text = buildName, Location = new Point(16,14), Size = new Size(235,26), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold), AutoEllipsis = true });
-                card.Controls.Add(new Label { Text = "Minecraft " + buildVersion, AutoSize = true, Location = new Point(16,47), ForeColor = Color.FromArgb(166,176,198) });
-                card.Controls.Add(new Label { Text = "◆  " + buildLoader, AutoSize = true, Location = new Point(16,70), ForeColor = Color.FromArgb(101,214,173) });
-
-                var launch = ModernButton("▶  Запустить", 112, 34); launch.Location = new Point(16,100);
-                launch.Click += async (_,_) =>
-                {
-                    settings.LastVersion = buildVersion;
-                    if (gameLoader.Items.Contains(buildLoader)) gameLoader.SelectedItem = buildLoader;
-                    version.SelectedItem = buildVersion;
-                    SettingsService.Save(settings);
-                    ShowNavigationPage(0);
-                    await LaunchAsync();
-                };
-                var remove = new Button { Text = "Удалить", Width = 78, Height = 34, Location = new Point(138,100), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(38,42,57), ForeColor = Color.White, Cursor = Cursors.Hand };
-                remove.FlatAppearance.BorderSize = 0;
-                remove.Click += (_,_) =>
-                {
-                    if (saved.index < 0 || saved.index >= settings.SavedBuilds.Count) return;
-                    if (MessageBox.Show("Удалить профиль «" + buildName + "»?", "Удаление сборки", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-                    settings.SavedBuilds.RemoveAt(saved.index);
-                    SettingsService.Save(settings);
-                    RefreshBuildList();
-                };
-                var folder = new Button { Text = "Папка", Width = 66, Height = 34, Location = new Point(222,100), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(38,42,57), ForeColor = Color.White, Cursor = Cursors.Hand };
-                folder.FlatAppearance.BorderSize = 0;
-                folder.Click += (_,_) =>
-                {
-                    try
-                    {
-                        Directory.CreateDirectory(settings.GameDirectory);
-                        Process.Start(new ProcessStartInfo("explorer.exe", """ + settings.GameDirectory + """) { UseShellExecute = true });
-                    }
-                    catch (Exception ex) { Fail("Не удалось открыть папку Minecraft", ex); }
-                };
-                card.Controls.AddRange(new Control[] { launch, remove, folder });
-                list.Controls.Add(card);
-            }
-        }
-
-        add.Click += (_,_) =>
-        {
-            var buildName = string.IsNullOrWhiteSpace(name.Text) ? "Моя сборка " + (settings.SavedBuilds.Count + 1) : name.Text.Trim();
-            var gv = version.SelectedItem?.ToString() ?? settings.LastVersion;
-            var loader = gameLoader.SelectedItem?.ToString() ?? "Fabric";
-            settings.SavedBuilds.Add(buildName + "|" + gv + "|" + loader);
-            SettingsService.Save(settings);
-            name.Clear();
-            RefreshBuildList();
-            status.Text = "Профиль сохранён";
-        };
-
-        RefreshBuildList();
-        return p;
-    }
+    TabPage BuildsPage() =>
+        BuildsPageFactory.Create(
+            settings,
+            version,
+            gameLoader,
+            ram,
+            boost,
+            gameDir,
+            homeQuickVersion,
+            homeQuickLoader,
+            SaveSettings,
+            message => status.Text = message,
+            LaunchAsync,
+            ChooseAndImportMrpackAsync,
+            ChooseAndImportCurseForgePackAsync,
+            ExportBuildMrpackAsync);
 
     TabPage NewsPage()
     {
@@ -1180,6 +2066,8 @@ internal sealed class MainForm : Form
         {
             if (profileList.SelectedIndex < 0 || profileList.SelectedIndex >= settings.OfflineProfiles.Count) return;
             var profile = settings.OfflineProfiles[profileList.SelectedIndex];
+            if (profileHeaderButton is { IsDisposed: false })
+                profileHeaderButton.Text = "♙  " + profile.Username;
             settings.ActiveProfileId = profile.Id;
             settings.Username = profile.Username;
             username.Text = profile.Username;
@@ -1514,6 +2402,105 @@ internal sealed class MainForm : Form
         catch (Exception ex) { MessageBox.Show("Не удалось открыть Skin Studio: " + ex.Message); }
     }
 
+    async Task InstallPerformanceModAsync()
+    {
+        try
+        {
+            SaveSettings();
+            var game = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            if (string.IsNullOrWhiteSpace(game))
+                throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+            var loader = settings.ModLoader;
+            var (projectId, projectName, slug) = PerformanceModCatalog.ForLoader(loader);
+            ResolveActiveInstance();
+
+            var gameFilter = Uri.EscapeDataString(JsonSerializer.Serialize(new[] { game }));
+            var loaderFilter = Uri.EscapeDataString(JsonSerializer.Serialize(new[] { loader }));
+            var endpoint = $"https://api.modrinth.com/v2/project/{projectId}/version?game_versions={gameFilter}&loaders={loaderFilter}&include_changelog=false";
+
+            SetBusy(true, "Ищу стабильную версию " + projectName + " для Minecraft " + game + "…");
+            var versions = JsonNode.Parse(await http.GetStringAsync(endpoint))?.AsArray();
+            var release = versions?.FirstOrDefault(x =>
+                string.Equals(x?["version_type"]?.ToString(), "release", StringComparison.OrdinalIgnoreCase));
+
+            if (release is null)
+                throw new InvalidOperationException(
+                    projectName + " не имеет стабильной версии для Minecraft " + game +
+                    " и загрузчика " + loader + ". Несовместимый файл не будет установлен.");
+
+            var file = release["files"]?.AsArray()?.FirstOrDefault(x => x?["primary"]?.GetValue<bool>() == true)
+                ?? release["files"]?.AsArray()?.FirstOrDefault()
+                ?? throw new InvalidDataException("Modrinth не вернул файл оптимизационного мода.");
+
+            var filename = Path.GetFileName(file["filename"]?.ToString() ?? "");
+            var download = file["url"]?.ToString() ?? "";
+            var hash = file["hashes"]?["sha512"]?.ToString();
+
+            if (string.IsNullOrWhiteSpace(filename) ||
+                !filename.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Modrinth вернул некорректное имя JAR.");
+            if (!Uri.TryCreate(download, UriKind.Absolute, out var uri) ||
+                uri.Scheme != "https" ||
+                !string.Equals(uri.Host, "cdn.modrinth.com", StringComparison.OrdinalIgnoreCase))
+                throw new SecurityException("Загрузка разрешена только с официального HTTPS CDN Modrinth.");
+            if (string.IsNullOrWhiteSpace(hash) || hash.Length != 128 || !hash.All(Uri.IsHexDigit))
+                throw new InvalidDataException("У файла отсутствует корректный SHA-512.");
+
+            var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
+            Directory.CreateDirectory(modsDirectory);
+
+            var sameMod = Directory.EnumerateFiles(modsDirectory, "*.jar")
+                .FirstOrDefault(path => Path.GetFileName(path).Contains(slug, StringComparison.OrdinalIgnoreCase));
+            if (sameMod is not null)
+                throw new IOException(
+                    projectName + " уже найден в папке mods: " + Path.GetFileName(sameMod) +
+                    ". Чтобы не создавать конфликт версий, автоматическая замена отключена.");
+
+            var versionName = release["version_number"]?.ToString() ?? "стабильная версия";
+            var approval = MessageBox.Show(
+                "Мод: " + projectName + "\nВерсия: " + versionName +
+                "\nMinecraft: " + game + "\nЗагрузчик: " + loader +
+                "\nПапка: " + modsDirectory +
+                "\nИсточник: Modrinth CDN\nПроверка: SHA-512." +
+                "\n\nВажно: старые видеокарты могут не поддерживаться Sodium. Для AMD Radeon HD 6900 Series совместимость не гарантируется." +
+                "\n\nУстановить мод?",
+                "FPS-мод NovaCraft",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+            if (approval != DialogResult.Yes) return;
+
+            SetBusy(true, "Загружаю и проверяю " + projectName + "…");
+            var installedPath = await DownloadService.DownloadVerifiedAsync(
+                http,
+                uri,
+                hash,
+                modsDirectory,
+                filename,
+                new[] { ".jar" },
+                200L * 1024 * 1024,
+                null,
+                CancellationToken.None,
+                _ => true);
+
+            WriteLog("Установлен FPS-мод " + projectName + ": " + installedPath);
+            status.Text = projectName + " установлен. Он будет загружен при следующем запуске Minecraft.";
+            MessageBox.Show(
+                projectName + " установлен и проверен по SHA-512.\n\nМод включится при следующем запуске Minecraft.",
+                "NovaCraft",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            Fail("Не удалось установить FPS-мод", ex);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
     TabPage PerformancePage()
     {
         var p = new TabPage("Производительность") { BackColor = Color.FromArgb(13,15,25), Padding = new Padding(24), AutoScroll = true };
@@ -1524,13 +2511,37 @@ internal sealed class MainForm : Form
         var balanced = ModernCard(410, 180, "СБАЛАНСИРОВАННЫЙ", Color.FromArgb(23,27,42)); balanced.Location = new Point(24,145);
         balanced.Controls.Add(new Label { Text = "Для обычной игры и слабых ПК.\nПамять: 2 ГБ\nFPS Boost: выключен", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
         var b1 = ModernButton("Применить", 130, 38); b1.Location = new Point(18,125);
-        b1.Click += (_,_) => { settings.MaximumRamMb = 2048; settings.FpsBoost = false; SettingsService.Save(settings); active.Text = "Текущий профиль: Сбалансированный"; status.Text = "Профиль применён"; }; balanced.Controls.Add(b1);
+        b1.Click += (_,_) =>
+        {
+            settings.MaximumRamMb = 2048;
+            settings.FpsBoost = false;
+            ram.Value = Math.Clamp(2048, (int)ram.Minimum, (int)ram.Maximum);
+            boost.Checked = false;
+            SettingsService.Save(settings);
+            active.Text = "Текущий профиль: Сбалансированный";
+            status.Text = "Профиль применён";
+        };
+        balanced.Controls.Add(b1);
         var boostCard = ModernCard(410, 180, "FPS BOOST", Color.FromArgb(27,25,45)); boostCard.Location = new Point(455,145);
-        boostCard.Controls.Add(new Label { Text = "Для максимальной отзывчивости.\nПамять: 3 ГБ\nFPS Boost: включен", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
+        boostCard.Controls.Add(new Label { Text = "Настройки JVM для совместимых сборок.\nПамять: 3 ГБ\nЭто не устанавливает FPS-мод.", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
         var b2 = ModernButton("Включить", 130, 38); b2.Location = new Point(18,125);
-        b2.Click += (_,_) => { settings.MaximumRamMb = 3072; settings.FpsBoost = true; SettingsService.Save(settings); active.Text = "Текущий профиль: FPS BOOST"; status.Text = "FPS Boost включён"; }; boostCard.Controls.Add(b2);
+        b2.Click += (_,_) =>
+        {
+            settings.MaximumRamMb = 3072;
+            settings.FpsBoost = true;
+            ram.Value = Math.Clamp(3072, (int)ram.Minimum, (int)ram.Maximum);
+            boost.Checked = true;
+            SettingsService.Save(settings);
+            active.Text = "Текущий профиль: FPS BOOST";
+            status.Text = "FPS Boost включён";
+        };
+        boostCard.Controls.Add(b2);
         var safe = ModernCard(841, 175, "БЕЗОПАСНОСТЬ", Color.FromArgb(22,25,39)); safe.Location = new Point(24,345);
-        safe.Controls.Add(new Label { Text = "NovaCraft не меняет реестр, не отключает защиту Windows и не запускает скрытые процессы.\nПрофиль меняет только параметры запуска Minecraft.", AutoSize = true, ForeColor = Color.FromArgb(181,190,207), Location = new Point(18,52) });
+        safe.Controls.Add(new Label { Text = "JVM-профиль меняет только параметры запуска. Кнопка ниже отдельно устанавливает оптимизационный мод из Modrinth с проверкой SHA-512.", AutoSize = false, Size = new Size(800, 44), ForeColor = Color.FromArgb(181,190,207), Location = new Point(18,48) });
+        var installMod = ModernButton("Установить FPS-мод", 190, 38);
+        installMod.Location = new Point(18, 112);
+        installMod.Click += async (_, _) => await InstallPerformanceModAsync();
+        safe.Controls.Add(installMod);
         p.Controls.AddRange(new Control[] { balanced, boostCard, safe }); return p;
     }
 
@@ -1605,6 +2616,7 @@ internal sealed class MainForm : Form
                 var (host, port) = ParseAddress(value);
                 var selectedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
                 if (string.IsNullOrWhiteSpace(selectedVersion)) throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+                SaveSettings();
                 SetBusy(true, "Подготавливаю подключение к " + host + ":" + port + "…");
                 await InstallSelectedLoaderAsync(selectedVersion);
                 var option = CreateLaunchOptions();
@@ -1717,7 +2729,114 @@ internal sealed class MainForm : Form
         jvmArgsInput=new TextBox{Text=settings.ExtraJvmArguments,Width=650,Location=new Point(18,174),BackColor=Color.FromArgb(34,37,58),ForeColor=Color.White};
         launch.Controls.Add(jvmArgsInput);
 
-        var save=ModernButton("✓  Сохранить настройки",210,42);save.Location=new Point(24,560);save.Click+=(_,_)=>{try{SaveSettings();status.Text="Настройки сохранены";}catch(Exception ex){Fail("Не удалось сохранить настройки",ex);}};p.Controls.AddRange(new Control[]{game,launch,save});
+        var curseForge = ModernCard(720, 190, "CURSEFORGE API", Color.FromArgb(25, 28, 45));
+        curseForge.Location = new Point(24, 610);
+        var curseForgeInfo = new Label
+        {
+            Text = "Для стороннего лаунчера нужен собственный одобренный CurseForge API key. Ключ хранится зашифрованным Windows DPAPI и не записывается в settings.json.",
+            AutoSize = false,
+            Size = new Size(680, 42),
+            ForeColor = Color.FromArgb(164, 176, 198),
+            Location = new Point(18, 42)
+        };
+        var curseForgeKeyInput = new TextBox
+        {
+            UseSystemPasswordChar = true,
+            PlaceholderText = "Вставь свой API key",
+            Location = new Point(18, 91),
+            Size = new Size(445, 34),
+            BackColor = Color.FromArgb(34, 37, 58),
+            ForeColor = Color.White
+        };
+        var curseForgeKeyStatus = new Label
+        {
+            Text = curseForgeApiKeyStore.HasKey ? "Ключ сохранён в зашифрованном виде" : "Ключ не настроен",
+            AutoSize = true,
+            Location = new Point(18, 135),
+            ForeColor = Color.FromArgb(173, 185, 204)
+        };
+        var saveCurseForgeKey = new Button
+        {
+            Text = "Проверить и сохранить",
+            Location = new Point(475, 91),
+            Size = new Size(205, 34),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(74, 61, 155),
+            ForeColor = Color.White
+        };
+        saveCurseForgeKey.FlatAppearance.BorderSize = 0;
+        saveCurseForgeKey.Click += async (_, _) =>
+        {
+            var candidate = curseForgeKeyInput.Text.Trim();
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                MessageBox.Show("Вставь собственный CurseForge API key.", "CurseForge", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            saveCurseForgeKey.Enabled = false;
+            try
+            {
+                status.Text = "Проверяю API key CurseForge…";
+                await curseForgeApi.ValidateKeyAsync(candidate);
+                curseForgeApiKeyStore.Save(candidate);
+                curseForgeKeyInput.Clear();
+                curseForgeKeyStatus.Text = "Ключ проверен и сохранён через Windows DPAPI";
+                status.Text = "CurseForge API подключён";
+                WriteLog("CurseForge API key проверен и сохранён. Сам ключ в журнал не записывался.");
+            }
+            catch (Exception ex)
+            {
+                Fail("Не удалось проверить CurseForge API key", ex);
+            }
+            finally
+            {
+                saveCurseForgeKey.Enabled = true;
+            }
+        };
+        var removeCurseForgeKey = new Button
+        {
+            Text = "Удалить",
+            Location = new Point(475, 132),
+            Size = new Size(95, 30),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(43, 47, 63),
+            ForeColor = Color.White
+        };
+        removeCurseForgeKey.FlatAppearance.BorderSize = 0;
+        removeCurseForgeKey.Click += (_, _) =>
+        {
+            try
+            {
+                curseForgeApiKeyStore.Delete();
+                curseForgeKeyInput.Clear();
+                curseForgeKeyStatus.Text = "Ключ удалён";
+                status.Text = "Ключ CurseForge удалён";
+            }
+            catch (Exception ex) { Fail("Не удалось удалить CurseForge API key", ex); }
+        };
+        var openCurseForgeConsole = new LinkLabel
+        {
+            Text = "Открыть CurseForge Console",
+            AutoSize = true,
+            LinkColor = Color.FromArgb(164, 143, 255),
+            Location = new Point(18, 162)
+        };
+        openCurseForgeConsole.LinkClicked += (_, _) =>
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("https://console.curseforge.com/") { UseShellExecute = true });
+            }
+            catch (Exception ex) { Fail("Не удалось открыть CurseForge Console", ex); }
+        };
+        curseForge.Controls.AddRange(new Control[]
+        {
+            curseForgeInfo, curseForgeKeyInput, curseForgeKeyStatus,
+            saveCurseForgeKey, removeCurseForgeKey, openCurseForgeConsole
+        });
+
+        var save=ModernButton("✓  Сохранить настройки",210,42);save.Location=new Point(24,825);save.Click+=(_,_)=>{try{SaveSettings();status.Text="Настройки сохранены";}catch(Exception ex){Fail("Не удалось сохранить настройки",ex);}};p.Controls.AddRange(new Control[]{game,launch,save});
         return p;
     }
 
@@ -1792,63 +2911,280 @@ internal sealed class MainForm : Form
         control.SetBounds(0,25,width,34); panel.Controls.Add(control); return panel;
     }
 
+    void RestoreCachedVersionCatalog()
+    {
+        if (!versionCatalogCache.TryLoad(out var catalog, out var cachedAtUtc, out var cacheError))
+        {
+            if (!string.IsNullOrWhiteSpace(cacheError))
+                WriteLog("Кэш каталога версий недоступен: " + cacheError);
+            return;
+        }
+
+        var previousSelection = version.SelectedItem?.ToString() ?? settings.LastVersion;
+        ApplyVersionCatalog(catalog, previousSelection, persistSettings: false);
+        var age = DateTimeOffset.UtcNow - cachedAtUtc;
+        var ageText = age.TotalDays >= 1
+            ? $"{Math.Floor(age.TotalDays):N0} дн. назад"
+            : age.TotalHours >= 1
+                ? $"{Math.Floor(age.TotalHours):N0} ч. назад"
+                : $"{Math.Max(1, (int)age.TotalMinutes):N0} мин. назад";
+        status.Text = $"Загружен сохранённый каталог версий ({availableVersions.Count:N0}), обновлён {ageText}. Проверяю сеть…";
+        WriteLog($"Локальный кэш каталога Minecraft загружен: {availableVersions.Count} версий; дата кэша {cachedAtUtc:u}.");
+    }
+
+    string ApplyVersionCatalog(
+        MinecraftVersionCatalog catalog,
+        string previousSelection,
+        bool persistSettings)
+    {
+        if (catalog.Versions.Count == 0)
+            throw new InvalidDataException("Каталог Minecraft не содержит версий.");
+
+        availableVersions.Clear();
+        availableVersions.AddRange(catalog.Versions);
+
+        version.BeginUpdate();
+        try
+        {
+            version.Items.Clear();
+            foreach (var entry in availableVersions)
+                version.Items.Add(entry.Id);
+        }
+        finally
+        {
+            version.EndUpdate();
+        }
+
+        var preferred = availableVersions.Any(entry =>
+            string.Equals(entry.Id, previousSelection, StringComparison.OrdinalIgnoreCase))
+            ? previousSelection
+            : availableVersions.FirstOrDefault(entry =>
+                string.Equals(entry.Id, catalog.LatestRelease, StringComparison.OrdinalIgnoreCase))?.Id
+              ?? availableVersions.FirstOrDefault(entry => entry.Type == "release")?.Id
+              ?? availableVersions[0].Id;
+
+        version.SelectedItem = preferred;
+        if (homeQuickVersion is { IsDisposed: false })
+        {
+            var quickSelection = homeQuickVersion.SelectedItem?.ToString() ?? previousSelection;
+            homeQuickVersion.BeginUpdate();
+            try
+            {
+                homeQuickVersion.Items.Clear();
+                foreach (var entry in availableVersions)
+                    homeQuickVersion.Items.Add(entry.Id);
+            }
+            finally
+            {
+                homeQuickVersion.EndUpdate();
+            }
+
+            homeQuickVersion.SelectedItem = homeQuickVersion.Items.Contains(quickSelection)
+                ? quickSelection
+                : preferred;
+        }
+
+        if (persistSettings)
+        {
+            settings.LastVersion = preferred;
+            SettingsService.Save(settings);
+        }
+
+        updateVersionCatalogUi?.Invoke();
+        return preferred;
+    }
+
     async Task RefreshVersionsAsync()
     {
-        try {
-            status.Text="Получение списка версий…";
-            var all=await GetLauncher().GetAllVersionsAsync();
-            var releases=all?.Where(v=>string.Equals(v?.Type?.ToString(),"release",StringComparison.OrdinalIgnoreCase))
-                .Select(v=>v!.Name).Distinct().Take(100).ToList() ?? new List<string>();
-            version.Items.Clear(); foreach(var v in releases) version.Items.Add(v);
-            version.SelectedItem = releases.Contains(settings.LastVersion) ? settings.LastVersion : releases.FirstOrDefault();
-            if(version.Tag is ListView list)
+        if (versionsLoading)
+            return;
+
+        versionsLoading = true;
+        try
+        {
+            status.Text = "Получение полного списка версий Mojang…";
+            var previousSelection = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            MinecraftVersionCatalog catalog;
+            var loadedFromCache = false;
+            DateTimeOffset cachedAtUtc = default;
+
+            try
             {
-                list.Tag = releases;
-                list.Items.Clear();
-                foreach (var item in releases)
+                // A tiny manifest should not leave the launcher frozen for minutes on blocked
+                // or unstable connections. A usable local cache remains available offline.
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(18));
+                catalog = await MinecraftVersionCatalogService.FetchAsync(http, timeout.Token);
+
+                try
                 {
-                    var row = new ListViewItem(item);
-                    row.ForeColor = Color.White;
-                    list.Items.Add(row);
+                    versionCatalogCache.Save(catalog);
+                }
+                catch (Exception cacheWriteException) when (
+                    cacheWriteException is IOException or UnauthorizedAccessException)
+                {
+                    WriteLog("Каталог обновлён, но не удалось записать кэш: " + cacheWriteException);
                 }
             }
-            WriteLog("Версий получено: "+releases.Count); status.Text="Готов";
-        } catch(Exception ex){Fail("Не удалось получить список версий",ex);}
+            catch (Exception networkException) when (
+                networkException is HttpRequestException or OperationCanceledException or
+                IOException or JsonException or InvalidDataException)
+            {
+                if (!versionCatalogCache.TryLoad(out catalog, out cachedAtUtc, out var cacheError))
+                    throw new InvalidOperationException(
+                        "Не удалось получить каталог Mojang, а пригодный локальный кэш отсутствует. " +
+                        (cacheError ?? "Причина кэша не указана."),
+                        networkException);
+
+                loadedFromCache = true;
+                WriteLog("Сеть недоступна; используется локальный каталог Minecraft. " +
+                         "Ошибка сети: " + networkException.Message);
+            }
+
+            ApplyVersionCatalog(catalog, previousSelection, persistSettings: true);
+
+            if (loadedFromCache)
+            {
+                status.Text = $"Офлайн-каталог: {availableVersions.Count:N0} версий. Кэш сохранён {cachedAtUtc.ToLocalTime():dd.MM.yyyy HH:mm}.";
+            }
+            else
+            {
+                WriteLog($"Каталог Mojang обновлён: {availableVersions.Count} версий, включая релизы, снапшоты и архивные версии.");
+                status.Text = $"Каталог версий обновлён: {availableVersions.Count:N0} записей.";
+            }
+        }
+        catch (Exception ex)
+        {
+            WriteLog("Не удалось обновить каталог версий: " + ex);
+            Fail("Не удалось получить официальный список версий", ex);
+        }
+        finally
+        {
+            versionsLoading = false;
+        }
+    }
+
+    string? GetActiveBuildLoaderVersion(string minecraftVersion, string loader)
+    {
+        if (string.IsNullOrWhiteSpace(settings.ActiveBuildId))
+            return null;
+
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var store = new BuildProfileStore(Path.Combine(root, "builds.json"));
+        var build = store.Load().FirstOrDefault(item =>
+            string.Equals(item.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(item.MinecraftVersion, minecraftVersion, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(LoaderIds.Normalize(item.Loader), LoaderIds.Normalize(loader), StringComparison.Ordinal));
+        return string.IsNullOrWhiteSpace(build?.LoaderVersion) ? null : build.LoaderVersion.Trim();
+    }
+
+    void RecordActiveBuildLoaderVersion(string minecraftVersion, string loader, string installedId, string? requestedVersion)
+    {
+        if (string.IsNullOrWhiteSpace(settings.ActiveBuildId))
+            return;
+
+        var actualVersion = requestedVersion;
+        if (string.IsNullOrWhiteSpace(actualVersion))
+        {
+            var prefix = loader switch
+            {
+                "fabric" => "fabric-loader-",
+                "forge" => minecraftVersion + "-forge-",
+                "neoforge" => minecraftVersion + "-neoforge-",
+                "quilt" => "quilt-loader-",
+                _ => ""
+            };
+            if (prefix.Length > 0 && installedId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                actualVersion = installedId[prefix.Length..];
+                if (loader is "fabric" or "quilt")
+                {
+                    var suffix = "-" + minecraftVersion;
+                    if (actualVersion.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                        actualVersion = actualVersion[..^suffix.Length];
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(actualVersion) || actualVersion.Length > 128)
+            return;
+
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var store = new BuildProfileStore(Path.Combine(root, "builds.json"));
+        var builds = store.Load().ToList();
+        var active = builds.FirstOrDefault(item =>
+            string.Equals(item.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase));
+        if (active is null)
+            return;
+
+        active.LoaderVersion = actualVersion.Trim();
+        store.Save(builds);
+        var instanceStore = new InstanceStore(root);
+        var instance = instanceStore.Load(active.Id);
+        if (instance is not null)
+        {
+            instance.LoaderVersion = actualVersion.Trim();
+            instanceStore.Save(instance);
+        }
     }
 
     async Task<string> InstallSelectedLoaderAsync(string vanillaVersion)
     {
-        var loaderName = settings.ModLoader;
+        var loaderName = LoaderIds.Normalize(settings.ModLoader);
         if (loaderName == "vanilla")
         {
             await GetLauncher().InstallAsync(vanillaVersion);
             return vanillaVersion;
         }
 
-        WriteLog("Установка " + loaderName + " для Minecraft " + vanillaVersion);
+        var requestedLoaderVersion = GetActiveBuildLoaderVersion(vanillaVersion, loaderName);
+        WriteLog("Установка " + loaderName + " для Minecraft " + vanillaVersion +
+                 (requestedLoaderVersion is null ? " (рекомендуемая версия)" : " / " + requestedLoaderVersion));
         string installedId;
-        var path = new MinecraftPath(settings.GameDirectory);
+        var path = GetMinecraftPath();
+
         if (loaderName == "fabric")
         {
             var fabric = new FabricInstaller(http);
-            installedId = await fabric.Install(vanillaVersion, path);
+            installedId = requestedLoaderVersion is null
+                ? await fabric.Install(vanillaVersion, path)
+                : await fabric.Install(vanillaVersion, requestedLoaderVersion, path);
         }
         else if (loaderName == "forge")
         {
             var forge = new ForgeInstaller(GetLauncher());
-            installedId = await forge.Install(vanillaVersion, new ForgeInstallOptions
+            var options = new ForgeInstallOptions
             {
                 InstallerOutput = new Progress<string>(line => WriteLog(line))
-            });
+            };
+            installedId = requestedLoaderVersion is null
+                ? await forge.Install(vanillaVersion, options)
+                : await forge.Install(vanillaVersion, requestedLoaderVersion, options);
         }
         else if (loaderName == "quilt")
         {
             var quilt = new QuiltInstaller(http);
-            installedId = await quilt.Install(vanillaVersion, path);
+            installedId = requestedLoaderVersion is null
+                ? await quilt.Install(vanillaVersion, path)
+                : await quilt.Install(vanillaVersion, requestedLoaderVersion, path);
         }
-        else throw new InvalidOperationException("Неизвестный загрузчик.");
+        else if (loaderName == "neoforge")
+        {
+            var neoForge = new NeoForgeInstaller(GetLauncher());
+            installedId = requestedLoaderVersion is null
+                ? await neoForge.Install(vanillaVersion)
+                : await neoForge.Install(vanillaVersion, requestedLoaderVersion);
+        }
+        else
+        {
+            throw new InvalidOperationException("Неизвестный загрузчик: " + loaderName);
+        }
 
         await GetLauncher().InstallAsync(installedId);
+        RecordActiveBuildLoaderVersion(vanillaVersion, loaderName, installedId, requestedLoaderVersion);
         WriteLog("Загрузчик установлен: " + installedId);
         return installedId;
     }
@@ -1858,6 +3194,7 @@ internal sealed class MainForm : Form
         if(version.SelectedItem is not string v)return;
         try
         {
+            SaveSettings();
             SetBusy(true,"Установка " + settings.ModLoader + " для " + v + "…");
             var installedId = await InstallSelectedLoaderAsync(v);
             settings.LastVersion = v;
@@ -1986,6 +3323,82 @@ internal sealed class MainForm : Form
         finally { SetBusy(false); }
     }
 
+    static void DisposeChildControls(Control parent)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        var children = parent.Controls.Cast<Control>().ToArray();
+        parent.SuspendLayout();
+        try
+        {
+            foreach (var child in children)
+            {
+                parent.Controls.Remove(child);
+                child.Dispose();
+            }
+        }
+        finally
+        {
+            parent.ResumeLayout();
+        }
+    }
+
+    static Bitmap CreateProjectPlaceholder(string title, string projectType, string projectId)
+    {
+        var bitmap = new Bitmap(70, 70);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+
+        var seed = SHA256.HashData(Encoding.UTF8.GetBytes(
+            (string.IsNullOrWhiteSpace(projectId) ? title : projectId).Trim()));
+        var baseColor = Color.FromArgb(28 + seed[0] % 35, 30 + seed[1] % 38, 42 + seed[2] % 48);
+        var accent = Color.FromArgb(145 + seed[3] % 90, 145 + seed[4] % 90, 155 + seed[5] % 80);
+        var glyph = projectType switch
+        {
+            "resourcepack" => "▧",
+            "shader" => "✦",
+            "datapack" => "▦",
+            "modpack" => "▤",
+            _ => "◆"
+        };
+
+        using (var background = new System.Drawing.Drawing2D.LinearGradientBrush(
+            new Rectangle(0, 0, 70, 70),
+            baseColor,
+            Color.FromArgb(14, 17, 29),
+            45f))
+        {
+            graphics.FillRectangle(background, 0, 0, 70, 70);
+        }
+
+        using (var glow = new SolidBrush(Color.FromArgb(48, accent)))
+            graphics.FillEllipse(glow, 6, 6, 58, 58);
+        using (var tile = new SolidBrush(Color.FromArgb(55, accent)))
+            graphics.FillRectangle(tile, 12, 12, 46, 46);
+
+        var initials = string.Concat(title
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Take(2)
+            .Where(word => word.Length > 0)
+            .Select(word => char.ToUpperInvariant(word[0])));
+        if (string.IsNullOrWhiteSpace(initials))
+            initials = "?";
+
+        using (var initialFont = new Font("Segoe UI Semibold", initials.Length > 1 ? 19 : 23, FontStyle.Bold))
+        using (var initialBrush = new SolidBrush(Color.White))
+        using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+        {
+            graphics.DrawString(initials, initialFont, initialBrush, new RectangleF(11, 12, 48, 45), format);
+        }
+
+        using (var glyphFont = new Font("Segoe UI Symbol", 9, FontStyle.Bold))
+        using (var glyphBrush = new SolidBrush(accent))
+        {
+            graphics.DrawString(glyph, glyphFont, glyphBrush, new PointF(53, 53));
+        }
+
+        return bitmap;
+    }
+
     Panel CreateProjectCard(JsonNode hit, out PictureBox icon, string projectType = "mod")
     {
         var projectId = hit?["project_id"]?.ToString() ?? "";
@@ -2005,13 +3418,20 @@ internal sealed class MainForm : Form
             Padding = new Padding(14)
         };
 
-        icon = new PictureBox
+        var projectIcon = new PictureBox
         {
             Location = new Point(14, 14),
             Size = new Size(70, 70),
             SizeMode = PictureBoxSizeMode.Zoom,
-            BackColor = Color.FromArgb(35, 39, 58)
+            BackColor = Color.FromArgb(35, 39, 58),
+            Image = CreateProjectPlaceholder(title, projectType, projectId)
         };
+        projectIcon.Disposed += (_, _) =>
+        {
+            projectIcon.Image?.Dispose();
+            projectIcon.Image = null;
+        };
+        icon = projectIcon;
 
         var source = new Label
         {
@@ -2055,10 +3475,10 @@ internal sealed class MainForm : Form
             Font = new Font("Segoe UI", 8.5f)
         };
 
-        var canInstallHere = projectType is "mod" or "resourcepack" or "shader" or "datapack";
+        var canInstallHere = projectType is "mod" or "resourcepack" or "shader" or "datapack" or "modpack";
         var action = new Button
         {
-            Text = canInstallHere ? "Установить" : "Открыть",
+            Text = projectType == "modpack" ? "Установить сборку" : canInstallHere ? "Установить" : "Открыть",
             Location = new Point(270, 143),
             Size = new Size(126, 38),
             Tag = projectId,
@@ -2075,6 +3495,8 @@ internal sealed class MainForm : Form
             action.Click += async (_, _) => await DownloadCatalogArchiveAsync(projectId, title, projectType);
         else if (projectType == "datapack")
             action.Click += async (_, _) => await DownloadCatalogArchiveAsync(projectId, title, projectType, selectedDatapackWorldDirectory);
+        else if (projectType == "modpack")
+            action.Click += async (_, _) => await DownloadAndImportModrinthPackAsync(projectId, title);
         else
             action.Click += (_, _) =>
             {
@@ -2086,6 +3508,195 @@ internal sealed class MainForm : Form
         return card;
     }
 
+
+    Panel CreateCurseForgeProjectCard(JsonObject project, bool modpack, out PictureBox icon)
+    {
+        var modId = int.TryParse(project["id"]?.ToString(), out var parsedId) ? parsedId : 0;
+        var title = project["name"]?.ToString() ?? "Без названия";
+        var description = project["summary"]?.ToString() ?? "Описание отсутствует";
+        var author = project["authors"]?.AsArray().FirstOrDefault()?["name"]?.ToString() ?? "Автор не указан";
+        var downloads = long.TryParse(project["downloadCount"]?.ToString(), out var count) ? count.ToString("N0") : "—";
+        var logoUrl = project["logo"]?["url"]?.ToString();
+
+        var card = new Panel
+        {
+            Width = 410,
+            Height = 214,
+            Margin = new Padding(7),
+            BackColor = Color.FromArgb(24, 27, 42),
+            Padding = new Padding(14)
+        };
+
+        var picture = new PictureBox
+        {
+            Location = new Point(14, 14),
+            Size = new Size(70, 70),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            BackColor = Color.FromArgb(35, 39, 58),
+            Image = CreateProjectPlaceholder(title, modpack ? "modpack" : "mod", "curseforge:" + modId)
+        };
+        picture.Disposed += (_, _) =>
+        {
+            picture.Image?.Dispose();
+            picture.Image = null;
+        };
+        icon = picture;
+
+        var source = new Label
+        {
+            Text = "CURSEFORGE",
+            AutoSize = true,
+            Location = new Point(96, 15),
+            ForeColor = Color.FromArgb(243, 164, 76),
+            Font = new Font("Segoe UI Semibold", 8, FontStyle.Bold)
+        };
+        var name = new Label
+        {
+            Text = title,
+            Location = new Point(96, 34),
+            Size = new Size(292, 28),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold),
+            AutoEllipsis = true
+        };
+        var by = new Label
+        {
+            Text = "Автор: " + author,
+            Location = new Point(96, 62),
+            Size = new Size(292, 20),
+            ForeColor = Color.FromArgb(148, 160, 184),
+            AutoEllipsis = true
+        };
+        var desc = new Label
+        {
+            Text = description,
+            Location = new Point(14, 93),
+            Size = new Size(382, 43),
+            ForeColor = Color.FromArgb(202, 208, 222),
+            AutoEllipsis = true
+        };
+        var stats = new Label
+        {
+            Text = "↓ " + downloads + " загрузок",
+            Location = new Point(14, 145),
+            Size = new Size(205, 24),
+            ForeColor = Color.FromArgb(143, 157, 181),
+            Font = new Font("Segoe UI", 8.5f)
+        };
+        var action = new Button
+        {
+            Text = modpack ? "Установить сборку" : "Установить мод",
+            Location = new Point(252, 143),
+            Size = new Size(144, 38),
+            Tag = modId,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(92, 48, 224),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold),
+            Enabled = modId > 0
+        };
+        action.FlatAppearance.BorderSize = 0;
+        if (modpack)
+            action.Click += async (_, _) => await DownloadAndImportCurseForgePackAsync(modId, title);
+        else
+            action.Click += async (_, _) => await DownloadCurseForgeModAsync(modId, title);
+
+        card.Controls.AddRange(new Control[] { picture, source, name, by, desc, stats, action });
+        return card;
+    }
+
+    async Task LoadCurseForgeIconAsync(
+        PictureBox picture,
+        string? imageUrl,
+        JsonArray? screenshots,
+        string projectId,
+        SemaphoreSlim gate)
+    {
+        if (picture.IsDisposed)
+            return;
+
+        // Only use artwork returned for this exact CurseForge project.
+        // Logo is preferred; if it is missing or broken, try up to three project screenshots.
+        var candidates = new List<Uri>();
+        void AddCandidate(string? value)
+        {
+            if (Uri.TryCreate(value, UriKind.Absolute, out var candidate) &&
+                candidate.Scheme == Uri.UriSchemeHttps &&
+                string.IsNullOrEmpty(candidate.UserInfo) &&
+                candidate.Host.Equals("media.forgecdn.net", StringComparison.OrdinalIgnoreCase) &&
+                !candidates.Contains(candidate))
+            {
+                candidates.Add(candidate);
+            }
+        }
+
+        AddCandidate(imageUrl);
+        if (screenshots is not null)
+        {
+            foreach (var item in screenshots.Take(3))
+            {
+                AddCandidate(item?["thumbnailUrl"]?.ToString());
+                AddCandidate(item?["url"]?.ToString());
+            }
+        }
+
+        if (candidates.Count == 0)
+            return;
+
+        await gate.WaitAsync();
+        try
+        {
+            Exception? lastError = null;
+            foreach (var uri in candidates)
+            {
+                if (picture.IsDisposed)
+                    return;
+
+                try
+                {
+                    using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
+                    response.EnsureSuccessStatusCode();
+                    var finalUri = response.RequestMessage?.RequestUri ?? uri;
+                    if (finalUri.Scheme != Uri.UriSchemeHttps ||
+                        !finalUri.Host.Equals("media.forgecdn.net", StringComparison.OrdinalIgnoreCase))
+                        throw new SecurityException("Изображение CurseForge перенаправлено на посторонний домен.");
+
+                    var contentType = response.Content.Headers.ContentType?.MediaType;
+                    if (contentType is null ||
+                        !contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (response.Content.Headers.ContentLength is long length &&
+                        (length <= 0 || length > 5 * 1024 * 1024))
+                        continue;
+
+                    var bytes = await ReadBoundedContentAsync(response.Content, 5 * 1024 * 1024);
+                    using var memory = new MemoryStream(bytes, writable: false);
+                    using var image = Image.FromStream(memory, useEmbeddedColorManagement: true, validateImageData: true);
+                    var bitmap = new Bitmap(image);
+                    if (picture.IsDisposed)
+                    {
+                        bitmap.Dispose();
+                        return;
+                    }
+
+                    picture.Image?.Dispose();
+                    picture.Image = bitmap;
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                }
+            }
+
+            if (lastError is not null)
+                WriteLog($"Иконка/скриншот CurseForge для проекта {projectId} не загружен: {lastError.Message}");
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 
     static async Task<byte[]> ReadBoundedContentAsync(HttpContent content, int maxBytes)
     {
@@ -2103,29 +3714,165 @@ internal sealed class MainForm : Form
         return output.ToArray();
     }
 
-    async Task LoadProjectIconAsync(PictureBox picture, string? iconUrl, SemaphoreSlim gate)
+    static bool IsAllowedProjectImageUrl(string? value)
     {
-        if (string.IsNullOrWhiteSpace(iconUrl) || !Uri.TryCreate(iconUrl, UriKind.Absolute, out var uri) ||
-            uri.Scheme != "https" || (uri.Host != "cdn.modrinth.com" && uri.Host != "images.modrinth.com"))
+        return Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+               uri.Scheme == Uri.UriSchemeHttps &&
+               string.IsNullOrEmpty(uri.UserInfo) &&
+               (uri.Host.Equals("cdn.modrinth.com", StringComparison.OrdinalIgnoreCase) ||
+                uri.Host.Equals("images.modrinth.com", StringComparison.OrdinalIgnoreCase));
+    }
+
+    async Task LoadProjectIconAsync(
+        PictureBox picture,
+        string? iconUrl,
+        SemaphoreSlim gate,
+        string? projectId = null)
+    {
+        if (picture.IsDisposed)
             return;
+
         await gate.WaitAsync();
         try
         {
-            using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
-            response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength is long length && (length <= 0 || length > 5 * 1024 * 1024)) return;
-            var bytes = await ReadBoundedContentAsync(response.Content, 5 * 1024 * 1024);
-            if (bytes.Length == 0 || bytes.Length > 5 * 1024 * 1024) return;
-            using var ms = new MemoryStream(bytes);
-            using var source = Image.FromStream(ms);
-            var bitmap = new Bitmap(source);
-            if (picture.IsDisposed) { bitmap.Dispose(); return; }
-            picture.Image?.Dispose();
-            picture.Image = bitmap;
-            picture.Controls.Clear();
+            var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            async Task<bool> TryLoadUrlAsync(string? value)
+            {
+                if (!IsAllowedProjectImageUrl(value) || !tried.Add(value!))
+                    return false;
+
+                var cacheRoot = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "NovaCraft", "cache", "project-icons");
+                Directory.CreateDirectory(cacheRoot);
+                var cacheKey = Convert.ToHexString(SHA256.HashData(
+                    Encoding.UTF8.GetBytes((projectId ?? "unknown") + "\n" + value)));
+                var cacheFile = Path.Combine(cacheRoot, cacheKey + ".img");
+                byte[] bytes = Array.Empty<byte>();
+
+                try
+                {
+                    if (File.Exists(cacheFile))
+                    {
+                        var length = new FileInfo(cacheFile).Length;
+                        if (length <= 0 || length > 5 * 1024 * 1024)
+                            File.Delete(cacheFile);
+                        else
+                            bytes = await File.ReadAllBytesAsync(cacheFile);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    WriteLog("Кэш иконки проекта недоступен: " + ex.Message);
+                }
+
+                if (bytes.Length == 0)
+                {
+                    using var response = await http.GetAsync(
+                        new Uri(value!, UriKind.Absolute),
+                        HttpCompletionOption.ResponseHeadersRead);
+                    response.EnsureSuccessStatusCode();
+
+                    var finalUri = response.RequestMessage?.RequestUri ?? new Uri(value!, UriKind.Absolute);
+                    if (!IsAllowedProjectImageUrl(finalUri.AbsoluteUri))
+                        throw new SecurityException("Перенаправление иконки вышло за разрешённые домены Modrinth.");
+
+                    var mediaType = response.Content.Headers.ContentType?.MediaType;
+                    if (mediaType is not null && !mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                        return false;
+
+                    if (response.Content.Headers.ContentLength is long length &&
+                        (length <= 0 || length > 5 * 1024 * 1024))
+                        return false;
+
+                    bytes = await ReadBoundedContentAsync(response.Content, 5 * 1024 * 1024);
+                    if (bytes.Length == 0)
+                        return false;
+                }
+
+                try
+                {
+                    using var memory = new MemoryStream(bytes, writable: false);
+                    using var source = Image.FromStream(memory, useEmbeddedColorManagement: true, validateImageData: true);
+                    var bitmap = new Bitmap(source);
+                    if (picture.IsDisposed)
+                    {
+                        bitmap.Dispose();
+                        return false;
+                    }
+
+                    picture.Image?.Dispose();
+                    picture.Image = bitmap;
+
+                    if (!File.Exists(cacheFile))
+                    {
+                        var temporary = cacheFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                        try
+                        {
+                            await File.WriteAllBytesAsync(temporary, bytes);
+                            File.Move(temporary, cacheFile, overwrite: true);
+                        }
+                        finally
+                        {
+                            if (File.Exists(temporary))
+                                File.Delete(temporary);
+                        }
+                    }
+
+                    return true;
+                }
+                catch (ArgumentException)
+                {
+                    return false;
+                }
+                catch (System.Runtime.InteropServices.ExternalException)
+                {
+                    return false;
+                }
+            }
+
+            // Prefer the actual project's icon, not a title-based or shared image.
+            if (await TryLoadUrlAsync(iconUrl))
+                return;
+
+            if (string.IsNullOrWhiteSpace(projectId))
+                return;
+
+            // If icon_url is missing or undecodable, try gallery images returned for this exact project id.
+            var projectEndpoint = "https://api.modrinth.com/v2/project/" + Uri.EscapeDataString(projectId);
+            using var projectResponse = await http.GetAsync(
+                projectEndpoint,
+                HttpCompletionOption.ResponseHeadersRead);
+            projectResponse.EnsureSuccessStatusCode();
+            if (projectResponse.Content.Headers.ContentLength is long detailLength &&
+                (detailLength <= 0 || detailLength > 2 * 1024 * 1024))
+                return;
+
+            var projectBytes = await ReadBoundedContentAsync(projectResponse.Content, 2 * 1024 * 1024);
+            var projectJson = JsonNode.Parse(projectBytes);
+            var gallery = projectJson?["gallery"]?.AsArray();
+            if (gallery is null)
+                return;
+
+            foreach (var item in gallery)
+            {
+                var galleryUrl = item?["url"]?.ToString();
+                if (string.IsNullOrWhiteSpace(galleryUrl))
+                    galleryUrl = item?.ToString();
+
+                if (await TryLoadUrlAsync(galleryUrl))
+                    return;
+            }
         }
-        catch { /* Отсутствующая или недоступная иконка не ломает каталог. */ }
-        finally { gate.Release(); }
+        catch (Exception ex)
+        {
+            WriteLog("Иконка проекта " + (projectId ?? "unknown") + " не загружена: " + ex.Message);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     async Task LoadPopularModsAsync()
@@ -2138,14 +3885,14 @@ internal sealed class MainForm : Form
             var root = JsonNode.Parse(await http.GetStringAsync(url));
             var hits = (root?["hits"]?.AsArray() ?? new JsonArray()).ToList();
             popularFeed.SuspendLayout();
-            popularFeed.Controls.Clear();
+            DisposeChildControls(popularFeed);
             using var gate = new SemaphoreSlim(3);
             var iconTasks = new List<Task>();
             foreach (var hit in hits)
             {
                 var card = CreateProjectCard(hit!, out var picture, "mod");
                 popularFeed.Controls.Add(card);
-                iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate));
+                iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate, hit?["project_id"]?.ToString()));
             }
             popularFeed.ResumeLayout();
             await Task.WhenAll(iconTasks);
@@ -2155,7 +3902,7 @@ internal sealed class MainForm : Form
         {
             status.Text = "Лента Modrinth временно недоступна";
             WriteLog("Лента популярных модов: " + ex.Message);
-            popularFeed.Controls.Clear();
+            DisposeChildControls(popularFeed);
             var errorPanel = new Panel { Width = 720, Height = 120, BackColor = Color.FromArgb(27, 30, 41), Padding = new Padding(18) };
             errorPanel.Controls.Add(new Label { Text = "Лента Modrinth сейчас недоступна", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold), Location = new Point(18, 16) });
             errorPanel.Controls.Add(new Label { Text = "Каталог не исчез — не удалось получить данные по сети. Нажми «Повторить».", AutoSize = true, ForeColor = Color.Silver, Location = new Point(18, 46) });
@@ -2191,7 +3938,7 @@ internal sealed class MainForm : Form
             var root = JsonNode.Parse(await http.GetStringAsync(url));
             var hits = (root?["hits"]?.AsArray() ?? new JsonArray()).ToList();
 
-            if (reset) modCards.Controls.Clear();
+            if (reset) DisposeChildControls(modCards);
 
             using var gate = new SemaphoreSlim(4);
             var iconTasks = new List<Task>();
@@ -2199,7 +3946,7 @@ internal sealed class MainForm : Form
             {
                 var card = CreateProjectCard(hit!, out var picture, "mod");
                 modCards.Controls.Add(card);
-                iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate));
+                iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate, hit?["project_id"]?.ToString()));
             }
 
             modFeedOffset += hits.Count;
@@ -2218,6 +3965,296 @@ internal sealed class MainForm : Form
         }
     }
 
+    string RequireCurseForgeApiKey()
+    {
+        return curseForgeApiKeyStore.ReadKey()
+            ?? throw new InvalidOperationException(
+                "CurseForge API key не настроен. Открой Настройки → CurseForge API и добавь свой одобренный ключ.");
+    }
+
+    async Task LoadCurseForgeModFeedAsync(bool reset)
+    {
+        if (curseForgeModFeedLoading) return;
+        curseForgeModFeedLoading = true;
+        try
+        {
+            var apiKey = RequireCurseForgeApiKey();
+            var selectedGameVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            status.Text = curseForgeModFeedOffset == 0
+                ? "Загружаю моды CurseForge…"
+                : "Загружаю следующую страницу CurseForge…";
+
+            var hits = await curseForgeApi.SearchAsync(
+                apiKey,
+                modFeedQuery,
+                modpacks: false,
+                selectedGameVersion,
+                settings.ModLoader,
+                curseForgeModFeedOffset,
+                24,
+                modFeedSort switch { "newest" => 11, "updated" => 3, _ => 2 });
+
+            if (reset) DisposeChildControls(modCards);
+            using var gate = new SemaphoreSlim(4);
+            var iconTasks = new List<Task>();
+            foreach (var node in hits)
+            {
+                if (node is not JsonObject project) continue;
+                var card = CreateCurseForgeProjectCard(project, modpack: false, out var picture);
+                modCards.Controls.Add(card);
+                iconTasks.Add(LoadCurseForgeIconAsync(picture, project["logo"]?["url"]?.ToString(), project["screenshots"] as JsonArray, project["id"]?.ToString() ?? "unknown", gate));
+            }
+
+            curseForgeModFeedOffset += hits.Count;
+            await Task.WhenAll(iconTasks);
+            status.Text = hits.Count == 0
+                ? "Больше модов CurseForge не найдено"
+                : "Показано модов CurseForge: " + curseForgeModFeedOffset;
+        }
+        catch (Exception ex)
+        {
+            Fail("Не удалось загрузить каталог модов CurseForge", ex);
+        }
+        finally
+        {
+            curseForgeModFeedLoading = false;
+        }
+    }
+
+    static string ReadCurseForgeSha1(JsonObject file)
+    {
+        var hashes = file["hashes"] as JsonArray
+            ?? throw new InvalidDataException("CurseForge не вернул хеши файла.");
+        foreach (var item in hashes)
+        {
+            if (item?["algo"]?.ToString() != "1") continue;
+            var value = item["value"]?.ToString();
+            if (!string.IsNullOrWhiteSpace(value) && value.Length == 40 && value.All(Uri.IsHexDigit))
+                return value;
+        }
+        throw new InvalidDataException("У файла CurseForge отсутствует SHA-1.");
+    }
+
+    async Task<JsonObject> SelectCurseForgeFileAsync(
+        string apiKey,
+        int modId,
+        string gameVersion,
+        string loader,
+        string requiredExtension)
+    {
+        var files = await curseForgeApi.GetModFilesAsync(
+            apiKey, modId, gameVersion, loader, pageSize: 50);
+        var candidates = files
+            .OfType<JsonObject>()
+            .Where(file => file["isAvailable"]?.ToString() == "true")
+            .Where(file => string.Equals(
+                Path.GetExtension(file["fileName"]?.ToString() ?? ""),
+                requiredExtension,
+                StringComparison.OrdinalIgnoreCase))
+            .Where(file => file["isServerPack"]?.ToString() != "true")
+            .OrderBy(file => file["releaseType"]?.ToString() == "1" ? 0 : 1)
+            .ThenByDescending(file =>
+                DateTimeOffset.TryParse(
+                    file["fileDate"]?.ToString(),
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal,
+                    out var date) ? date : DateTimeOffset.MinValue)
+            .ToList();
+
+        if (candidates.Count == 0)
+            throw new InvalidOperationException(
+                "CurseForge не опубликовал доступный " + requiredExtension +
+                " для Minecraft " + gameVersion + " и загрузчика " + loader + ".");
+
+        var fileId = int.TryParse(candidates[0]["id"]?.ToString(), out var id) ? id : 0;
+        if (fileId <= 0)
+            throw new InvalidDataException("CurseForge вернул некорректный file ID.");
+
+        var detail = await curseForgeApi.GetModFileAsync(apiKey, modId, fileId);
+        if (detail["isAvailable"]?.ToString() != "true")
+            throw new InvalidOperationException("Выбранный файл CurseForge больше недоступен.");
+        return detail;
+    }
+
+    async Task DownloadCurseForgeModAsync(int modId, string title)
+    {
+        if (modId <= 0) return;
+
+        string? stagingDirectory = null;
+        try
+        {
+            SaveSettings();
+            ResolveActiveInstance();
+            if (settings.ModLoader == "vanilla")
+                throw new InvalidOperationException("Для установки модов выбери Fabric, Forge, NeoForge или Quilt.");
+
+            var apiKey = RequireCurseForgeApiKey();
+            var game = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
+            var installPlan = new List<(int ModId, JsonObject File, string Title)>();
+            var pending = new Queue<(int ModId, string Title)>();
+            var visited = new HashSet<int>();
+            pending.Enqueue((modId, title));
+
+            while (pending.Count > 0)
+            {
+                if (installPlan.Count >= 32)
+                    throw new InvalidDataException("В графе зависимостей CurseForge больше 32 файлов; установка остановлена для проверки.");
+
+                var item = pending.Dequeue();
+                if (!visited.Add(item.ModId)) continue;
+
+                var selectedFile = await SelectCurseForgeFileAsync(
+                    apiKey, item.ModId, game, settings.ModLoader, ".jar");
+                installPlan.Add((item.ModId, selectedFile, item.Title));
+
+                var dependencies = selectedFile["dependencies"] as JsonArray ?? new JsonArray();
+                foreach (var dependency in dependencies)
+                {
+                    if (dependency?["relationType"]?.ToString() != "3")
+                        continue;
+
+                    var dependencyModId = int.TryParse(dependency["modId"]?.ToString(), out var depId)
+                        ? depId : 0;
+                    if (dependencyModId > 0 && !visited.Contains(dependencyModId))
+                    {
+                        var dependencyName = "Обязательная зависимость #" + dependencyModId;
+                        pending.Enqueue((dependencyModId, dependencyName));
+                    }
+                }
+            }
+
+            var plannedDownloads = new List<(string FileName, long Length, string Sha1, Uri Url, string Title)>();
+            var plannedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in installPlan)
+            {
+                var fileName = item.File["fileName"]?.ToString() ?? "";
+                if (string.IsNullOrWhiteSpace(fileName) ||
+                    fileName.Length > 180 ||
+                    fileName is "." or ".." ||
+                    !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal) ||
+                    fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                    !fileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("CurseForge вернул некорректное имя JAR.");
+
+                if (File.Exists(Path.Combine(modsDirectory, fileName)))
+                {
+                    WriteLog("Файл уже существует, не перезаписываю: " + fileName);
+                    continue;
+                }
+
+                if (!plannedNames.Add(fileName))
+                    throw new InvalidDataException(
+                        "Два файла CurseForge в этом наборе имеют одинаковое имя: " + fileName);
+
+                var length = long.TryParse(item.File["fileLength"]?.ToString(), out var size) ? size : 0;
+                var sha1 = ReadCurseForgeSha1(item.File);
+                var fileId = int.TryParse(item.File["id"]?.ToString(), out var parsedFileId) ? parsedFileId : 0;
+                if (length is <= 0 or > 250L * 1024 * 1024 || fileId <= 0)
+                    throw new InvalidDataException("У файла CurseForge некорректный размер или ID.");
+
+                var downloadUri = await curseForgeApi.GetDownloadUrlAsync(apiKey, item.ModId, fileId);
+                plannedDownloads.Add((fileName, length, sha1, downloadUri, item.Title));
+            }
+
+            if (plannedDownloads.Count == 0)
+            {
+                status.Text = "Все выбранные файлы CurseForge уже находятся в папке mods.";
+                return;
+            }
+
+            var summary = string.Join(
+                Environment.NewLine,
+                plannedDownloads.Select(item => "• " + item.Title + " — " + item.FileName));
+
+            var approval = MessageBox.Show(
+                "Будут установлены файлы CurseForge:" + Environment.NewLine + summary +
+                Environment.NewLine + Environment.NewLine +
+                "Minecraft: " + game + "\nЗагрузчик: " + settings.ModLoader +
+                "\nПроверка файлов: SHA-1 из официального API." +
+                "\nСначала все файлы будут проверены во временной папке; затем перенесены в mods." +
+                "\nПапка: активный изолированный экземпляр." +
+                "\n\nПродолжить?",
+                "Установка мода CurseForge",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+            if (approval != DialogResult.Yes) return;
+
+            Directory.CreateDirectory(modsDirectory);
+            stagingDirectory = Path.Combine(
+                settings.GameDirectory,
+                ".novacraft-curseforge-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(stagingDirectory);
+
+            SetBusy(true, "Загружаю и проверяю файлы CurseForge…");
+            var completed = 0;
+            foreach (var item in plannedDownloads)
+            {
+                status.Text = $"Проверяю CurseForge: {completed + 1}/{plannedDownloads.Count} — {item.FileName}";
+                await CurseForgePackService.DownloadFileAsync(
+                    curseForgeDownloadHttp,
+                    apiKey,
+                    item.Url,
+                    stagingDirectory,
+                    item.FileName,
+                    item.Length,
+                    item.Sha1);
+                completed++;
+            }
+
+            // Commit the verified set only after every download is present and has a matching SHA-1.
+            // If a move fails, remove only the JARs created by this operation.
+            var committedFiles = new List<string>();
+            try
+            {
+                foreach (var item in plannedDownloads)
+                {
+                    var stagedPath = Path.Combine(stagingDirectory, item.FileName);
+                    var destination = Path.Combine(modsDirectory, item.FileName);
+                    File.Move(stagedPath, destination, overwrite: false);
+                    committedFiles.Add(destination);
+                }
+            }
+            catch
+            {
+                foreach (var path in committedFiles)
+                {
+                    try
+                    {
+                        if (File.Exists(path))
+                            File.Delete(path);
+                    }
+                    catch (Exception rollbackError)
+                    {
+                        WriteLog("Не удалось откатить CurseForge JAR " + Path.GetFileName(path) + ": " + rollbackError.Message);
+                    }
+                }
+                throw;
+            }
+
+            foreach (var item in plannedDownloads)
+                WriteLog("Установлен и проверен CurseForge JAR: " + item.FileName);
+
+            status.Text = "Все файлы CurseForge и обязательные зависимости установлены.";
+        }
+        catch (Exception ex)
+        {
+            Fail("Не удалось установить мод CurseForge", ex);
+        }
+        finally
+        {
+            SetBusy(false);
+            if (!string.IsNullOrWhiteSpace(stagingDirectory) && Directory.Exists(stagingDirectory))
+            {
+                try { Directory.Delete(stagingDirectory, recursive: true); }
+                catch (Exception cleanupError)
+                {
+                    WriteLog("Не удалось удалить временную папку CurseForge: " + cleanupError.Message);
+                }
+            }
+        }
+    }
+
     async Task SearchModsAsync(string query) => await SearchProjectsAsync(query, "mod", modCards);
 
     async Task SearchProjectsAsync(string query, string projectType, FlowLayoutPanel target)
@@ -2232,6 +4269,7 @@ internal sealed class MainForm : Form
                 var loaderFacet = settings.ModLoader switch
                 {
                     "forge" => "categories:forge",
+                    "neoforge" => "categories:neoforge",
                     "quilt" => "categories:quilt",
                     _ => "categories:fabric"
                 };
@@ -2245,14 +4283,14 @@ internal sealed class MainForm : Form
             var root = JsonNode.Parse(await http.GetStringAsync(url));
             var hits = (root?["hits"]?.AsArray() ?? new JsonArray()).ToList();
             target.SuspendLayout();
-            target.Controls.Clear();
+            DisposeChildControls(target);
             using var gate = new SemaphoreSlim(3);
             var iconTasks = new List<Task>();
             foreach (var hit in hits)
             {
                 var card = CreateProjectCard(hit!, out var picture, projectType);
                 target.Controls.Add(card);
-                iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate));
+                iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate, hit?["project_id"]?.ToString()));
             }
             target.ResumeLayout();
             await Task.WhenAll(iconTasks);
@@ -2261,10 +4299,521 @@ internal sealed class MainForm : Form
         catch (Exception ex) { Fail("Каталог Modrinth недоступен", ex); }
     }
 
+    async Task<BuildProfile?> ChooseAndImportCurseForgePackAsync()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Выбери CurseForge modpack",
+            Filter = "CurseForge modpack (*.zip)|*.zip",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return null;
+        return await ImportCurseForgePackFileAsync(dialog.FileName);
+    }
+
+    async Task<BuildProfile?> ImportCurseForgePackFileAsync(string archivePath)
+    {
+        var apiKey = RequireCurseForgeApiKey();
+        var metadata = CurseForgePackService.Inspect(archivePath);
+        var details = "Сборка: " + metadata.Name +
+                      "\nMinecraft: " + metadata.MinecraftVersion +
+                      "\nЗагрузчик: " + LoaderIds.ToDisplay(metadata.Loader) +
+                      (string.IsNullOrWhiteSpace(metadata.LoaderVersion) ? "" : " " + metadata.LoaderVersion) +
+                      "\nОбязательные файлы: " + metadata.RequiredFiles +
+                      "\nНеобязательные файлы: " + metadata.OptionalFiles;
+
+        var includeOptional = false;
+        if (metadata.OptionalFiles > 0)
+        {
+            var choice = MessageBox.Show(
+                details + "\n\nДобавить необязательные файлы?\nДа — добавить, Нет — пропустить, Отмена — отменить импорт.",
+                "Проверка CurseForge ZIP",
+                MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Information);
+            if (choice == DialogResult.Cancel)
+                return null;
+            includeOptional = choice == DialogResult.Yes;
+        }
+        else
+        {
+            var choice = MessageBox.Show(
+                details + "\n\nСоздать отдельный экземпляр и импортировать сборку?",
+                "Проверка CurseForge ZIP",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information);
+            if (choice != DialogResult.Yes)
+                return null;
+        }
+
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var instanceStore = new InstanceStore(root);
+        var instance = instanceStore.Create(
+            metadata.Name,
+            metadata.MinecraftVersion,
+            metadata.Loader,
+            metadata.LoaderVersion);
+
+        try
+        {
+            SetBusy(true, "Импортирую сборку CurseForge…");
+            var progress = new Progress<CurseForgePackProgress>(item =>
+            {
+                status.Text = item.Total > 0
+                    ? item.Stage + " — " + item.Completed + "/" + item.Total
+                    : item.Stage;
+            });
+            var result = await CurseForgePackService.ImportAsync(
+                curseForgeApi,
+                curseForgeDownloadHttp,
+                apiKey,
+                archivePath,
+                instanceStore.GameDir(instance),
+                includeOptional,
+                progress);
+
+            WriteLog(
+                $"CurseForge-сборка импортирована: {metadata.Name}; файлов {result.InstalledFiles}; " +
+                $"optional пропущено {result.SkippedOptionalFiles}; overrides {result.CopiedOverrideFiles}.");
+
+            return new BuildProfile
+            {
+                Id = instance.Id,
+                Name = metadata.Name,
+                MinecraftVersion = metadata.MinecraftVersion,
+                Loader = metadata.Loader,
+                LoaderVersion = metadata.LoaderVersion,
+                GameDirectory = instanceStore.GameDir(instance),
+                MaximumRamMb = settings.MaximumRamMb,
+                FpsBoost = false
+            };
+        }
+        catch
+        {
+            instanceStore.Delete(instance.Id);
+            throw;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    async Task DownloadAndImportCurseForgePackAsync(int modId, string title)
+    {
+        string? temporaryDirectory = null;
+        string? archivePath = null;
+        try
+        {
+            SaveSettings();
+            ResolveActiveInstance();
+            var apiKey = RequireCurseForgeApiKey();
+            var game = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            var file = await SelectCurseForgeFileAsync(apiKey, modId, game, settings.ModLoader, ".zip");
+            var fileName = file["fileName"]?.ToString() ?? "";
+            var length = long.TryParse(file["fileLength"]?.ToString(), out var size) ? size : 0;
+            var sha1 = ReadCurseForgeSha1(file);
+            var fileId = int.Parse(file["id"]!.ToString());
+            var downloadUri = await curseForgeApi.GetDownloadUrlAsync(apiKey, modId, fileId);
+
+            var approval = MessageBox.Show(
+                "Сборка: " + title +
+                "\nФайл: " + fileName +
+                "\nMinecraft: " + game +
+                "\nЗагрузчик: " + settings.ModLoader +
+                "\nИсточник: CurseForge API + edge.forgecdn.net" +
+                "\nПроверка: SHA-1." +
+                "\nБудет создана отдельная папка Minecraft." +
+                "\n\nСкачать и импортировать сборку?",
+                "Установка сборки CurseForge",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information);
+            if (approval != DialogResult.Yes) return;
+
+            temporaryDirectory = Path.Combine(Path.GetTempPath(), "NovaCraft-CurseForge-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temporaryDirectory);
+            archivePath = Path.Combine(temporaryDirectory, "modpack.zip");
+            SetBusy(true, "Загружаю CurseForge modpack…");
+            await CurseForgePackService.DownloadFileAsync(
+                curseForgeDownloadHttp,
+                apiKey,
+                downloadUri,
+                temporaryDirectory,
+                "modpack.zip",
+                length,
+                sha1);
+
+            var imported = await ImportCurseForgePackFileAsync(archivePath);
+            if (imported is null) return;
+            SaveImportedBuild(imported);
+            RefreshBuildsTab();
+            ShowCatalogBuilds();
+            status.Text = "CurseForge-сборка импортирована: " + imported.Name;
+        }
+        catch (Exception ex)
+        {
+            Fail("Не удалось установить сборку CurseForge", ex);
+        }
+        finally
+        {
+            SetBusy(false);
+            if (!string.IsNullOrWhiteSpace(temporaryDirectory) && Directory.Exists(temporaryDirectory))
+            {
+                try { Directory.Delete(temporaryDirectory, recursive: true); }
+                catch (Exception ex) { WriteLog("Не удалось удалить временный CurseForge ZIP: " + ex.Message); }
+            }
+        }
+    }
+
+    async Task<BuildProfile?> ChooseAndImportMrpackAsync()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Выбери сборку Modrinth",
+            Filter = "Modrinth modpack (*.mrpack)|*.mrpack",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return null;
+
+        return await ImportMrpackFileAsync(dialog.FileName);
+    }
+
+    async Task<BuildProfile?> ImportMrpackFileAsync(string archivePath)
+    {
+        var metadata = MrpackService.Inspect(archivePath);
+        var details = "Сборка: " + metadata.Name +
+                      "\nMinecraft: " + metadata.MinecraftVersion +
+                      "\nЗагрузчик: " + LoaderIds.ToDisplay(metadata.Loader) +
+                      (string.IsNullOrWhiteSpace(metadata.LoaderVersion) ? "" : " " + metadata.LoaderVersion) +
+                      "\nОбязательных файлов: " + metadata.RequiredFiles +
+                      "\nНеобязательных файлов: " + metadata.OptionalFiles +
+                      "\nНеподдерживаемых файлов: " + metadata.UnsupportedFiles;
+
+        bool includeOptional = false;
+        if (metadata.OptionalFiles > 0)
+        {
+            var choice = MessageBox.Show(
+                details + "\n\nДобавить необязательные клиентские файлы?\nДа — добавить, Нет — пропустить, Отмена — отменить импорт.",
+                "Проверка .mrpack",
+                MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Information);
+            if (choice == DialogResult.Cancel)
+                return null;
+            includeOptional = choice == DialogResult.Yes;
+        }
+        else
+        {
+            var approval = MessageBox.Show(
+                details + "\n\nСоздать отдельный экземпляр и импортировать эту сборку?",
+                "Проверка .mrpack",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information);
+            if (approval != DialogResult.Yes)
+                return null;
+        }
+
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var instanceStore = new InstanceStore(root);
+        var instance = instanceStore.Create(
+            metadata.Name,
+            metadata.MinecraftVersion,
+            metadata.Loader,
+            metadata.LoaderVersion);
+
+        try
+        {
+            SetBusy(true, "Создаю отдельный экземпляр для " + metadata.Name + "…");
+            var progress = new Progress<MrpackProgress>(item =>
+            {
+                status.Text = item.Total > 0
+                    ? item.Stage + " — " + item.Completed + "/" + item.Total
+                    : item.Stage;
+            });
+
+            var result = await MrpackService.ImportAsync(
+                http,
+                archivePath,
+                instanceStore.GameDir(instance),
+                includeOptional,
+                progress);
+
+            WriteLog(
+                $"Импорт .mrpack завершён: {metadata.Name}; файлов установлено {result.InstalledFiles}; " +
+                $"необязательных пропущено {result.SkippedOptionalFiles}; неподдерживаемых {result.SkippedUnsupportedFiles}.");
+
+            return new BuildProfile
+            {
+                Id = instance.Id,
+                Name = metadata.Name,
+                MinecraftVersion = metadata.MinecraftVersion,
+                Loader = metadata.Loader,
+                LoaderVersion = metadata.LoaderVersion,
+                GameDirectory = instanceStore.GameDir(instance),
+                MaximumRamMb = settings.MaximumRamMb,
+                FpsBoost = false
+            };
+        }
+        catch
+        {
+            // This instance belongs to this failed import only; existing build folders are never touched.
+            instanceStore.Delete(instance.Id);
+            throw;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    void SaveImportedBuild(BuildProfile build)
+    {
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var store = new BuildProfileStore(Path.Combine(root, "builds.json"));
+        var builds = store.Load().ToList();
+        store.Add(builds, build);
+        store.Save(builds);
+    }
+
+    void RefreshBuildsTab()
+    {
+        if (navigationPages.Count < 2)
+            return;
+
+        var tabs = navigationPages[1].Controls.Find("HubTabs", true)
+            .OfType<TabControl>()
+            .FirstOrDefault();
+        if (tabs is null)
+            return;
+
+        var oldPage = tabs.TabPages.Cast<TabPage>()
+            .FirstOrDefault(page => page.Text == "Мои сборки");
+        if (oldPage is null || oldPage.Tag is Func<TabPage>)
+            return;
+
+        var index = tabs.TabPages.IndexOf(oldPage);
+        var wasSelected = tabs.SelectedIndex == index;
+        var replacement = BuildsPage();
+        replacement.Text = oldPage.Text;
+        replacement.Dock = DockStyle.Fill;
+
+        tabs.TabPages.RemoveAt(index);
+        oldPage.Dispose();
+        tabs.TabPages.Insert(index, replacement);
+        if (wasSelected)
+            tabs.SelectedIndex = index;
+    }
+
+    async Task ExportBuildMrpackAsync(BuildProfile build)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+
+        var loaderVersion = build.LoaderVersion;
+        if (string.IsNullOrWhiteSpace(loaderVersion) && build.Loader != "vanilla")
+        {
+            var root = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NovaCraft");
+            loaderVersion = new InstanceStore(root).Load(build.Id)?.LoaderVersion;
+        }
+
+        if (build.Loader != "vanilla" && string.IsNullOrWhiteSpace(loaderVersion))
+        {
+            throw new InvalidOperationException(
+                "Точная версия загрузчика этой сборки не записана. Сначала установи и запусти её из NovaCraft, чтобы сохранить точную версию.");
+        }
+
+        var safeName = string.Join("-", build.Name.Split(
+            Path.GetInvalidFileNameChars(),
+            StringSplitOptions.RemoveEmptyEntries));
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Экспорт сборки Modrinth",
+            Filter = "Modrinth modpack (*.mrpack)|*.mrpack",
+            FileName = (string.IsNullOrWhiteSpace(safeName) ? "NovaCraft-Pack" : safeName) + ".mrpack",
+            AddExtension = true,
+            DefaultExt = "mrpack",
+            OverwritePrompt = true
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        try
+        {
+            SetBusy(true, "Экспортирую сборку в .mrpack…");
+            var progress = new Progress<MrpackProgress>(item =>
+            {
+                status.Text = item.Total > 0
+                    ? item.Stage + " — " + item.Completed + "/" + item.Total
+                    : item.Stage;
+            });
+            await MrpackService.ExportAsync(
+                build.GameDirectory,
+                dialog.FileName,
+                build.Name,
+                build.MinecraftVersion,
+                build.Loader,
+                loaderVersion ?? "",
+                progress);
+            status.Text = "Сборка экспортирована: " + Path.GetFileName(dialog.FileName);
+            WriteLog("Экспорт .mrpack: " + dialog.FileName);
+            MessageBox.Show(
+                "Сборка экспортирована.\n\n" + dialog.FileName,
+                "NovaCraft",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    async Task DownloadAndImportModrinthPackAsync(string projectId, string title)
+    {
+        string? downloadPath = null;
+        try
+        {
+            var game = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            if (string.IsNullOrWhiteSpace(game))
+                throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+            status.Text = "Ищу совместимые версии модпака Modrinth…";
+            var gameFilter = Uri.EscapeDataString(JsonSerializer.Serialize(new[] { game }));
+            var endpoint = "https://api.modrinth.com/v2/project/" +
+                           Uri.EscapeDataString(projectId) +
+                           "/version?game_versions=" + gameFilter;
+
+            using var response = await http.GetAsync(endpoint, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+            var jsonBytes = await ReadBoundedContentAsync(response.Content, 8 * 1024 * 1024);
+            var versionNodes = JsonNode.Parse(jsonBytes)?.AsArray()
+                ?? throw new InvalidDataException("Modrinth вернул некорректный список версий модпака.");
+
+            var compatible = versionNodes
+                .Where(item => item?["game_versions"]?.AsArray().Any(entry =>
+                    string.Equals(entry?.ToString(), game, StringComparison.OrdinalIgnoreCase)) == true)
+                .Select(item => new
+                {
+                    Node = item!,
+                    PackFiles = (item?["files"]?.AsArray() ?? new JsonArray())
+                        .Where(file => file?["filename"]?.ToString().EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase) == true)
+                        .ToList()
+                })
+                .Where(item => item.PackFiles.Count > 0)
+                .ToList();
+
+            if (compatible.Count == 0)
+                throw new InvalidOperationException(
+                    "Для Minecraft " + game + " Modrinth не опубликовал совместимую .mrpack-версию этого проекта.");
+
+            var chosen = compatible
+                .OrderBy(item => string.Equals(item.Node["version_type"]?.ToString(), "release", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ThenByDescending(item =>
+                    DateTimeOffset.TryParse(
+                        item.Node["date_published"]?.ToString(),
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal,
+                        out var date)
+                        ? date
+                        : DateTimeOffset.MinValue)
+                .First();
+
+            var packFile = chosen.PackFiles.FirstOrDefault(file => file?["primary"]?.GetValue<bool>() == true)
+                           ?? chosen.PackFiles[0];
+            var sourceUrl = packFile?["url"]?.ToString()
+                ?? throw new InvalidDataException("У .mrpack-файла отсутствует ссылка.");
+
+            if (!Uri.TryCreate(sourceUrl, UriKind.Absolute, out var sourceUri) ||
+                sourceUri.Scheme != Uri.UriSchemeHttps ||
+                !string.IsNullOrEmpty(sourceUri.UserInfo) ||
+                !sourceUri.Host.Equals("cdn.modrinth.com", StringComparison.OrdinalIgnoreCase))
+                throw new SecurityException("Ссылка .mrpack не относится к официальному CDN Modrinth.");
+
+            var expectedSha512 = packFile?["hashes"]?["sha512"]?.ToString();
+            if (string.IsNullOrWhiteSpace(expectedSha512) ||
+                expectedSha512.Length != 128 ||
+                !expectedSha512.All(Uri.IsHexDigit))
+                throw new InvalidDataException("У .mrpack-файла отсутствует корректный SHA-512.");
+
+            var versionType = chosen.Node["version_type"]?.ToString() ?? "unknown";
+            var versionNumber = chosen.Node["version_number"]?.ToString() ?? "unknown";
+            var originalFilename = packFile?["filename"]?.ToString() ?? "pack.mrpack";
+            var approval = MessageBox.Show(
+                "Проект: " + title +
+                "\nВерсия пакета: " + versionNumber +
+                "\nТип публикации: " + versionType +
+                "\nMinecraft: " + game +
+                "\nФайл: " + originalFilename +
+                "\nИсточник: официальный Modrinth CDN" +
+                "\nПроверка: SHA-512.\n\nСкачать и импортировать как отдельную сборку?",
+                "Установка Modrinth-сборки",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information);
+            if (approval != DialogResult.Yes)
+                return;
+
+            var root = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NovaCraft");
+            var downloadDirectory = Path.Combine(root, "cache", "mrpack-downloads");
+            var uniqueFilename = projectId + "-" + Guid.NewGuid().ToString("N") + ".mrpack";
+
+            SetBusy(true, "Загружаю модпак…");
+            var downloadProgress = new Progress<double>(value =>
+                status.Text = "Загрузка модпака: " + Math.Round(value * 100) + "%");
+
+            downloadPath = await DownloadService.DownloadVerifiedAsync(
+                http,
+                sourceUri,
+                expectedSha512,
+                downloadDirectory,
+                uniqueFilename,
+                new[] { ".mrpack" },
+                1024L * 1024 * 1024,
+                downloadProgress,
+                CancellationToken.None,
+                _ => true);
+
+            var imported = await ImportMrpackFileAsync(downloadPath);
+            if (imported is null)
+                return;
+
+            SaveImportedBuild(imported);
+            RefreshBuildsTab();
+            ShowCatalogBuilds();
+            status.Text = "Модпак импортирован в отдельную сборку: " + imported.Name;
+        }
+        catch (Exception ex)
+        {
+            Fail("Не удалось установить модпак Modrinth", ex);
+        }
+        finally
+        {
+            SetBusy(false);
+            if (downloadPath is not null && File.Exists(downloadPath))
+            {
+                try { File.Delete(downloadPath); }
+                catch (Exception ex) { WriteLog("Не удалось удалить временный .mrpack: " + ex.Message); }
+            }
+        }
+    }
+
     async Task DownloadCatalogArchiveAsync(string projectId, string title, string projectType, string? worldDirectory = null)
     {
         try
         {
+            SaveSettings();
+            ResolveActiveInstance();
             var game = version.SelectedItem?.ToString()
                 ?? throw new InvalidOperationException("Сначала выбери версию Minecraft на главной странице.");
             status.Text = "Получение версии проекта…";
@@ -2327,6 +4876,8 @@ internal sealed class MainForm : Form
         if (string.IsNullOrWhiteSpace(selectedModProject)) return;
         try
         {
+            SaveSettings();
+            ResolveActiveInstance();
             if (settings.ModLoader == "vanilla")
                 throw new InvalidOperationException("Для установки модов выбери Fabric, Quilt или Forge.");
             var game = version.SelectedItem?.ToString() ?? throw new InvalidOperationException("Сначала выбери версию Minecraft.");
@@ -2428,9 +4979,28 @@ internal sealed class MainForm : Form
         settings.Username = activeProfile.Username;
         settings.MaximumRamMb = (int)ram.Value;
         settings.FpsBoost = boost.Checked;
-        settings.GameDirectory = gameDir.Text.Trim();
+        var requestedGameDirectory = Path.GetFullPath(gameDir.Text.Trim());
+        if (!string.IsNullOrWhiteSpace(settings.ActiveBuildId))
+        {
+            var currentBuildStore = new BuildProfileStore(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NovaCraft", "builds.json"));
+            var currentBuild = currentBuildStore.Load().FirstOrDefault(x =>
+                string.Equals(x.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase));
+            if (currentBuild is not null &&
+                !string.IsNullOrWhiteSpace(currentBuild.GameDirectory) &&
+                !string.Equals(
+                    Path.GetFullPath(currentBuild.GameDirectory),
+                    requestedGameDirectory,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                // An explicit folder change detaches the old build selection.
+                settings.ActiveBuildId = "";
+            }
+        }
+        settings.GameDirectory = requestedGameDirectory;
         settings.LastVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
-        settings.ModLoader = gameLoader.SelectedItem?.ToString() switch { "Forge" => "forge", "Quilt" => "quilt", "Vanilla" => "vanilla", _ => "fabric" };
+        settings.ModLoader = gameLoader.SelectedItem?.ToString() switch { "Forge" => "forge", "NeoForge" => "neoforge", "Quilt" => "quilt", "Vanilla" => "vanilla", _ => "fabric" };
         settings.ScreenWidth = (int)(widthInput?.Value ?? settings.ScreenWidth);
         settings.ScreenHeight = (int)(heightInput?.Value ?? settings.ScreenHeight);
         settings.FullScreen = fullScreenInput?.Checked ?? settings.FullScreen;
@@ -2443,19 +5013,122 @@ internal sealed class MainForm : Form
         status.Text = "Настройки сохранены";
     }
 
+    InstanceInfo ResolveActiveInstance()
+    {
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var instanceStore = new InstanceStore(root);
+        var selectedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+        var selectedLoader = LoaderIds.Normalize(settings.ModLoader);
+
+        if (string.IsNullOrWhiteSpace(selectedVersion))
+            throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+        var buildStore = new BuildProfileStore(Path.Combine(root, "builds.json"));
+        var builds = buildStore.Load().ToList();
+        var activeBuild = string.IsNullOrWhiteSpace(settings.ActiveBuildId)
+            ? null
+            : builds.FirstOrDefault(x => string.Equals(
+                x.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase));
+
+        if (activeBuild is not null &&
+            string.Equals(activeBuild.MinecraftVersion, selectedVersion, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(LoaderIds.Normalize(activeBuild.Loader), selectedLoader, StringComparison.Ordinal))
+        {
+            var instance = instanceStore.Load(activeBuild.Id);
+            if (instance is null)
+            {
+                instance = new InstanceInfo
+                {
+                    Id = activeBuild.Id,
+                    Name = activeBuild.Name,
+                    MinecraftVersion = activeBuild.MinecraftVersion,
+                    Loader = LoaderIds.Normalize(activeBuild.Loader),
+                    UsesSharedStorage = true
+                };
+                instanceStore.Save(instance);
+            }
+            else if (!InstanceStore.Matches(instance, activeBuild.MinecraftVersion, activeBuild.Loader))
+            {
+                throw new InvalidDataException("Профиль сборки и его экземпляр Minecraft не совпадают.");
+            }
+
+            var instanceDirectory = instanceStore.GameDir(instance);
+            if (!string.Equals(activeBuild.GameDirectory, instanceDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                activeBuild.GameDirectory = instanceDirectory;
+                buildStore.Save(builds);
+            }
+
+            settings.ActiveInstanceId = instance.Id;
+            settings.GameDirectory = instanceDirectory;
+            gameDir.Text = instanceDirectory;
+            SettingsService.Save(settings);
+            return instance;
+        }
+
+        // A manual version/loader change detaches the previous build and chooses
+        // a matching instance, preventing different mod loaders from sharing mods/config/saves.
+        settings.ActiveBuildId = "";
+
+        // Adopt a pre-instance non-empty folder without moving or deleting user data.
+        InstanceInfo? legacy = null;
+        var requestedDirectory = Path.GetFullPath(settings.GameDirectory);
+        var defaultDirectory = Path.GetFullPath(Path.Combine(root, "minecraft"));
+        var isDefaultEmptyDirectory =
+            string.Equals(requestedDirectory, defaultDirectory, StringComparison.OrdinalIgnoreCase) &&
+            Directory.Exists(requestedDirectory) &&
+            !Directory.EnumerateFileSystemEntries(requestedDirectory).Any();
+
+        // Preserve the shared-storage default for a fresh installation, but honour
+        // a user-selected external folder even when it is currently empty.
+        if (!isDefaultEmptyDirectory)
+            legacy = instanceStore.MigrateLegacy(
+                requestedDirectory, selectedVersion, selectedLoader);
+        var resolved = legacy ?? instanceStore.Resolve(
+            settings.ActiveInstanceId, selectedVersion, selectedLoader);
+        instanceStore.EnsureSaved(resolved);
+
+        var resolvedDirectory = instanceStore.GameDir(resolved);
+        if (!string.Equals(settings.GameDirectory, resolvedDirectory, StringComparison.OrdinalIgnoreCase))
+            launcher = null;
+
+        settings.ActiveInstanceId = resolved.Id;
+        settings.GameDirectory = resolvedDirectory;
+        gameDir.Text = resolvedDirectory;
+        SettingsService.Save(settings);
+        return resolved;
+    }
+
+    MinecraftPath GetMinecraftPath()
+    {
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var store = new InstanceStore(root);
+        return store.CreateMinecraftPath(ResolveActiveInstance());
+    }
+
     MinecraftLauncher GetLauncher()
     {
         if (launcher != null) return launcher;
-
-        if (string.IsNullOrWhiteSpace(settings.GameDirectory))
-            throw new InvalidOperationException("Не выбрана папка Minecraft.");
-
-        Directory.CreateDirectory(settings.GameDirectory);
-        launcher = new MinecraftLauncher(new MinecraftPath(settings.GameDirectory));
+        launcher = new MinecraftLauncher(GetMinecraftPath());
         return launcher;
     }
 
-    void SetBusy(bool busy,string? message=null){play.Enabled=!busy;install.Enabled=!busy;Cursor=busy?Cursors.WaitCursor:Cursors.Default;if(message!=null)status.Text=message;}
+    void SetBusy(bool busy, string? message = null)
+    {
+        play.Enabled = !busy;
+        install.Enabled = !busy;
+
+        if (homeQuickPlay is { IsDisposed: false })
+            homeQuickPlay.Enabled = !busy;
+
+        Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
+        if (message != null)
+            status.Text = message;
+    }
     bool IsKnownLaunchError(Exception ex)
     {
         var message = ex.ToString();
@@ -2584,7 +5257,7 @@ static class SettingsService
             loaded.MaximumRamMb = Math.Clamp(loaded.MaximumRamMb, 1024, 8192);
             loaded.ScreenWidth = Math.Clamp(loaded.ScreenWidth, 800, 3840);
             loaded.ScreenHeight = Math.Clamp(loaded.ScreenHeight, 600, 2160);
-            if (loaded.ModLoader is not ("vanilla" or "fabric" or "forge" or "quilt"))
+            if (loaded.ModLoader is not ("vanilla" or "fabric" or "forge" or "quilt" or "neoforge"))
                 loaded.ModLoader = "fabric";
             if (string.IsNullOrWhiteSpace(loaded.Username))
                 loaded.Username = "NovaPlayer";

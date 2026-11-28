@@ -1,0 +1,247 @@
+using NovaCraft.Services;
+using System.Text.Json;
+
+namespace NovaCraft.Builds;
+
+public sealed class BuildProfileStore
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    private readonly string filePath;
+
+    public BuildProfileStore(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            throw new ArgumentException("Path is required.", nameof(filePath));
+
+        this.filePath = Path.GetFullPath(filePath);
+    }
+
+    public IReadOnlyList<BuildProfile> Load()
+    {
+        if (!File.Exists(filePath))
+            return Array.Empty<BuildProfile>();
+
+        try
+        {
+            var json = File.ReadAllText(filePath);
+            var builds = JsonSerializer.Deserialize<List<BuildProfile>>(json, JsonOptions);
+            return builds ?? new List<BuildProfile>();
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"Build profile file is invalid: {filePath}", ex);
+        }
+    }
+
+    public void Save(IEnumerable<BuildProfile> builds)
+    {
+        ArgumentNullException.ThrowIfNull(builds);
+
+        var normalized = builds.Select(Normalize).ToList();
+        var duplicateIds = normalized
+            .GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key)
+            .ToArray();
+
+        if (duplicateIds.Length > 0)
+            throw new InvalidDataException($"Duplicate build IDs: {string.Join(", ", duplicateIds)}");
+
+        var directory = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        var tempPath = filePath + ".tmp";
+        try
+        {
+            File.WriteAllText(tempPath, JsonSerializer.Serialize(normalized, JsonOptions));
+            File.Move(tempPath, filePath, true);
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+                File.Delete(tempPath);
+        }
+    }
+
+    public BuildProfile Add(ICollection<BuildProfile> builds, BuildProfile build)
+    {
+        ArgumentNullException.ThrowIfNull(builds);
+        ArgumentNullException.ThrowIfNull(build);
+
+        var normalized = Normalize(build);
+        if (builds.Any(x => string.Equals(x.Id, normalized.Id, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"Build ID already exists: {normalized.Id}");
+
+        builds.Add(normalized);
+        return normalized;
+    }
+
+    public BuildProfile Duplicate(ICollection<BuildProfile> builds, string sourceId, string? requestedName = null)
+    {
+        ArgumentNullException.ThrowIfNull(builds);
+
+        var source = builds.FirstOrDefault(x =>
+            string.Equals(x.Id, sourceId, StringComparison.OrdinalIgnoreCase));
+
+        if (source is null)
+            throw new KeyNotFoundException($"Build not found: {sourceId}");
+
+        var copy = new BuildProfile
+        {
+            Name = string.IsNullOrWhiteSpace(requestedName) ? source.Name + " — копия" : requestedName.Trim(),
+            MinecraftVersion = source.MinecraftVersion,
+            Loader = source.Loader,
+            LoaderVersion = source.LoaderVersion,
+            GameDirectory = source.GameDirectory,
+            MaximumRamMb = source.MaximumRamMb,
+            FpsBoost = source.FpsBoost,
+            Favorite = false
+        };
+
+        return Add(builds, copy);
+    }
+
+    /// <summary>
+    /// Changes a build's Minecraft version/loader without mixing files between combinations.
+    /// The previous profile is retained as an archived build; its game directory is never moved or deleted.
+    /// </summary>
+    public BuildProfile ChangeVersionAndLoader(
+        ICollection<BuildProfile> builds,
+        BuildProfile build,
+        string minecraftVersion,
+        string loader,
+        InstanceStore instanceStore,
+        string? newName = null)
+    {
+        ArgumentNullException.ThrowIfNull(builds);
+        ArgumentNullException.ThrowIfNull(build);
+        ArgumentNullException.ThrowIfNull(instanceStore);
+
+        if (!builds.Any(item => ReferenceEquals(item, build)))
+            throw new InvalidOperationException("The build must belong to the supplied collection.");
+
+        var normalizedVersion = minecraftVersion?.Trim() ?? string.Empty;
+        var normalizedLoader = loader?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(normalizedVersion) || normalizedVersion.Length > 128)
+            throw new ArgumentException("Minecraft version is empty or too long.", nameof(minecraftVersion));
+
+        var supportedLoaders = new[] { "vanilla", "fabric", "forge", "quilt", "neoforge" };
+        if (!supportedLoaders.Contains(normalizedLoader, StringComparer.Ordinal))
+            throw new NotSupportedException($"The launcher does not currently install loader '{loader}'.");
+
+        if (string.Equals(build.MinecraftVersion, normalizedVersion, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(build.Loader, normalizedLoader, StringComparison.Ordinal))
+            return build;
+
+        var archivedNameBase = $"{build.Name} — {build.MinecraftVersion} ({build.DisplayLoader})";
+        var archivedName = archivedNameBase;
+        for (var suffix = 2; builds.Any(item =>
+                 !ReferenceEquals(item, build) &&
+                 string.Equals(item.Name, archivedName, StringComparison.OrdinalIgnoreCase)); suffix++)
+        {
+            archivedName = archivedNameBase + $" ({suffix})";
+        }
+
+        var archived = new BuildProfile
+        {
+            Id = build.Id,
+            Name = archivedName,
+            MinecraftVersion = build.MinecraftVersion,
+            Loader = build.Loader,
+            LoaderVersion = build.LoaderVersion,
+            GameDirectory = build.GameDirectory,
+            MaximumRamMb = build.MaximumRamMb,
+            FpsBoost = build.FpsBoost,
+            Favorite = false
+        };
+
+        var targetName = string.IsNullOrWhiteSpace(newName) ? build.Name : newName.Trim();
+        var newInstance = instanceStore.Create(targetName, normalizedVersion, normalizedLoader);
+
+        var previousId = build.Id;
+        var previousName = build.Name;
+        var previousVersion = build.MinecraftVersion;
+        var previousLoader = build.Loader;
+        var previousLoaderVersion = build.LoaderVersion;
+        var previousDirectory = build.GameDirectory;
+        try
+        {
+            build.Id = newInstance.Id;
+            build.Name = targetName;
+            build.MinecraftVersion = normalizedVersion;
+            build.Loader = normalizedLoader;
+            build.LoaderVersion = "";
+            build.GameDirectory = instanceStore.GameDir(newInstance);
+            Add(builds, archived);
+            return archived;
+        }
+        catch
+        {
+            build.Id = previousId;
+            build.Name = previousName;
+            build.MinecraftVersion = previousVersion;
+            build.Loader = previousLoader;
+            build.LoaderVersion = previousLoaderVersion;
+            build.GameDirectory = previousDirectory;
+            // This instance was just created by this method and has not yet been used.
+            instanceStore.Delete(newInstance.Id);
+            throw;
+        }
+    }
+
+    public bool Remove(ICollection<BuildProfile> builds, string id)
+    {
+        ArgumentNullException.ThrowIfNull(builds);
+
+        var existing = builds.FirstOrDefault(x =>
+            string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase));
+
+        return existing is not null && builds.Remove(existing);
+    }
+
+    private static BuildProfile Normalize(BuildProfile source)
+    {
+        var name = source.Name.Trim();
+        var version = source.MinecraftVersion.Trim();
+        var loader = source.Loader.Trim().ToLowerInvariant();
+        var gameDirectory = source.GameDirectory.Trim();
+
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Build name cannot be empty.", nameof(source));
+        if (string.IsNullOrWhiteSpace(version))
+            throw new ArgumentException("Minecraft version cannot be empty.", nameof(source));
+
+        var allowedLoaders = new[] { "vanilla", "fabric", "forge", "quilt", "neoforge" };
+        if (!allowedLoaders.Contains(loader, StringComparer.Ordinal))
+            throw new ArgumentException($"Unsupported loader: {source.Loader}", nameof(source));
+
+        var loaderVersion = source.LoaderVersion?.Trim() ?? "";
+        if (loaderVersion.Length > 128)
+            throw new ArgumentException("Loader version is too long.", nameof(source.LoaderVersion));
+
+        if (source.MaximumRamMb < 512)
+            throw new ArgumentOutOfRangeException(nameof(source.MaximumRamMb), "RAM limit must be at least 512 MB.");
+
+        if (string.IsNullOrWhiteSpace(source.Id))
+            throw new ArgumentException("Build ID cannot be empty.", nameof(source));
+
+        return new BuildProfile
+        {
+            Id = source.Id.Trim(),
+            Name = name,
+            MinecraftVersion = version,
+            Loader = loader,
+            LoaderVersion = loaderVersion,
+            GameDirectory = gameDirectory,
+            MaximumRamMb = source.MaximumRamMb,
+            FpsBoost = source.FpsBoost,
+            Favorite = source.Favorite
+        };
+    }
+}
