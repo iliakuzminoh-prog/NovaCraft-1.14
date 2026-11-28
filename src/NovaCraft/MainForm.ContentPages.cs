@@ -1438,7 +1438,7 @@ TabPage NewsPage()
                 playPause.Text = "Ⅱ  Пауза";
 
                 musicPlaybackTimer ??= new System.Windows.Forms.Timer { Interval = 650 };
-                if (!musicPlaybackTimer.Enabled)
+                if (!musicTimerInitialized)
                 {
                     musicPlaybackTimer.Tick += (_, _) =>
                     {
@@ -1454,11 +1454,12 @@ TabPage NewsPage()
                         }
                         catch (Exception ex)
                         {
-                            musicPlaybackTimer.Stop();
+                            musicPlaybackTimer?.Stop();
                             playPause.Text = "▶  Играть";
                             playerStatus.Text = "Проигрыватель остановлен: " + ex.Message;
                         }
                     };
+                    musicTimerInitialized = true;
                 }
                 musicPlaybackTimer.Start();
             }

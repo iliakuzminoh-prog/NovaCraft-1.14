@@ -34,8 +34,8 @@ public sealed class MusicThemeTests
 
             Assert.Equal(22050, sampleRate);
             Assert.Equal(sampleRate * 2, byteRate);
-            Assert.Equal(stream.Length - 8, riffLength + 0L);
-            Assert.Equal(stream.Length - 44, dataLength);
+            Assert.Equal(stream.Length - 8, (long)riffLength);
+            Assert.Equal(stream.Length - 44, (long)dataLength);
             Assert.InRange(dataLength / (double)byteRate, 19.9, 20.1);
 
             var samples = reader.ReadBytes(dataLength);

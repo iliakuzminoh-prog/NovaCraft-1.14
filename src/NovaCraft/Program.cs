@@ -111,6 +111,7 @@ internal sealed partial class MainForm : Form
     TextBox? javaPathOverrideInput;
     LocalMusicPlayer? localMusicPlayer;
     System.Windows.Forms.Timer? musicPlaybackTimer;
+    bool musicTimerInitialized;
     readonly Button play = new();
     readonly Button install = new();
     readonly FlowLayoutPanel popularFeed = new() { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(8), BackColor = Color.FromArgb(18, 19, 23) };
