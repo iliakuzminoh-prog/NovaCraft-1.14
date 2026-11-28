@@ -421,6 +421,49 @@ internal static class BuildsPageFactory
                 }
             }
 
+            // Previously auto-created instances may exist without a visible BuildProfile
+            // (for example after the first launch from Quick Play). Surface them in the list.
+            foreach (var instance in instanceStore.List())
+            {
+                if (builds.Any(build =>
+                    string.Equals(build.Id, instance.Id, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(instance.MinecraftVersion))
+                        continue;
+
+                    var instanceDirectory = instanceStore.GameDir(instance);
+                    var pathAlreadyUsed = builds.Any(build =>
+                        !string.IsNullOrWhiteSpace(build.GameDirectory) &&
+                        string.Equals(
+                            Path.GetFullPath(build.GameDirectory),
+                            Path.GetFullPath(instanceDirectory),
+                            StringComparison.OrdinalIgnoreCase));
+                    if (pathAlreadyUsed)
+                        continue;
+
+                    builds.Add(new BuildProfile
+                    {
+                        Id = instance.Id,
+                        Name = string.IsNullOrWhiteSpace(instance.Name)
+                            ? LoaderIds.ToDisplay(instance.Loader) + " " + instance.MinecraftVersion
+                            : instance.Name,
+                        MinecraftVersion = instance.MinecraftVersion,
+                        Loader = LoaderIds.Normalize(instance.Loader),
+                        GameDirectory = instanceDirectory,
+                        MaximumRamMb = settings.MaximumRamMb,
+                        FpsBoost = settings.FpsBoost
+                    });
+                    changed = true;
+                }
+                catch (Exception ex)
+                {
+                    setStatus("Не удалось добавить экземпляр " + instance.Id + ": " + ex.Message);
+                }
+            }
+
             foreach (var saved in settings.SavedBuilds)
             {
                 var parts = saved.Split('|');
