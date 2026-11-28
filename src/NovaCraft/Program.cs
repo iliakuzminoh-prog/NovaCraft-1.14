@@ -4856,96 +4856,56 @@ internal sealed class MainForm : Form
     async Task DownloadSelectedModAsync()
     {
         if (string.IsNullOrWhiteSpace(selectedModProject)) return;
+
         try
         {
             SaveSettings();
             ResolveActiveInstance();
+
             if (settings.ModLoader == "vanilla")
                 throw new InvalidOperationException("Для установки модов выбери Fabric, Quilt или Forge.");
-            var game = version.SelectedItem?.ToString() ?? throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+            var game = version.SelectedItem?.ToString()
+                ?? throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+            var projectId = selectedModProject;
+            var projectTitle = selectedModTitle ?? projectId;
             var loaderName = settings.ModLoader;
-            var gameFilter = Uri.EscapeDataString(JsonSerializer.Serialize(new[] { game }));
-            var loaderFilter = Uri.EscapeDataString(JsonSerializer.Serialize(new[] { loaderName }));
-            var url = $"https://api.modrinth.com/v2/project/{Uri.EscapeDataString(selectedModProject)}/version?game_versions={gameFilter}&loaders={loaderFilter}&include_changelog=false";
-            var arr = JsonNode.Parse(await http.GetStringAsync(url))?.AsArray();
-            var selectedVersion = arr?.FirstOrDefault() ?? throw new InvalidOperationException("Совместимая версия мода не найдена.");
-            var projectTitle = selectedModTitle ?? selectedModProject;
-            var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { selectedModProject };
-            var files = new List<(JsonNode File, string Title)>();
-            var mainFile = selectedVersion["files"]?.AsArray()?.FirstOrDefault(f => f?["primary"]?.GetValue<bool>() == true)
-                           ?? selectedVersion["files"]?.AsArray()?.FirstOrDefault()
-                           ?? throw new InvalidOperationException("У версии мода отсутствует файл.");
-            files.Add((mainFile, projectTitle));
 
-            var dependencies = selectedVersion["dependencies"]?.AsArray() ?? new JsonArray();
-            foreach (var dependency in dependencies)
-            {
-                var type = dependency?["dependency_type"]?.ToString();
-                if (!string.Equals(type, "required", StringComparison.OrdinalIgnoreCase)) continue;
-                var versionId = dependency?["version_id"]?.ToString();
-                var projectId = dependency?["project_id"]?.ToString();
-                if (string.IsNullOrWhiteSpace(versionId) && string.IsNullOrWhiteSpace(projectId)) continue;
+            SetBusy(true, "Подбираю совместимую версию и зависимости Modrinth…");
+            var result = await ModrinthModInstallWorkflow.InstallAsync(
+                this,
+                http,
+                projectId,
+                projectTitle,
+                game,
+                loaderName,
+                Path.Combine(settings.GameDirectory, "mods"),
+                message => status.Text = message,
+                WriteLog);
 
-                JsonNode? depVersion = null;
-                if (!string.IsNullOrWhiteSpace(versionId))
-                    depVersion = JsonNode.Parse(await http.GetStringAsync("https://api.modrinth.com/v2/version/" + Uri.EscapeDataString(versionId)));
+            WriteLog(
+                $"Установка Modrinth завершена: новых файлов {result.InstalledFiles}, " +
+                $"уже установлено {result.AlreadyInstalledFiles}.");
+            if (!string.IsNullOrWhiteSpace(result.CleanupWarning))
+                WriteLog("Предупреждение очистки: " + result.CleanupWarning);
 
-                if (depVersion == null && !string.IsNullOrWhiteSpace(projectId))
-                {
-                    var depUrl = $"https://api.modrinth.com/v2/project/{Uri.EscapeDataString(projectId)}/version?game_versions={gameFilter}&loaders={loaderFilter}&include_changelog=false";
-                    depVersion = JsonNode.Parse(await http.GetStringAsync(depUrl))?.AsArray()?.FirstOrDefault();
-                }
-
-                if (depVersion == null) throw new InvalidOperationException("Не удалось подобрать обязательную зависимость мода.");
-                var depProject = depVersion["project_id"]?.ToString() ?? projectId ?? "";
-                if (string.IsNullOrWhiteSpace(depProject) || !installed.Add(depProject)) continue;
-                var depFile = depVersion["files"]?.AsArray()?.FirstOrDefault(f => f?["primary"]?.GetValue<bool>() == true)
-                              ?? depVersion["files"]?.AsArray()?.FirstOrDefault();
-                if (depFile != null)
-                    files.Add((depFile, depProject));
-            }
-
-            var summary = string.Join(Environment.NewLine, files.Select(x => "• " + x.Title + " — " + (x.File["filename"]?.ToString() ?? "файл")));
-            var approval = MessageBox.Show(
-                "Будут установлены:" + Environment.NewLine + summary +
-                Environment.NewLine + Environment.NewLine +
-                "Minecraft: " + game + "\nЗагрузчик: " + loaderName +
-                "\nИсточник: Modrinth CDN\nФайлы проверяются по SHA-512." +
-                "\n\nПродолжить?",
-                "Установка мода и обязательных зависимостей",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-            if (approval != DialogResult.Yes) return;
-
-            var modsDir = Path.Combine(settings.GameDirectory, "mods");
-            Directory.CreateDirectory(modsDir);
-            foreach (var entry in files)
-            {
-                var file = entry.File;
-                var download = file["url"]?.ToString() ?? throw new InvalidOperationException("Ссылка на файл отсутствует.");
-                if (!Uri.TryCreate(download, UriKind.Absolute, out var downloadUri) ||
-                    downloadUri.Scheme != "https" || downloadUri.Host != "cdn.modrinth.com")
-                    throw new SecurityException("Загрузка разрешена только с официального CDN Modrinth.");
-
-                var name = Path.GetFileName(file["filename"]?.ToString() ?? "");
-                var expectedSha512 = file["hashes"]?["sha512"]?.ToString();
-                if (string.IsNullOrWhiteSpace(name) || !name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Modrinth вернул некорректное имя JAR.");
-                if (string.IsNullOrWhiteSpace(expectedSha512) || expectedSha512.Length != 128 || !expectedSha512.All(Uri.IsHexDigit))
-                    throw new InvalidDataException("У файла отсутствует корректный SHA-512.");
-
-                var destination = Path.Combine(modsDir, name);
-                if (File.Exists(destination)) continue;
-
-                await DownloadService.DownloadVerifiedAsync(
-                    http, downloadUri, expectedSha512, modsDir, name, new[] { ".jar" },
-                    250L * 1024 * 1024, null, CancellationToken.None,
-                    _ => true);
-                WriteLog("Установлен мод/зависимость: " + name);
-            }
-
-            status.Text = files.Count == 1 ? "Мод установлен" : $"Мод установлен вместе с {files.Count - 1} обязательной зависимостью.";
+            status.Text = result.InstalledFiles == 0
+                ? "Все выбранные моды уже установлены."
+                : $"Установлено файлов: {result.InstalledFiles}.";
         }
-        catch (Exception ex) { Fail("Не удалось установить мод и зависимости", ex); }
+        catch (OperationCanceledException)
+        {
+            WriteLog("Установка мода отменена пользователем.");
+            status.Text = "Установка отменена.";
+        }
+        catch (Exception ex)
+        {
+            Fail("Не удалось установить мод и зависимости", ex);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
     }
 
     void SaveSettings()
