@@ -126,7 +126,7 @@ public sealed class BuildProfileStoreTests
         var builds = new List<BuildProfile> { build };
 
         Assert.Throws<NotSupportedException>(() =>
-            store.ChangeVersionAndLoader(builds, build, "1.21.4", "neoforge", instanceStore));
+            store.ChangeVersionAndLoader(builds, build, "1.21.4", "unsupported", instanceStore));
 
         Assert.Single(builds);
         Assert.Equal(originalInstance.Id, build.Id);

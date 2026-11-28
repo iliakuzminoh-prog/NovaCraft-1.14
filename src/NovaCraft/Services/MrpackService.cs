@@ -3,6 +3,7 @@ using System.Security;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace NovaCraft.Services;
 
@@ -470,7 +471,7 @@ public static class MrpackService
         if (segments.Any(x => string.IsNullOrWhiteSpace(x) || x is "." or ".."))
             throw new SecurityException("В архиве указан путь с недопустимым сегментом: " + value);
 
-        return string.Join(Path.DirectorySeparatorChar, segments);
+        return string.Join('/', segments);
     }
 
     private static void ValidateHash(string? value, int expectedLength, string label, string path)
@@ -487,7 +488,8 @@ public static class MrpackService
         var basePath = Path.GetFullPath(root)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             + Path.DirectorySeparatorChar;
-        var fullPath = Path.GetFullPath(Path.Combine(root, cleanRelative));
+        var platformRelative = cleanRelative.Replace('/', Path.DirectorySeparatorChar);
+        var fullPath = Path.GetFullPath(Path.Combine(root, platformRelative));
         if (!fullPath.StartsWith(basePath, StringComparison.OrdinalIgnoreCase))
             throw new SecurityException("Путь сборки выходит за пределы папки экземпляра.");
         return fullPath;
@@ -717,10 +719,19 @@ public static class MrpackService
 
     private sealed class MrpackDependencies
     {
+        [JsonPropertyName("minecraft")]
         public string Minecraft { get; set; } = "";
+
+        [JsonPropertyName("fabric-loader")]
         public string? FabricLoader { get; set; }
+
+        [JsonPropertyName("quilt-loader")]
         public string? QuiltLoader { get; set; }
+
+        [JsonPropertyName("forge")]
         public string? Forge { get; set; }
+
+        [JsonPropertyName("neoforge")]
         public string? NeoForge { get; set; }
     }
 }
