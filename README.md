@@ -23,6 +23,7 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 - The version page provides search by version ID and filtering by version type. The previous fixed 100-entry cutoff was removed.
 - The version list uses WinForms virtual mode: the full manifest remains available for filtering, while list rows are created on demand for the visible area.
 - The selected version is synchronized with the home quick-launch selector.
+- The full official version catalog is cached atomically under `%LOCALAPPDATA%\\NovaCraft\\cache`; if Mojang's manifest endpoint is unreachable, the launcher loads the last valid cached catalog instead of losing the version list. Manifest requests have an 18-second timeout so a blocked endpoint does not stall startup for minutes.
 - Selecting an old Alpha/Beta entry while a modern mod loader is active prompts the user to switch to Vanilla; presence in the official manifest is not treated as a guarantee of loader compatibility.
 - The home page now uses a layout-based dashboard with a block-world illustration, quick version/loader selection, and navigation cards for profiles, the catalog and diagnostics. The header has persistent Play and profile-navigation actions.
 - Game directory, RAM and loader controls are initialized before lazy-loaded pages are opened, so the first launch does not depend on visiting Settings first.
@@ -58,6 +59,7 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 - Stage F standalone Java installation/selection, worlds/screenshots management and full repair polish are not implemented. The current Java page inspects CmlLib's selected runtime and prepares a Minecraft version; it does not offer a custom Java manager.
 - Presence in Mojang's manifest does not prove compatibility with every third-party loader or Java runtime.
 - Microsoft/Mojang authentication and online account sessions are not implemented.
+- The version catalog cache is a catalog fallback only; cached version presence does not guarantee that the corresponding game files can be downloaded or launched offline.
 - A local skin is not guaranteed to be visible to other players on third-party or offline-mode servers.
 - Automatic upload of a local skin PNG to a skin host is not implemented.
 - Automatic enabling of the generated music resource pack is not implemented.

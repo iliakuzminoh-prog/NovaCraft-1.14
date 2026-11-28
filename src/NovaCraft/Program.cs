@@ -158,6 +158,7 @@ internal sealed class MainForm : Form
     ComboBox? homeQuickLoader;
     Button? homeQuickPlay;
     readonly HttpClient http = new(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromMinutes(3) };
+    readonly MinecraftVersionCatalogCache versionCatalogCache = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovaCraft", "cache", "minecraft-version-catalog.json"));
 
     public MainForm()
     {
@@ -207,6 +208,7 @@ internal sealed class MainForm : Form
         Font = new Font("Segoe UI", 10); StartPosition = FormStartPosition.CenterScreen;
 
         BuildUi();
+        RestoreCachedVersionCatalog();
 
         // Лаунчер должен открываться даже при недоступном интернете.
         // Сеть используется уже после отображения главного окна.
@@ -2737,6 +2739,89 @@ internal sealed class MainForm : Form
         control.SetBounds(0,25,width,34); panel.Controls.Add(control); return panel;
     }
 
+    void RestoreCachedVersionCatalog()
+    {
+        if (!versionCatalogCache.TryLoad(out var catalog, out var cachedAtUtc, out var cacheError))
+        {
+            if (!string.IsNullOrWhiteSpace(cacheError))
+                WriteLog("Кэш каталога версий недоступен: " + cacheError);
+            return;
+        }
+
+        var previousSelection = version.SelectedItem?.ToString() ?? settings.LastVersion;
+        ApplyVersionCatalog(catalog, previousSelection, persistSettings: false);
+        var age = DateTimeOffset.UtcNow - cachedAtUtc;
+        var ageText = age.TotalDays >= 1
+            ? $"{Math.Floor(age.TotalDays):N0} дн. назад"
+            : age.TotalHours >= 1
+                ? $"{Math.Floor(age.TotalHours):N0} ч. назад"
+                : $"{Math.Max(1, (int)age.TotalMinutes):N0} мин. назад";
+        status.Text = $"Загружен сохранённый каталог версий ({availableVersions.Count:N0}), обновлён {ageText}. Проверяю сеть…";
+        WriteLog($"Локальный кэш каталога Minecraft загружен: {availableVersions.Count} версий; дата кэша {cachedAtUtc:u}.");
+    }
+
+    string ApplyVersionCatalog(
+        MinecraftVersionCatalog catalog,
+        string previousSelection,
+        bool persistSettings)
+    {
+        if (catalog.Versions.Count == 0)
+            throw new InvalidDataException("Каталог Minecraft не содержит версий.");
+
+        availableVersions.Clear();
+        availableVersions.AddRange(catalog.Versions);
+
+        version.BeginUpdate();
+        try
+        {
+            version.Items.Clear();
+            foreach (var entry in availableVersions)
+                version.Items.Add(entry.Id);
+        }
+        finally
+        {
+            version.EndUpdate();
+        }
+
+        var preferred = availableVersions.Any(entry =>
+            string.Equals(entry.Id, previousSelection, StringComparison.OrdinalIgnoreCase))
+            ? previousSelection
+            : availableVersions.FirstOrDefault(entry =>
+                string.Equals(entry.Id, catalog.LatestRelease, StringComparison.OrdinalIgnoreCase))?.Id
+              ?? availableVersions.FirstOrDefault(entry => entry.Type == "release")?.Id
+              ?? availableVersions[0].Id;
+
+        version.SelectedItem = preferred;
+        if (homeQuickVersion is { IsDisposed: false })
+        {
+            var quickSelection = homeQuickVersion.SelectedItem?.ToString() ?? previousSelection;
+            homeQuickVersion.BeginUpdate();
+            try
+            {
+                homeQuickVersion.Items.Clear();
+                foreach (var entry in availableVersions)
+                    homeQuickVersion.Items.Add(entry.Id);
+            }
+            finally
+            {
+                homeQuickVersion.EndUpdate();
+            }
+
+            homeQuickVersion.SelectedItem = homeQuickVersion.Items.Contains(quickSelection)
+                ? quickSelection
+                : preferred;
+        }
+
+        if (persistSettings)
+        {
+            settings.LastVersion = preferred;
+            SettingsService.Save(settings);
+        }
+
+        updateVersionCatalogUi?.Invoke();
+        return preferred;
+    }
+
     async Task RefreshVersionsAsync()
     {
         if (versionsLoading)
@@ -2747,43 +2832,53 @@ internal sealed class MainForm : Form
         {
             status.Text = "Получение полного списка версий Mojang…";
             var previousSelection = version.SelectedItem?.ToString() ?? settings.LastVersion;
-            var catalog = await MinecraftVersionCatalogService.FetchAsync(http);
-            availableVersions.Clear();
-            availableVersions.AddRange(catalog.Versions);
+            MinecraftVersionCatalog catalog;
+            var loadedFromCache = false;
+            DateTimeOffset cachedAtUtc = default;
 
-            version.BeginUpdate();
-            version.Items.Clear();
-            foreach (var entry in availableVersions)
-                version.Items.Add(entry.Id);
-            version.EndUpdate();
-
-            var preferred = availableVersions.Any(entry =>
-                string.Equals(entry.Id, previousSelection, StringComparison.OrdinalIgnoreCase))
-                ? previousSelection
-                : availableVersions.FirstOrDefault(entry =>
-                    string.Equals(entry.Id, catalog.LatestRelease, StringComparison.OrdinalIgnoreCase))?.Id
-                  ?? availableVersions.FirstOrDefault(entry => entry.Type == "release")?.Id
-                  ?? availableVersions[0].Id;
-
-            version.SelectedItem = preferred;
-            if (homeQuickVersion is { IsDisposed: false })
+            try
             {
-                var quickSelection = homeQuickVersion.SelectedItem?.ToString() ?? previousSelection;
-                homeQuickVersion.BeginUpdate();
-                homeQuickVersion.Items.Clear();
-                foreach (var entry in availableVersions)
-                    homeQuickVersion.Items.Add(entry.Id);
-                homeQuickVersion.EndUpdate();
-                homeQuickVersion.SelectedItem = homeQuickVersion.Items.Contains(quickSelection)
-                    ? quickSelection
-                    : preferred;
-            }
-            settings.LastVersion = preferred;
-            SettingsService.Save(settings);
+                // A tiny manifest should not leave the launcher frozen for minutes on blocked
+                // or unstable connections. A usable local cache remains available offline.
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(18));
+                catalog = await MinecraftVersionCatalogService.FetchAsync(http, timeout.Token);
 
-            updateVersionCatalogUi?.Invoke();
-            WriteLog($"Каталог Mojang обновлён: {availableVersions.Count} версий, включая релизы, снапшоты и архивные версии.");
-            status.Text = $"Каталог версий обновлён: {availableVersions.Count:N0} записей.";
+                try
+                {
+                    versionCatalogCache.Save(catalog);
+                }
+                catch (Exception cacheWriteException) when (
+                    cacheWriteException is IOException or UnauthorizedAccessException)
+                {
+                    WriteLog("Каталог обновлён, но не удалось записать кэш: " + cacheWriteException);
+                }
+            }
+            catch (Exception networkException) when (
+                networkException is HttpRequestException or OperationCanceledException or
+                IOException or JsonException or InvalidDataException)
+            {
+                if (!versionCatalogCache.TryLoad(out catalog, out cachedAtUtc, out var cacheError))
+                    throw new InvalidOperationException(
+                        "Не удалось получить каталог Mojang, а пригодный локальный кэш отсутствует. " +
+                        (cacheError ?? "Причина кэша не указана."),
+                        networkException);
+
+                loadedFromCache = true;
+                WriteLog("Сеть недоступна; используется локальный каталог Minecraft. " +
+                         "Ошибка сети: " + networkException.Message);
+            }
+
+            ApplyVersionCatalog(catalog, previousSelection, persistSettings: true);
+
+            if (loadedFromCache)
+            {
+                status.Text = $"Офлайн-каталог: {availableVersions.Count:N0} версий. Кэш сохранён {cachedAtUtc.ToLocalTime():dd.MM.yyyy HH:mm}.";
+            }
+            else
+            {
+                WriteLog($"Каталог Mojang обновлён: {availableVersions.Count} версий, включая релизы, снапшоты и архивные версии.");
+                status.Text = $"Каталог версий обновлён: {availableVersions.Count:N0} записей.";
+            }
         }
         catch (Exception ex)
         {
