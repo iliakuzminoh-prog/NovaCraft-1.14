@@ -1,3 +1,5 @@
+using NovaCraft.Services;
+
 namespace NovaCraft.Tests;
 
 public sealed class JavaRuntimePathServiceTests

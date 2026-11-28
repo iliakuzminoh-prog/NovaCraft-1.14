@@ -2,7 +2,7 @@ namespace NovaCraft.Services;
 
 public static class JavaRuntimePathService
 {
-    public static string? ResolveForLaunch(string? customJavaPath, string? autoDetectedJavaPath)
+    public static string ResolveForLaunch(string? customJavaPath, string? autoDetectedJavaPath)
     {
         if (!string.IsNullOrWhiteSpace(customJavaPath))
             return ValidateCustomPath(customJavaPath);
