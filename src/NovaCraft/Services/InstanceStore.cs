@@ -252,8 +252,10 @@ public sealed class InstanceStore
     // ---------- migration ----------
 
     /// <summary>
-    /// Adopts a non-empty legacy game folder as the instance "Основной" without moving or copying anything.
-    /// Returns null when there is nothing to adopt. Safe to call repeatedly.
+    /// Adopts an existing user-selected game folder without moving or copying anything.
+    /// An empty folder is valid when the user explicitly selected it.
+    /// Returns null for missing folders or paths inside NovaCraft's managed instances/shared storage.
+    /// Safe to call repeatedly.
     /// </summary>
     public InstanceInfo? MigrateLegacy(string? legacyDir, string version, string loader)
     {
@@ -262,8 +264,6 @@ public sealed class InstanceStore
 
         var full = Path.GetFullPath(legacyDir);
         if (IsInside(full, InstancesDir) || IsInside(full, SharedDir)) return null;
-        if (!Directory.EnumerateFileSystemEntries(full).Any()) return null;
-
         var existing = List().FirstOrDefault(x =>
             !string.IsNullOrWhiteSpace(x.CustomGameDir) &&
             string.Equals(Path.GetFullPath(x.CustomGameDir), full, StringComparison.OrdinalIgnoreCase));
