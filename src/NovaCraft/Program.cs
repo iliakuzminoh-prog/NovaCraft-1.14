@@ -108,6 +108,7 @@ internal sealed class MainForm : Form
     CheckBox? closeAfterLaunchInput;
     CheckBox? autoRepairInput;
     TextBox? jvmArgsInput;
+    TextBox? javaPathOverrideInput;
     readonly Button play = new();
     readonly Button install = new();
     readonly FlowLayoutPanel popularFeed = new() { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(8), BackColor = Color.FromArgb(18, 19, 23) };
@@ -539,14 +540,13 @@ internal sealed class MainForm : Form
 
                 var activeLauncher = GetLauncher();
                 var metadata = await activeLauncher.GetVersionAsync(launchVersion);
-                var resolvedJava = activeLauncher.GetJavaPath(metadata);
+                var autoJava = activeLauncher.GetJavaPath(metadata);
 
-                if (string.IsNullOrWhiteSpace(resolvedJava) || !File.Exists(resolvedJava))
-                    resolvedJava = activeLauncher.GetDefaultJavaPath();
+                if (string.IsNullOrWhiteSpace(autoJava) || !File.Exists(autoJava))
+                    autoJava = activeLauncher.GetDefaultJavaPath();
 
-                if (string.IsNullOrWhiteSpace(resolvedJava) || !File.Exists(resolvedJava))
-                    throw new FileNotFoundException(
-                        "CmlLib не обнаружил установленный Java runtime для выбранной версии. Подготовь версию Minecraft.");
+                var resolvedJava = JavaRuntimePathService.ResolveForLaunch(
+                    settings.JavaPathOverride, autoJava);
 
                 javaPath.Text = Path.GetFullPath(resolvedJava);
                 open.Enabled = true;
@@ -557,7 +557,9 @@ internal sealed class MainForm : Form
                     : fileVersion.ProductVersion;
 
                 details.Text = "Runtime найден. Версия Java: " + versionText +
-                    Environment.NewLine + "Путь получен через CmlLib для версии " + launchVersion + ".";
+                    Environment.NewLine + (string.IsNullOrWhiteSpace(settings.JavaPathOverride)
+                        ? "Путь выбран автоматически через CmlLib для версии " + launchVersion + "."
+                        : "Используется пользовательский Java runtime.");
                 status.Text = "Java runtime проверен";
             }
             catch (Exception ex)
@@ -2766,7 +2768,7 @@ internal sealed class MainForm : Form
         heightInput=new NumericUpDown{Minimum=600,Maximum=4320,Value=Math.Clamp(settings.ScreenHeight,600,4320),Width=85,Location=new Point(565,112)};
         game.Controls.AddRange(new Control[]{widthInput,heightInput});
 
-        var launch=ModernCard(720,225,"ЗАПУСК",Color.FromArgb(25,28,45));launch.Location=new Point(24,310);
+        var launch=ModernCard(720,300,"ЗАПУСК",Color.FromArgb(25,28,45));launch.Location=new Point(24,310);
         fullScreenInput=new CheckBox{Text="Полный экран",Checked=settings.FullScreen,AutoSize=true,Location=new Point(18,48),ForeColor=Color.White};
         closeAfterLaunchInput=new CheckBox{Text="Закрывать NovaCraft после запуска Minecraft",Checked=settings.CloseAfterLaunch,AutoSize=true,Location=new Point(18,82),ForeColor=Color.White};
         autoRepairInput=new CheckBox{Text="Автоисправление типовых ошибок",Checked=settings.AutoRepair,AutoSize=true,Location=new Point(18,116),ForeColor=Color.White};
@@ -2774,6 +2776,38 @@ internal sealed class MainForm : Form
         launch.Controls.Add(new Label{Text="Дополнительные аргументы Java",AutoSize=true,ForeColor=Color.Silver,Location=new Point(18,151)});
         jvmArgsInput=new TextBox{Text=settings.ExtraJvmArguments,Width=650,Location=new Point(18,174),BackColor=Color.FromArgb(34,37,58),ForeColor=Color.White};
         launch.Controls.Add(jvmArgsInput);
+
+        launch.Controls.Add(new Label
+        {
+            Text = "Путь к Java (пусто — автоматический выбор CmlLib)",
+            AutoSize = true,
+            ForeColor = Color.Silver,
+            Location = new Point(18, 213)
+        });
+        javaPathOverrideInput = new TextBox
+        {
+            Text = settings.JavaPathOverride,
+            PlaceholderText = "Путь к javaw.exe или java.exe",
+            Width = 520,
+            Location = new Point(18, 238),
+            BackColor = Color.FromArgb(34, 37, 58),
+            ForeColor = Color.White
+        };
+        var browseJava = ModernButton("Обзор…", 110, 30);
+        browseJava.Location = new Point(548, 236);
+        browseJava.Click += (_, _) =>
+        {
+            using var dialog = new OpenFileDialog
+            {
+                Title = "Выбери Java runtime",
+                Filter = "Java runtime (javaw.exe;java.exe)|javaw.exe;java.exe|Исполняемые файлы (*.exe)|*.exe",
+                CheckFileExists = true,
+                Multiselect = false
+            };
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                javaPathOverrideInput.Text = dialog.FileName;
+        };
+        launch.Controls.AddRange(new Control[] { javaPathOverrideInput, browseJava });
 
         var curseForge = ModernCard(720, 190, "CURSEFORGE API", Color.FromArgb(25, 28, 45));
         curseForge.Location = new Point(24, 610);
@@ -3300,6 +3334,9 @@ internal sealed class MainForm : Form
             ScreenHeight = settings.ScreenHeight,
             FullScreen = settings.FullScreen
         };
+        if (!string.IsNullOrWhiteSpace(settings.JavaPathOverride))
+            option.JavaPath = JavaRuntimePathService.ValidateCustomPath(settings.JavaPathOverride);
+
         var extra = new List<MArgument>();
         if (boost.Checked)
         {
@@ -5067,6 +5104,7 @@ internal sealed class MainForm : Form
         settings.CloseAfterLaunch = closeAfterLaunchInput?.Checked ?? settings.CloseAfterLaunch;
         settings.AutoRepair = autoRepairInput?.Checked ?? settings.AutoRepair;
         settings.ExtraJvmArguments = jvmArgsInput?.Text.Trim() ?? settings.ExtraJvmArguments;
+        settings.JavaPathOverride = javaPathOverrideInput?.Text.Trim() ?? settings.JavaPathOverride;
         Directory.CreateDirectory(settings.GameDirectory);
         launcher = null;
         SettingsService.Save(settings);

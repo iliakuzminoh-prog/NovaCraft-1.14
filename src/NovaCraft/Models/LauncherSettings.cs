@@ -19,6 +19,7 @@ internal sealed class LauncherSettings
     public bool CloseAfterLaunch { get; set; }
     public bool AutoRepair { get; set; } = true;
     public string ExtraJvmArguments { get; set; } = "";
+    public string JavaPathOverride { get; set; } = "";
     public List<string> SavedBuilds { get; set; } = new();
     public List<string> FavoriteServers { get; set; } = new();
 }
