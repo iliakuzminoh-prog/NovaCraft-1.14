@@ -2,11 +2,33 @@ using System.IO.Compression;
 using System.Security;
 using System.Text;
 using NovaCraft.Services;
+using Imazen.WebP;
 
 namespace NovaCraft.Tests;
 
 public sealed class CurseForgePackServiceTests
 {
+    [Fact]
+    public void EmbeddedHeroArtwork_IsPresentAndDecodesAsAWideImage()
+    {
+        var assembly = typeof(CurseForgePackService).Assembly;
+        var resourceName = assembly.GetManifestResourceNames().SingleOrDefault(name =>
+            name.EndsWith("novacraft-hero.webp", StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(resourceName);
+
+        using var stream = assembly.GetManifestResourceStream(resourceName!);
+        Assert.NotNull(stream);
+        using var memory = new MemoryStream();
+        stream.CopyTo(memory);
+        var bytes = memory.ToArray();
+        Assert.InRange(bytes.Length, 1, 5 * 1024 * 1024);
+
+        using var bitmap = new SimpleDecoder().DecodeFromBytes(bytes, bytes.LongLength);
+        Assert.InRange(bitmap.Width, 320, 4096);
+        Assert.InRange(bitmap.Height, 90, 2048);
+        Assert.InRange((double)bitmap.Width / bitmap.Height, 2.8, 3.6);
+    }
+
     [Fact]
     public void Inspect_ReadsManifestAndExactNeoForgeVersion()
     {
