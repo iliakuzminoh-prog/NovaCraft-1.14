@@ -21,7 +21,6 @@ public static class LoaderIds
         "forge" => "Forge",
         "neoforge" => "NeoForge",
         "quilt" => "Quilt",
-        "neoforge" => "NeoForge",
         "vanilla" => "Vanilla",
         _ => "Fabric"
     };
