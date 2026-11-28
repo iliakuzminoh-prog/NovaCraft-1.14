@@ -1344,11 +1344,11 @@ TabPage NewsPage()
                 {
                     var meta = archive.CreateEntry("pack.mcmeta");
                     using (var writer = new StreamWriter(meta.Open()))
-                        writer.Write("{""pack"":{""pack_format"":34,""description"":""NovaCraft custom background music""}}");
+                        writer.Write("{\"pack\":{\"pack_format\":34,\"description\":\"NovaCraft custom background music\"}}");
 
                     var sounds = archive.CreateEntry("assets/minecraft/sounds.json");
                     using (var writer = new StreamWriter(sounds.Open()))
-                        writer.Write("{""music.game"":{""replace"":true,""sounds"":[{""name"":""music/game/novacraft_custom"",""stream"":true}]}}");
+                        writer.Write("{\"music.game\":{\"replace\":true,\"sounds\":[{\"name\":\"music/game/novacraft_custom\",\"stream\":true}]}}");
 
                     var audio = archive.CreateEntry("assets/minecraft/sounds/music/game/novacraft_custom.ogg", CompressionLevel.Optimal);
                     using var input = File.OpenRead(source);
