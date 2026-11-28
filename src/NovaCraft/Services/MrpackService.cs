@@ -459,11 +459,11 @@ public static class MrpackService
 
         var path = value.Trim();
         if (path.Length > 512 ||
-            path.Contains('\\\\') ||
+            path.Contains('\\') ||
             path.Contains(':') ||
             path.StartsWith("/", StringComparison.Ordinal) ||
             Path.IsPathRooted(path) ||
-            path.IndexOf('\\0') >= 0)
+            path.IndexOf('\0') >= 0)
             throw new SecurityException("В архиве указан небезопасный путь: " + value);
 
         var segments = path.Split('/');
