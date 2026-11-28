@@ -1,4 +1,5 @@
 using NovaCraft;
+using NovaCraft.Services;
 
 namespace NovaCraft.Tests;
 
