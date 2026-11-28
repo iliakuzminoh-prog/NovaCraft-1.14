@@ -1556,7 +1556,7 @@ internal sealed class MainForm : Form
     {
         var p = new TabPage("Моды") { BackColor = Color.FromArgb(12, 14, 23), Padding = new Padding(20) };
 
-        var top = new Panel { Dock = DockStyle.Top, Height = 126, BackColor = Color.FromArgb(12,14,23) };
+        var top = new Panel { Dock = DockStyle.Top, Height = 164, BackColor = Color.FromArgb(12,14,23) };
         top.Controls.Add(new Label
         {
             Text = "Моды",
@@ -1617,7 +1617,28 @@ internal sealed class MainForm : Form
         source.Items.AddRange(new object[] { "Modrinth", "CurseForge" });
         source.SelectedIndex = 0;
 
-        top.Controls.AddRange(new Control[] { search, searchButton, modLoader, sort, source });
+        var manageInstalled = ModernButton("Установленные моды", 174, 32);
+        manageInstalled.Location = new Point(4, 121);
+        manageInstalled.Click += (_, _) =>
+        {
+            try
+            {
+                ResolveActiveInstance();
+                var selectedGame = version.SelectedItem?.ToString() ?? settings.LastVersion;
+                using var dialog = new ModrinthInstalledModsDialog(
+                    Path.Combine(settings.GameDirectory, "mods"),
+                    selectedGame,
+                    settings.ModLoader);
+                dialog.ShowDialog(this);
+            }
+            catch (Exception ex)
+            {
+                Fail("Не удалось открыть список установленных модов", ex);
+            }
+        };
+        manageInstalled.Enabled = source.SelectedIndex == 0;
+
+        top.Controls.AddRange(new Control[] { search, searchButton, modLoader, sort, source, manageInstalled });
 
         modCards.Dock = DockStyle.Fill;
         modCards.Padding = new Padding(4, 8, 10, 40);
@@ -1639,7 +1660,11 @@ internal sealed class MainForm : Form
         searchButton.Click += async (_, _) => await Reload();
         search.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await Reload(); } };
         sort.SelectedIndexChanged += async (_, _) => await Reload();
-        source.SelectedIndexChanged += async (_, _) => await Reload();
+        source.SelectedIndexChanged += async (_, _) =>
+        {
+            manageInstalled.Enabled = source.SelectedIndex == 0;
+            await Reload();
+        };
         modLoader.SelectedIndexChanged += async (_, _) =>
         {
             settings.ModLoader = modLoader.SelectedItem?.ToString() switch { "Forge" => "forge", "NeoForge" => "neoforge", "Quilt" => "quilt", _ => "fabric" };
