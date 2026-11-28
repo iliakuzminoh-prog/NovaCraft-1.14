@@ -2508,13 +2508,14 @@ internal sealed class MainForm : Form
         var active = new Label { Text = "Текущий профиль: " + (settings.FpsBoost ? "FPS BOOST" : "Сбалансированный"), AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold), Location = new Point(28,105) };
         p.Controls.Add(active);
         var balanced = ModernCard(410, 180, "СБАЛАНСИРОВАННЫЙ", Color.FromArgb(23,27,42)); balanced.Location = new Point(24,145);
-        balanced.Controls.Add(new Label { Text = "Для обычной игры и слабых ПК.\nПамять: 2 ГБ\nFPS Boost: выключен", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
+        balanced.Controls.Add(new Label { Text = "Для обычной игры и слабых ПК.\nДо 2 ГБ; лимит зависит от свободной ОЗУ.\nFPS Boost: выключен", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
         var b1 = ModernButton("Применить", 130, 38); b1.Location = new Point(18,125);
         b1.Click += (_,_) =>
         {
-            var suggested = HardwareDiagnosticsService.CalculateSuggestedHeapMb(
-                HardwareDiagnosticsService.GetPhysicalMemoryStatus().TotalBytes,
-                HardwareDiagnosticsService.GetPhysicalMemoryStatus().AvailableBytes);
+            var memory = HardwareDiagnosticsService.GetPhysicalMemoryStatus();
+            var suggested = memory.Available
+                ? HardwareDiagnosticsService.CalculateSuggestedHeapMb(memory.TotalBytes, memory.AvailableBytes)
+                : 0;
             settings.MaximumRamMb = suggested > 0 ? Math.Min(2048, suggested) : 2048;
             settings.FpsBoost = false;
             ram.Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
@@ -2525,7 +2526,7 @@ internal sealed class MainForm : Form
         };
         balanced.Controls.Add(b1);
         var boostCard = ModernCard(410, 180, "FPS BOOST", Color.FromArgb(27,25,45)); boostCard.Location = new Point(455,145);
-        boostCard.Controls.Add(new Label { Text = "Настройки JVM для совместимых сборок.\nПамять: 3 ГБ\nЭто не устанавливает FPS-мод.", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
+        boostCard.Controls.Add(new Label { Text = "Параметры JVM для совместимых сборок.\nДо 3 ГБ; лимит зависит от свободной ОЗУ.\nЭто не устанавливает FPS-мод.", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
         var b2 = ModernButton("Включить", 130, 38); b2.Location = new Point(18,125);
         b2.Click += (_,_) =>
         {
@@ -3328,6 +3329,9 @@ internal sealed class MainForm : Form
         try
         {
             SaveSettings();
+            // Resolve the selected build before inspecting its mods directory.
+            // Isolated instances must never inherit renderer checks from another build.
+            ResolveActiveInstance();
 
             var memory = HardwareDiagnosticsService.GetPhysicalMemoryStatus();
             if (memory.Available)
