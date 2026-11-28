@@ -13,6 +13,7 @@ using CmlLib.Core.Auth;
 using CmlLib.Core.ProcessBuilder;
 using CmlLib.Core.ModLoaders.FabricMC;
 using CmlLib.Core.Installer.Forge;
+using CmlLib.Core.Installer.NeoForge;
 using CmlLib.Core.Installers;
 using CmlLib.Core.ModLoaders.QuiltMC;
 
