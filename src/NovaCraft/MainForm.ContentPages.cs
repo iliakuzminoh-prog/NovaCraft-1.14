@@ -1160,15 +1160,16 @@ TabPage NewsPage()
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 5,
+            RowCount = 6,
             BackColor = Color.Transparent,
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
         playerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
-        playerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
-        playerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
-        playerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
+        playerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+        playerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+        playerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        playerLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
         playerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         playerLayout.Controls.Add(new Label
         {
@@ -1199,15 +1200,29 @@ TabPage NewsPage()
             Padding = new Padding(0, 5, 0, 0),
             Margin = Padding.Empty
         };
-        var previousTrack = ModernButton("◀◀", 62, 44);
+        var previousTrack = ModernButton("◀◀", 48, 42);
         previousTrack.BackColor = Color.FromArgb(44, 51, 68);
-        var playPause = ModernButton("▶  Играть", 142, 46);
-        var nextTrack = ModernButton("▶▶", 62, 44);
+        var playPause = ModernButton("▶  Играть", 132, 44);
+        var nextTrack = ModernButton("▶▶", 48, 42);
         nextTrack.BackColor = Color.FromArgb(44, 51, 68);
         primaryControls.Controls.Add(previousTrack);
         primaryControls.Controls.Add(playPause);
         primaryControls.Controls.Add(nextTrack);
         playerLayout.Controls.Add(primaryControls, 0, 2);
+
+        var secondaryControls = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 2, 0, 0),
+            Margin = Padding.Empty
+        };
+        var stopTrack = ModernButton("■  Стоп", 110, 40);
+        stopTrack.BackColor = Color.FromArgb(44, 51, 68);
+        secondaryControls.Controls.Add(stopTrack);
+        playerLayout.Controls.Add(secondaryControls, 0, 3);
 
         var volumePanel = new TableLayoutPanel
         {
@@ -1240,7 +1255,7 @@ TabPage NewsPage()
         };
         volumePanel.Controls.Add(volumeLabel, 0, 0);
         volumePanel.Controls.Add(volume, 1, 0);
-        playerLayout.Controls.Add(volumePanel, 0, 3);
+        playerLayout.Controls.Add(volumePanel, 0, 4);
 
         var playerStatus = new Label
         {
@@ -1251,7 +1266,7 @@ TabPage NewsPage()
             TextAlign = ContentAlignment.TopLeft,
             AutoEllipsis = true
         };
-        playerLayout.Controls.Add(playerStatus, 0, 4);
+        playerLayout.Controls.Add(playerStatus, 0, 5);
         playerCard.Controls.Add(playerLayout);
 
         main.Controls.Add(playlistCard, 0, 0);
@@ -1571,10 +1586,6 @@ TabPage NewsPage()
             PlayAt(trackList.SelectedIndex);
         };
 
-        var stopTrack = ModernButton("■  Стоп", 110, 42);
-        stopTrack.BackColor = Color.FromArgb(44, 51, 68);
-        stopTrack.Location = new Point(0, 0);
-        primaryControls.Controls.Add(stopTrack);
         stopTrack.Click += (_, _) =>
         {
             StopPlayback();

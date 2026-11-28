@@ -348,6 +348,61 @@ internal sealed partial class MainForm : Form
         return bitmap;
     }
 
+    static Panel CreateBrandMark()
+    {
+        var mark = new Panel
+        {
+            Size = new Size(46, 48),
+            BackColor = Color.Transparent
+        };
+
+        mark.Paint += (_, e) =>
+        {
+            var graphics = e.Graphics;
+            graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+
+            PointF[] top =
+            {
+                new(23, 3), new(43, 14), new(23, 25), new(3, 14)
+            };
+            PointF[] left =
+            {
+                new(3, 14), new(23, 25), new(23, 46), new(3, 35)
+            };
+            PointF[] right =
+            {
+                new(23, 25), new(43, 14), new(43, 35), new(23, 46)
+            };
+
+            using var topBrush = new System.Drawing.Drawing2D.LinearGradientBrush(
+                new Rectangle(3, 3, 40, 23),
+                Color.FromArgb(177, 157, 255),
+                Color.FromArgb(108, 80, 218),
+                35f);
+            using var leftBrush = new System.Drawing.Drawing2D.LinearGradientBrush(
+                new Rectangle(3, 14, 20, 32),
+                Color.FromArgb(101, 170, 255),
+                Color.FromArgb(69, 92, 206),
+                90f);
+            using var rightBrush = new System.Drawing.Drawing2D.LinearGradientBrush(
+                new Rectangle(23, 14, 20, 32),
+                Color.FromArgb(132, 105, 247),
+                Color.FromArgb(73, 48, 172),
+                90f);
+            using var edge = new Pen(Color.FromArgb(150, 220, 218, 255), 0.9f);
+
+            graphics.FillPolygon(topBrush, top);
+            graphics.FillPolygon(leftBrush, left);
+            graphics.FillPolygon(rightBrush, right);
+            graphics.DrawPolygon(edge, top);
+            graphics.DrawPolygon(edge, left);
+            graphics.DrawPolygon(edge, right);
+            graphics.DrawLine(edge, 23, 25, 23, 46);
+        };
+
+        return mark;
+    }
+
     void ShowCatalogBuilds()
     {
         ShowNavigationPage(1);
@@ -476,27 +531,36 @@ internal sealed partial class MainForm : Form
         var header = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 72,
+            Height = 76,
             BackColor = Color.FromArgb(17, 19, 30),
-            Padding = new Padding(22, 8, 20, 8)
+            Padding = new Padding(18, 7, 18, 7)
         };
 
-        var brand = new Label
+        var brand = new Panel
         {
-            Text = "◆  NOVACRAFT",
+            Location = new Point(18, 7),
+            Size = new Size(250, 58),
+            BackColor = Color.Transparent
+        };
+        var brandMark = CreateBrandMark();
+        brandMark.Location = new Point(0, 5);
+        var brandName = new Label
+        {
+            Text = "NovaCraft",
             AutoSize = true,
-            Location = new Point(22, 12),
+            Location = new Point(54, 3),
             ForeColor = Color.White,
             Font = new Font("Segoe UI Semibold", 19, FontStyle.Bold)
         };
-        var tagline = new Label
+        var brandCaption = new Label
         {
-            Text = "Minecraft Java Launcher  ·  без рекламы и фоновых служб",
+            Text = "MINECRAFT JAVA  ·  WINDOWS",
             AutoSize = true,
-            Location = new Point(230, 25),
-            ForeColor = Color.FromArgb(151, 162, 185),
-            Font = new Font("Segoe UI", 9.5f)
+            Location = new Point(57, 34),
+            ForeColor = Color.FromArgb(143, 158, 184),
+            Font = new Font("Segoe UI Semibold", 7.7f, FontStyle.Bold)
         };
+        brand.Controls.AddRange(new Control[] { brandMark, brandName, brandCaption });
 
         var activeProfile = settings.OfflineProfiles
             .FirstOrDefault(profile => profile.Id == settings.ActiveProfileId);
@@ -532,12 +596,11 @@ internal sealed partial class MainForm : Form
         headerActions.Controls.Add(profileButton);
         header.Controls.Add(headerActions);
         header.Controls.Add(brand);
-        header.Controls.Add(tagline);
 
         var sidebar = new Panel
         {
             Dock = DockStyle.Left,
-            Width = 220,
+            Width = 228,
             BackColor = Color.FromArgb(15, 17, 27),
             Padding = new Padding(10, 14, 10, 10)
         };
@@ -599,8 +662,8 @@ internal sealed partial class MainForm : Form
             var button = new Button
             {
                 Text = item.Name,
-                Width = 190,
-                Height = 48,
+                Width = 204,
+                Height = 50,
                 Margin = new Padding(2, 3, 2, 5),
                 TextAlign = ContentAlignment.MiddleLeft,
                 Image = CreateNavIcon(item.Glyph),
@@ -610,7 +673,7 @@ internal sealed partial class MainForm : Form
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(15, 17, 27),
                 ForeColor = Color.FromArgb(190, 198, 215),
-                Font = new Font("Segoe UI Semibold", 9.5f),
+                Font = new Font("Segoe UI Semibold", 10f),
                 Cursor = Cursors.Hand,
                 AccessibleName = item.Name
             };
@@ -699,8 +762,18 @@ internal sealed partial class MainForm : Form
         pageHost.SelectedIndex = index;
         for (var i = 0; i < navigationPages.Count; i++)
         {
-            navigationButtons[i].BackColor = i == index ? Color.FromArgb(101, 61, 235) : Color.FromArgb(22, 24, 35);
-            navigationButtons[i].ForeColor = i == index ? Color.White : Color.FromArgb(190, 198, 215);
+            var selected = i == index;
+            navigationButtons[i].BackColor = selected
+                ? Color.FromArgb(42, 35, 69)
+                : Color.FromArgb(18, 21, 32);
+            navigationButtons[i].ForeColor = selected
+                ? Color.White
+                : Color.FromArgb(183, 193, 212);
+            navigationButtons[i].FlatAppearance.BorderSize = selected ? 1 : 0;
+            navigationButtons[i].FlatAppearance.BorderColor = Color.FromArgb(112, 88, 226);
+            navigationButtons[i].FlatAppearance.MouseOverBackColor = selected
+                ? Color.FromArgb(51, 42, 81)
+                : Color.FromArgb(32, 36, 52);
         }
     }
 
