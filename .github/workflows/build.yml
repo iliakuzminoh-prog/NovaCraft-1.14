@@ -2,7 +2,7 @@ name: Build NovaCraft
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, 'feature/**' ]
 permissions:
   contents: read
 jobs:
