@@ -613,10 +613,10 @@ internal sealed class MainForm : Form
 
                 var activeLauncher = GetLauncher();
                 var metadata = await activeLauncher.GetVersionAsync(launchVersion);
-                var resolvedJava = await activeLauncher.GetJavaPath(metadata);
+                var resolvedJava = activeLauncher.GetJavaPath(metadata);
 
                 if (string.IsNullOrWhiteSpace(resolvedJava) || !File.Exists(resolvedJava))
-                    resolvedJava = await activeLauncher.GetDefaultJavaPath();
+                    resolvedJava = activeLauncher.GetDefaultJavaPath();
 
                 if (string.IsNullOrWhiteSpace(resolvedJava) || !File.Exists(resolvedJava))
                     throw new FileNotFoundException(
