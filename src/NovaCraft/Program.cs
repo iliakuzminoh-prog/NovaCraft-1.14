@@ -1859,7 +1859,8 @@ internal sealed class MainForm : Form
                     selectedGameVersion,
                     settings.ModLoader,
                     offset,
-                    24);
+                    24,
+                    sort.SelectedIndex switch { 1 => 11, 2 => 3, _ => 2 });
 
                 using var gate = new SemaphoreSlim(4);
                 var iconTasks = new List<Task>();
@@ -3932,7 +3933,8 @@ internal sealed class MainForm : Form
                 selectedGameVersion,
                 settings.ModLoader,
                 curseForgeModFeedOffset,
-                24);
+                24,
+                modFeedSort switch { "newest" => 11, "updated" => 3, _ => 2 });
 
             if (reset) DisposeChildControls(modCards);
             using var gate = new SemaphoreSlim(4);

@@ -28,6 +28,7 @@ public sealed class CurseForgeApiClient
         string loader,
         int index = 0,
         int pageSize = 24,
+        int sortField = 2,
         CancellationToken cancellationToken = default)
     {
         var classId = await GetProjectClassIdAsync(apiKey, modpacks, cancellationToken);
@@ -37,7 +38,7 @@ public sealed class CurseForgeApiClient
             "classId=" + classId,
             "index=" + Math.Max(0, index),
             "pageSize=" + Math.Clamp(pageSize, 1, 50),
-            "sortField=2",
+            "sortField=" + (sortField is 2 or 3 or 11 ? sortField : 2),
             "sortOrder=desc"
         };
 
