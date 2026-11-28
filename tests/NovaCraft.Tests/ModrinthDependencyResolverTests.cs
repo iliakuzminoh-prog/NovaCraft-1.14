@@ -8,6 +8,26 @@ namespace NovaCraft.Tests;
 public sealed class ModrinthDependencyResolverTests
 {
     [Fact]
+    public async Task GetBestCompatibleProjectVersionAsync_PrefersReleaseAndUsesOfficialApi()
+    {
+        var versions = new JsonArray(
+            CreateVersion("alpha", "project", versionType: "alpha", date: "2026-11-28T00:00:00Z"),
+            CreateVersion("release", "project", versionType: "release", date: "2026-10-01T00:00:00Z"));
+
+        using var http = CreateClient(uri =>
+        {
+            Assert.Equal("api.modrinth.com", uri.Host);
+            Assert.Contains("/project/project/version", uri.AbsolutePath);
+            return Json(versions);
+        });
+
+        var selected = await ModrinthDependencyResolver.GetBestCompatibleProjectVersionAsync(
+            http, "project", "1.21.1", "fabric");
+
+        Assert.Equal("release", selected["id"]?.ToString());
+    }
+
+    [Fact]
     public async Task ResolveAsync_TraversesNestedRequiredDependenciesAndStopsCycles()
     {
         var root = CreateVersion(

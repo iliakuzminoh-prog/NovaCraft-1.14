@@ -64,6 +64,36 @@ public static class ModrinthDependencyResolver
                 $"Modrinth не вернул совместимую версию для Minecraft {gameVersion} и загрузчика {loader}.");
     }
 
+    public static async Task<JsonObject> GetBestCompatibleProjectVersionAsync(
+        HttpClient http,
+        string projectId,
+        string gameVersion,
+        string loader,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameVersion);
+        ArgumentException.ThrowIfNullOrWhiteSpace(loader);
+
+        var gameFilter = Uri.EscapeDataString(
+            System.Text.Json.JsonSerializer.Serialize(new[] { gameVersion }));
+        var loaderFilter = Uri.EscapeDataString(
+            System.Text.Json.JsonSerializer.Serialize(new[] { loader }));
+        var endpoint = new Uri(
+            ApiRoot,
+            "project/" + Uri.EscapeDataString(projectId) +
+            "/version?game_versions=" + gameFilter +
+            "&loaders=" + loaderFilter +
+            "&include_changelog=false");
+
+        var node = await GetJsonAsync(http, endpoint, cancellationToken);
+        var versions = node as JsonArray
+            ?? throw new InvalidDataException("Modrinth вернул некорректный список версий проекта.");
+
+        return SelectBestCompatibleVersion(versions, gameVersion, loader);
+    }
+
     public static async Task<ModrinthDependencyResolution> ResolveAsync(
         HttpClient http,
         string rootProjectId,
