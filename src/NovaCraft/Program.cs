@@ -1815,7 +1815,7 @@ internal sealed class MainForm : Form
                 if (reset)
                 {
                     offset = 0;
-                    results.Controls.Clear();
+                    DisposeChildControls(results);
                 }
 
                 status.Text = offset == 0 ? "Загружаю каталог Modrinth…" : "Загружаю следующую страницу…";
@@ -2967,6 +2967,25 @@ internal sealed class MainForm : Form
         finally { SetBusy(false); }
     }
 
+    static void DisposeChildControls(Control parent)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        var children = parent.Controls.Cast<Control>().ToArray();
+        parent.SuspendLayout();
+        try
+        {
+            foreach (var child in children)
+            {
+                parent.Controls.Remove(child);
+                child.Dispose();
+            }
+        }
+        finally
+        {
+            parent.ResumeLayout();
+        }
+    }
+
     static Bitmap CreateProjectPlaceholder(string title, string projectType)
     {
         var bitmap = new Bitmap(70, 70);
@@ -3158,7 +3177,6 @@ internal sealed class MainForm : Form
             if (picture.IsDisposed) { bitmap.Dispose(); return; }
             picture.Image?.Dispose();
             picture.Image = bitmap;
-            picture.Controls.Clear();
         }
         catch { /* Отсутствующая или недоступная иконка не ломает каталог. */ }
         finally { gate.Release(); }
@@ -3174,7 +3192,7 @@ internal sealed class MainForm : Form
             var root = JsonNode.Parse(await http.GetStringAsync(url));
             var hits = (root?["hits"]?.AsArray() ?? new JsonArray()).ToList();
             popularFeed.SuspendLayout();
-            popularFeed.Controls.Clear();
+            DisposeChildControls(popularFeed);
             using var gate = new SemaphoreSlim(3);
             var iconTasks = new List<Task>();
             foreach (var hit in hits)
@@ -3191,7 +3209,7 @@ internal sealed class MainForm : Form
         {
             status.Text = "Лента Modrinth временно недоступна";
             WriteLog("Лента популярных модов: " + ex.Message);
-            popularFeed.Controls.Clear();
+            DisposeChildControls(popularFeed);
             var errorPanel = new Panel { Width = 720, Height = 120, BackColor = Color.FromArgb(27, 30, 41), Padding = new Padding(18) };
             errorPanel.Controls.Add(new Label { Text = "Лента Modrinth сейчас недоступна", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold), Location = new Point(18, 16) });
             errorPanel.Controls.Add(new Label { Text = "Каталог не исчез — не удалось получить данные по сети. Нажми «Повторить».", AutoSize = true, ForeColor = Color.Silver, Location = new Point(18, 46) });
@@ -3227,7 +3245,7 @@ internal sealed class MainForm : Form
             var root = JsonNode.Parse(await http.GetStringAsync(url));
             var hits = (root?["hits"]?.AsArray() ?? new JsonArray()).ToList();
 
-            if (reset) modCards.Controls.Clear();
+            if (reset) DisposeChildControls(modCards);
 
             using var gate = new SemaphoreSlim(4);
             var iconTasks = new List<Task>();
@@ -3281,7 +3299,7 @@ internal sealed class MainForm : Form
             var root = JsonNode.Parse(await http.GetStringAsync(url));
             var hits = (root?["hits"]?.AsArray() ?? new JsonArray()).ToList();
             target.SuspendLayout();
-            target.Controls.Clear();
+            DisposeChildControls(target);
             using var gate = new SemaphoreSlim(3);
             var iconTasks = new List<Task>();
             foreach (var hit in hits)
