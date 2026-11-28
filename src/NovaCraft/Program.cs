@@ -151,6 +151,7 @@ internal sealed class MainForm : Form
     Action? updateVersionCatalogUi;
     ComboBox? homeQuickVersion;
     bool versionsLoading;
+    Button? profileHeaderButton;
     readonly HttpClient http = new(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromMinutes(3) };
 
     public MainForm()
@@ -543,6 +544,7 @@ internal sealed class MainForm : Form
             "♙  " + (activeProfile?.Username ?? settings.Username),
             190,
             40);
+        profileHeaderButton = profileButton;
         profileButton.Click += (_, _) => ShowNavigationPage(2);
 
         play.Text = "▶  Играть";
@@ -1114,6 +1116,8 @@ internal sealed class MainForm : Form
             Padding = new Padding(0)
         };
 
+        var visibleVersions = new List<MinecraftVersionEntry>();
+
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -1150,6 +1154,7 @@ internal sealed class MainForm : Form
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
+            AutoScroll = true,
             Padding = new Padding(0, 7, 0, 4),
             BackColor = Color.Transparent
         };
@@ -1180,9 +1185,8 @@ internal sealed class MainForm : Form
         typeFilter.SelectedIndex = 0;
 
         var refresh = ModernButton("↻  Обновить", 132, 36);
-        refresh.Margin = new Padding(0, 0, 0, 0);
+        refresh.Margin = new Padding(0);
         refresh.Click += async (_, _) => await RefreshVersionsAsync();
-
         filterRow.Controls.AddRange(new Control[] { search, typeFilter, refresh });
 
         var list = new ListView
@@ -1197,11 +1201,36 @@ internal sealed class MainForm : Form
             ForeColor = Color.White,
             Font = new Font("Segoe UI", 9.5f),
             HeaderStyle = ColumnHeaderStyle.Nonclickable,
-            UseCompatibleStateImageBehavior = false
+            UseCompatibleStateImageBehavior = false,
+            VirtualMode = true,
+            VirtualListSize = 0
         };
         list.Columns.Add("Версия", 250);
         list.Columns.Add("Тип", 150);
         list.Columns.Add("Дата публикации", 210);
+
+        list.RetrieveVirtualItem += (_, e) =>
+        {
+            if (e.ItemIndex < 0 || e.ItemIndex >= visibleVersions.Count)
+            {
+                e.Item = new ListViewItem("");
+                return;
+            }
+
+            var entry = visibleVersions[e.ItemIndex];
+            var date = DateTimeOffset.TryParse(
+                entry.ReleaseTime,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal,
+                out var releaseDate)
+                ? releaseDate.ToLocalTime().ToString("dd.MM.yyyy")
+                : "—";
+
+            var row = new ListViewItem(entry.Id);
+            row.SubItems.Add(entry.TypeLabel);
+            row.SubItems.Add(date);
+            e.Item = row;
+        };
 
         var footer = new Panel
         {
@@ -1233,10 +1262,14 @@ internal sealed class MainForm : Form
 
         void ApplySelectedVersion()
         {
-            if (list.SelectedItems.Count == 0 ||
-                list.SelectedItems[0].Tag is not MinecraftVersionEntry selected)
+            if (list.SelectedIndices.Count == 0)
                 return;
 
+            var selectedIndex = list.SelectedIndices[0];
+            if (selectedIndex < 0 || selectedIndex >= visibleVersions.Count)
+                return;
+
+            var selected = visibleVersions[selectedIndex];
             if (!version.Items.Contains(selected.Id))
                 version.Items.Add(selected.Id);
 
@@ -1247,6 +1280,7 @@ internal sealed class MainForm : Form
                     homeQuickVersion.Items.Add(selected.Id);
                 homeQuickVersion.SelectedItem = selected.Id;
             }
+
             settings.LastVersion = selected.Id;
             SettingsService.Save(settings);
             selectedLabel.Text = "Выбрано: " + selected.Id;
@@ -1272,44 +1306,37 @@ internal sealed class MainForm : Form
                  entry.Id.Contains(query, StringComparison.OrdinalIgnoreCase)));
 
             list.BeginUpdate();
-            list.Items.Clear();
-            foreach (var entry in filtered)
-            {
-                var date = DateTimeOffset.TryParse(
-                    entry.ReleaseTime,
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.AssumeUniversal,
-                    out var releaseDate)
-                    ? releaseDate.ToLocalTime().ToString("dd.MM.yyyy")
-                    : "—";
-
-                var row = new ListViewItem(entry.Id);
-                row.SubItems.Add(entry.TypeLabel);
-                row.SubItems.Add(date);
-                row.Tag = entry;
-                list.Items.Add(row);
-            }
+            visibleVersions.Clear();
+            visibleVersions.AddRange(filtered);
+            list.VirtualListSize = visibleVersions.Count;
             list.EndUpdate();
+
+            if (visibleVersions.Count > 0)
+                list.RedrawItems(0, visibleVersions.Count - 1, false);
 
             countLabel.Text = availableVersions.Count == 0
                 ? "Каталог пока не загружен"
-                : $"Показано {list.Items.Count:N0} из {availableVersions.Count:N0} версий";
+                : $"Показано {visibleVersions.Count:N0} из {availableVersions.Count:N0} версий";
 
-            if (list.SelectedItems.Count == 0)
+            if (list.SelectedIndices.Count == 0)
             {
                 selectedLabel.Text = string.IsNullOrWhiteSpace(settings.LastVersion)
                     ? "Выбери версию"
                     : "Текущая: " + settings.LastVersion;
             }
 
-            selectButton.Enabled = list.SelectedItems.Count > 0;
+            selectButton.Enabled = list.SelectedIndices.Count > 0;
         }
 
         list.SelectedIndexChanged += (_, _) =>
         {
-            selectButton.Enabled = list.SelectedItems.Count > 0;
-            if (list.SelectedItems.Count > 0)
-                selectedLabel.Text = "Выбрано: " + list.SelectedItems[0].Text;
+            selectButton.Enabled = list.SelectedIndices.Count > 0;
+            if (list.SelectedIndices.Count > 0)
+            {
+                var index = list.SelectedIndices[0];
+                if (index >= 0 && index < visibleVersions.Count)
+                    selectedLabel.Text = "Выбрано: " + visibleVersions[index].Id;
+            }
         };
         list.DoubleClick += (_, _) => ApplySelectedVersion();
         search.TextChanged += (_, _) => RenderVersions();
@@ -1796,6 +1823,8 @@ internal sealed class MainForm : Form
         {
             if (profileList.SelectedIndex < 0 || profileList.SelectedIndex >= settings.OfflineProfiles.Count) return;
             var profile = settings.OfflineProfiles[profileList.SelectedIndex];
+            if (profileHeaderButton is { IsDisposed: false })
+                profileHeaderButton.Text = "♙  " + profile.Username;
             settings.ActiveProfileId = profile.Id;
             settings.Username = profile.Username;
             username.Text = profile.Username;
