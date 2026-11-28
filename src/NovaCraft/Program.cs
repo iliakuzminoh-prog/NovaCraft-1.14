@@ -1613,13 +1613,25 @@ internal sealed class MainForm : Form
             BackColor = Color.FromArgb(27,30,47),
             ForeColor = Color.White,
             Location = new Point(676,78),
-            Width = 170,
+            Width = 160,
             Height = 38
         };
         sort.Items.AddRange(new object[] { "Популярные", "Новые", "Обновлённые" });
         sort.SelectedIndex = 0;
 
-        top.Controls.AddRange(new Control[] { search, searchButton, modLoader, sort });
+        var source = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = Color.FromArgb(27,30,47),
+            ForeColor = Color.White,
+            Location = new Point(844,78),
+            Width = 142,
+            Height = 38
+        };
+        source.Items.AddRange(new object[] { "Modrinth", "CurseForge" });
+        source.SelectedIndex = 0;
+
+        top.Controls.AddRange(new Control[] { search, searchButton, modLoader, sort, source });
 
         modCards.Dock = DockStyle.Fill;
         modCards.Padding = new Padding(4, 8, 10, 40);
@@ -1631,17 +1643,23 @@ internal sealed class MainForm : Form
             modFeedQuery = search.Text.Trim();
             modFeedSort = sort.SelectedIndex switch { 1 => "newest", 2 => "updated", _ => "downloads" };
             modFeedOffset = 0;
-            await LoadModFeedAsync(true);
+            curseForgeModFeedOffset = 0;
+            if (source.SelectedIndex == 1)
+                await LoadCurseForgeModFeedAsync(true);
+            else
+                await LoadModFeedAsync(true);
         }
 
         searchButton.Click += async (_, _) => await Reload();
         search.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await Reload(); } };
         sort.SelectedIndexChanged += async (_, _) => await Reload();
-        modLoader.SelectedIndexChanged += (_, _) =>
+        source.SelectedIndexChanged += async (_, _) => await Reload();
+        modLoader.SelectedIndexChanged += async (_, _) =>
         {
             settings.ModLoader = modLoader.SelectedItem?.ToString() switch { "Forge" => "forge", "NeoForge" => "neoforge", "Quilt" => "quilt", _ => "fabric" };
             if (gameLoader.Items.Contains(modLoader.SelectedItem)) gameLoader.SelectedItem = modLoader.SelectedItem;
             SettingsService.Save(settings);
+            await Reload();
         };
 
         p.Controls.Add(modCards);
@@ -1653,14 +1671,22 @@ internal sealed class MainForm : Form
                 modFeedQuery = "";
                 modFeedSort = "downloads";
                 modFeedOffset = 0;
-                await LoadModFeedAsync(true);
+                curseForgeModFeedOffset = 0;
+                if (source.SelectedIndex == 1)
+                    await LoadCurseForgeModFeedAsync(true);
+                else
+                    await LoadModFeedAsync(true);
             }
         };
         modCards.Scroll += async (_, e) =>
         {
             if (e.ScrollOrientation != ScrollOrientation.VerticalScroll) return;
             var nearBottom = modCards.VerticalScroll.Value >= Math.Max(0, modCards.VerticalScroll.Maximum - modCards.ClientSize.Height - 180);
-            if (nearBottom) await LoadModFeedAsync(false);
+            if (!nearBottom) return;
+            if (source.SelectedIndex == 1)
+                await LoadCurseForgeModFeedAsync(false);
+            else
+                await LoadModFeedAsync(false);
         };
         return p;
     }
@@ -1707,6 +1733,23 @@ internal sealed class MainForm : Form
         sort.Items.AddRange(new object[] { "Популярные", "Новые", "Обновлённые" });
         sort.SelectedIndex = 0;
 
+        ComboBox? source = null;
+        if (projectType == "modpack")
+        {
+            source = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Location = new Point(708, 72),
+                Width = 150,
+                Height = 36,
+                BackColor = Color.FromArgb(27, 30, 47),
+                ForeColor = Color.White
+            };
+            source.Items.AddRange(new object[] { "Modrinth", "CurseForge" });
+            source.SelectedIndex = 0;
+            description.Text = "Сборки Modrinth и CurseForge · установка в отдельную папку экземпляра";
+        }
+
         var worldButton = (Button?)null;
         var worldCaption = (Label?)null;
         if (projectType == "datapack")
@@ -1729,6 +1772,7 @@ internal sealed class MainForm : Form
         }
 
         toolbar.Controls.AddRange(new Control[] { heading, description, search, find, sort });
+        if (source is not null) toolbar.Controls.Add(source);
         if (worldButton != null) toolbar.Controls.Add(worldButton);
         if (worldCaption != null) toolbar.Controls.Add(worldCaption);
 
@@ -1786,11 +1830,62 @@ internal sealed class MainForm : Form
             finally { loading = false; }
         }
 
+        async Task LoadCurseForgePage(bool reset)
+        {
+            if (loading) return;
+            loading = true;
+            try
+            {
+                if (reset)
+                {
+                    offset = 0;
+                    DisposeChildControls(results);
+                }
+
+                var apiKey = RequireCurseForgeApiKey();
+                var selectedGameVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+                status.Text = offset == 0 ? "Ищу сборки CurseForge…" : "Загружаю следующую страницу CurseForge…";
+                var hits = await curseForgeApi.SearchAsync(
+                    apiKey,
+                    query,
+                    modpacks: true,
+                    selectedGameVersion,
+                    settings.ModLoader,
+                    offset,
+                    24);
+
+                using var gate = new SemaphoreSlim(4);
+                var iconTasks = new List<Task>();
+                foreach (var hit in hits)
+                {
+                    if (hit is not JsonObject project) continue;
+                    var card = CreateCurseForgeProjectCard(project, modpack: true, out var picture);
+                    results.Controls.Add(card);
+                    iconTasks.Add(LoadCurseForgeIconAsync(picture, project["logo"]?["url"]?.ToString(), gate));
+                }
+
+                offset += hits.Count;
+                await Task.WhenAll(iconTasks);
+                status.Text = hits.Count == 0 ? "Больше сборок CurseForge не найдено" : "Загружено сборок CurseForge: " + offset;
+            }
+            catch (Exception ex)
+            {
+                Fail("Каталог сборок CurseForge недоступен", ex);
+            }
+            finally { loading = false; }
+        }
+
         async Task Reload()
         {
             query = search.Text.Trim();
-            await LoadPage(true);
+            if (source?.SelectedIndex == 1)
+                await LoadCurseForgePage(true);
+            else
+                await LoadPage(true);
         }
+
+        if (source is not null)
+            source.SelectedIndexChanged += async (_, _) => await Reload();
 
         find.Click += async (_, _) => await Reload();
         search.KeyDown += async (_, e) =>
@@ -1805,11 +1900,21 @@ internal sealed class MainForm : Form
         {
             if (e.ScrollOrientation != ScrollOrientation.VerticalScroll) return;
             var nearBottom = results.VerticalScroll.Value >= Math.Max(0, results.VerticalScroll.Maximum - results.ClientSize.Height - 220);
-            if (nearBottom) await LoadPage(false);
+            if (!nearBottom) return;
+            if (source?.SelectedIndex == 1)
+                await LoadCurseForgePage(false);
+            else
+                await LoadPage(false);
         };
         p.Enter += async (_, _) =>
         {
-            if (results.Controls.Count == 0) await LoadPage(true);
+            if (results.Controls.Count == 0)
+            {
+                if (source?.SelectedIndex == 1)
+                    await LoadCurseForgePage(true);
+                else
+                    await LoadPage(true);
+            }
         };
 
         p.Controls.Add(results);
@@ -3385,6 +3490,148 @@ internal sealed class MainForm : Form
     }
 
 
+    Panel CreateCurseForgeProjectCard(JsonObject project, bool modpack, out PictureBox icon)
+    {
+        var modId = int.TryParse(project["id"]?.ToString(), out var parsedId) ? parsedId : 0;
+        var title = project["name"]?.ToString() ?? "Без названия";
+        var description = project["summary"]?.ToString() ?? "Описание отсутствует";
+        var author = project["authors"]?.AsArray().FirstOrDefault()?["name"]?.ToString() ?? "Автор не указан";
+        var downloads = long.TryParse(project["downloadCount"]?.ToString(), out var count) ? count.ToString("N0") : "—";
+        var logoUrl = project["logo"]?["url"]?.ToString();
+
+        var card = new Panel
+        {
+            Width = 410,
+            Height = 214,
+            Margin = new Padding(7),
+            BackColor = Color.FromArgb(24, 27, 42),
+            Padding = new Padding(14)
+        };
+
+        var picture = new PictureBox
+        {
+            Location = new Point(14, 14),
+            Size = new Size(70, 70),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            BackColor = Color.FromArgb(35, 39, 58),
+            Image = CreateProjectPlaceholder(title, modpack ? "modpack" : "mod", "curseforge:" + modId)
+        };
+        picture.Disposed += (_, _) =>
+        {
+            picture.Image?.Dispose();
+            picture.Image = null;
+        };
+        icon = picture;
+
+        var source = new Label
+        {
+            Text = "CURSEFORGE",
+            AutoSize = true,
+            Location = new Point(96, 15),
+            ForeColor = Color.FromArgb(243, 164, 76),
+            Font = new Font("Segoe UI Semibold", 8, FontStyle.Bold)
+        };
+        var name = new Label
+        {
+            Text = title,
+            Location = new Point(96, 34),
+            Size = new Size(292, 28),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold),
+            AutoEllipsis = true
+        };
+        var by = new Label
+        {
+            Text = "Автор: " + author,
+            Location = new Point(96, 62),
+            Size = new Size(292, 20),
+            ForeColor = Color.FromArgb(148, 160, 184),
+            AutoEllipsis = true
+        };
+        var desc = new Label
+        {
+            Text = description,
+            Location = new Point(14, 93),
+            Size = new Size(382, 43),
+            ForeColor = Color.FromArgb(202, 208, 222),
+            AutoEllipsis = true
+        };
+        var stats = new Label
+        {
+            Text = "↓ " + downloads + " загрузок",
+            Location = new Point(14, 145),
+            Size = new Size(205, 24),
+            ForeColor = Color.FromArgb(143, 157, 181),
+            Font = new Font("Segoe UI", 8.5f)
+        };
+        var action = new Button
+        {
+            Text = modpack ? "Установить сборку" : "Установить мод",
+            Location = new Point(252, 143),
+            Size = new Size(144, 38),
+            Tag = modId,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(92, 48, 224),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold),
+            Enabled = modId > 0
+        };
+        action.FlatAppearance.BorderSize = 0;
+        if (modpack)
+            action.Click += async (_, _) => await DownloadAndImportCurseForgePackAsync(modId, title);
+        else
+            action.Click += async (_, _) => await DownloadCurseForgeModAsync(modId, title);
+
+        card.Controls.AddRange(new Control[] { picture, source, name, by, desc, stats, action });
+        return card;
+    }
+
+    async Task LoadCurseForgeIconAsync(PictureBox picture, string? imageUrl, SemaphoreSlim gate)
+    {
+        if (picture.IsDisposed || !Uri.TryCreate(imageUrl, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo) ||
+            !uri.Host.Equals("media.forgecdn.net", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        await gate.WaitAsync();
+        try
+        {
+            using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+            var finalUri = response.RequestMessage?.RequestUri ?? uri;
+            if (finalUri.Scheme != Uri.UriSchemeHttps ||
+                !finalUri.Host.Equals("media.forgecdn.net", StringComparison.OrdinalIgnoreCase))
+                throw new SecurityException("Изображение CurseForge перенаправлено на посторонний домен.");
+
+            var contentType = response.Content.Headers.ContentType?.MediaType;
+            if (contentType is not null && !contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                return;
+            if (response.Content.Headers.ContentLength is long length && (length <= 0 || length > 5 * 1024 * 1024))
+                return;
+
+            var bytes = await ReadBoundedContentAsync(response.Content, 5 * 1024 * 1024);
+            using var memory = new MemoryStream(bytes, writable: false);
+            using var image = Image.FromStream(memory, useEmbeddedColorManagement: true, validateImageData: true);
+            var bitmap = new Bitmap(image);
+            if (picture.IsDisposed)
+            {
+                bitmap.Dispose();
+                return;
+            }
+
+            picture.Image?.Dispose();
+            picture.Image = bitmap;
+        }
+        catch (Exception ex)
+        {
+            WriteLog("Иконка CurseForge не загружена: " + ex.Message);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     static async Task<byte[]> ReadBoundedContentAsync(HttpContent content, int maxBytes)
     {
         await using var input = await content.ReadAsStreamAsync();
@@ -3652,6 +3899,222 @@ internal sealed class MainForm : Form
         }
     }
 
+    string RequireCurseForgeApiKey()
+    {
+        return curseForgeApiKeyStore.ReadKey()
+            ?? throw new InvalidOperationException(
+                "CurseForge API key не настроен. Открой Настройки → CurseForge API и добавь свой одобренный ключ.");
+    }
+
+    async Task LoadCurseForgeModFeedAsync(bool reset)
+    {
+        if (curseForgeModFeedLoading) return;
+        curseForgeModFeedLoading = true;
+        try
+        {
+            var apiKey = RequireCurseForgeApiKey();
+            var selectedGameVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            status.Text = curseForgeModFeedOffset == 0
+                ? "Загружаю моды CurseForge…"
+                : "Загружаю следующую страницу CurseForge…";
+
+            var hits = await curseForgeApi.SearchAsync(
+                apiKey,
+                modFeedQuery,
+                modpacks: false,
+                selectedGameVersion,
+                settings.ModLoader,
+                curseForgeModFeedOffset,
+                24);
+
+            if (reset) DisposeChildControls(modCards);
+            using var gate = new SemaphoreSlim(4);
+            var iconTasks = new List<Task>();
+            foreach (var node in hits)
+            {
+                if (node is not JsonObject project) continue;
+                var card = CreateCurseForgeProjectCard(project, modpack: false, out var picture);
+                modCards.Controls.Add(card);
+                iconTasks.Add(LoadCurseForgeIconAsync(picture, project["logo"]?["url"]?.ToString(), gate));
+            }
+
+            curseForgeModFeedOffset += hits.Count;
+            await Task.WhenAll(iconTasks);
+            status.Text = hits.Count == 0
+                ? "Больше модов CurseForge не найдено"
+                : "Показано модов CurseForge: " + curseForgeModFeedOffset;
+        }
+        catch (Exception ex)
+        {
+            Fail("Не удалось загрузить каталог модов CurseForge", ex);
+        }
+        finally
+        {
+            curseForgeModFeedLoading = false;
+        }
+    }
+
+    static string ReadCurseForgeSha1(JsonObject file)
+    {
+        var hashes = file["hashes"] as JsonArray
+            ?? throw new InvalidDataException("CurseForge не вернул хеши файла.");
+        foreach (var item in hashes)
+        {
+            if (item?["algo"]?.ToString() != "1") continue;
+            var value = item["value"]?.ToString();
+            if (!string.IsNullOrWhiteSpace(value) && value.Length == 40 && value.All(Uri.IsHexDigit))
+                return value;
+        }
+        throw new InvalidDataException("У файла CurseForge отсутствует SHA-1.");
+    }
+
+    async Task<JsonObject> SelectCurseForgeFileAsync(
+        string apiKey,
+        int modId,
+        string gameVersion,
+        string loader,
+        string requiredExtension)
+    {
+        var files = await curseForgeApi.GetModFilesAsync(
+            apiKey, modId, gameVersion, loader, pageSize: 50);
+        var candidates = files
+            .OfType<JsonObject>()
+            .Where(file => file["isAvailable"]?.ToString() == "true")
+            .Where(file => string.Equals(
+                Path.GetExtension(file["fileName"]?.ToString() ?? ""),
+                requiredExtension,
+                StringComparison.OrdinalIgnoreCase))
+            .Where(file => file["isServerPack"]?.ToString() != "true")
+            .OrderBy(file => file["releaseType"]?.ToString() == "1" ? 0 : 1)
+            .ThenByDescending(file =>
+                DateTimeOffset.TryParse(
+                    file["fileDate"]?.ToString(),
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal,
+                    out var date) ? date : DateTimeOffset.MinValue)
+            .ToList();
+
+        if (candidates.Count == 0)
+            throw new InvalidOperationException(
+                "CurseForge не опубликовал доступный " + requiredExtension +
+                " для Minecraft " + gameVersion + " и загрузчика " + loader + ".");
+
+        var fileId = int.TryParse(candidates[0]["id"]?.ToString(), out var id) ? id : 0;
+        if (fileId <= 0)
+            throw new InvalidDataException("CurseForge вернул некорректный file ID.");
+
+        var detail = await curseForgeApi.GetModFileAsync(apiKey, modId, fileId);
+        if (detail["isAvailable"]?.ToString() != "true")
+            throw new InvalidOperationException("Выбранный файл CurseForge больше недоступен.");
+        return detail;
+    }
+
+    async Task DownloadCurseForgeModAsync(int modId, string title)
+    {
+        if (modId <= 0) return;
+        try
+        {
+            SaveSettings();
+            ResolveActiveInstance();
+            if (settings.ModLoader == "vanilla")
+                throw new InvalidOperationException("Для установки модов выбери Fabric, Forge, NeoForge или Quilt.");
+
+            var apiKey = RequireCurseForgeApiKey();
+            var game = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
+            var installPlan = new List<(int ModId, JsonObject File, string Title)>();
+            var pending = new Queue<(int ModId, string Title, bool Root)>();
+            var visited = new HashSet<int>();
+            pending.Enqueue((modId, title, true));
+
+            while (pending.Count > 0)
+            {
+                if (installPlan.Count >= 32)
+                    throw new InvalidDataException("В графе зависимостей CurseForge больше 32 файлов; установка остановлена для проверки.");
+
+                var item = pending.Dequeue();
+                if (!visited.Add(item.ModId)) continue;
+
+                var selectedFile = await SelectCurseForgeFileAsync(
+                    apiKey, item.ModId, game, settings.ModLoader, ".jar");
+                installPlan.Add((item.ModId, selectedFile, item.Title));
+
+                var dependencies = selectedFile["dependencies"] as JsonArray ?? new JsonArray();
+                foreach (var dependency in dependencies)
+                {
+                    if (dependency?["relationType"]?.ToString() != "3")
+                        continue;
+
+                    var dependencyModId = int.TryParse(dependency["modId"]?.ToString(), out var depId)
+                        ? depId : 0;
+                    if (dependencyModId > 0 && !visited.Contains(dependencyModId))
+                    {
+                        var dependencyName = "Обязательная зависимость #" + dependencyModId;
+                        pending.Enqueue((dependencyModId, dependencyName, false));
+                    }
+                }
+            }
+
+            var summary = string.Join(
+                Environment.NewLine,
+                installPlan.Select(item =>
+                    "• " + item.Title + " — " + (item.File["fileName"]?.ToString() ?? "файл")));
+
+            var approval = MessageBox.Show(
+                "Будут установлены файлы CurseForge:" + Environment.NewLine + summary +
+                Environment.NewLine + Environment.NewLine +
+                "Minecraft: " + game + "\nЗагрузчик: " + settings.ModLoader +
+                "\nПроверка файлов: SHA-1 из официального API." +
+                "\nПапка: активный изолированный экземпляр." +
+                "\n\nПродолжить?",
+                "Установка мода CurseForge",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+            if (approval != DialogResult.Yes) return;
+
+            Directory.CreateDirectory(modsDirectory);
+            SetBusy(true, "Устанавливаю моды CurseForge…");
+            foreach (var item in installPlan)
+            {
+                var fileName = item.File["fileName"]?.ToString() ?? "";
+                var length = long.TryParse(item.File["fileLength"]?.ToString(), out var size) ? size : 0;
+                var sha1 = ReadCurseForgeSha1(item.File);
+                var downloadUri = await curseForgeApi.GetDownloadUrlAsync(apiKey, item.ModId,
+                    int.Parse(item.File["id"]!.ToString()));
+                if (string.IsNullOrWhiteSpace(fileName) ||
+                    !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal) ||
+                    !fileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("CurseForge вернул некорректное имя JAR.");
+
+                if (File.Exists(Path.Combine(modsDirectory, fileName)))
+                {
+                    WriteLog("Файл уже существует, не перезаписываю: " + fileName);
+                    continue;
+                }
+
+                await CurseForgePackService.DownloadFileAsync(
+                    curseForgeDownloadHttp,
+                    apiKey,
+                    downloadUri,
+                    modsDirectory,
+                    fileName,
+                    length,
+                    sha1);
+                WriteLog("Установлен CurseForge JAR: " + fileName);
+            }
+
+            status.Text = "Мод CurseForge и обязательные зависимости установлены";
+        }
+        catch (Exception ex)
+        {
+            Fail("Не удалось установить мод CurseForge", ex);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
     async Task SearchModsAsync(string query) => await SearchProjectsAsync(query, "mod", modCards);
 
     async Task SearchProjectsAsync(string query, string projectType, FlowLayoutPanel target)
@@ -3694,6 +4157,175 @@ internal sealed class MainForm : Form
             status.Text = "Найдено проектов: " + hits.Count;
         }
         catch (Exception ex) { Fail("Каталог Modrinth недоступен", ex); }
+    }
+
+    async Task<BuildProfile?> ChooseAndImportCurseForgePackAsync()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Выбери CurseForge modpack",
+            Filter = "CurseForge modpack (*.zip)|*.zip",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return null;
+        return await ImportCurseForgePackFileAsync(dialog.FileName);
+    }
+
+    async Task<BuildProfile?> ImportCurseForgePackFileAsync(string archivePath)
+    {
+        var apiKey = RequireCurseForgeApiKey();
+        var metadata = CurseForgePackService.Inspect(archivePath);
+        var details = "Сборка: " + metadata.Name +
+                      "\nMinecraft: " + metadata.MinecraftVersion +
+                      "\nЗагрузчик: " + LoaderIds.ToDisplay(metadata.Loader) +
+                      (string.IsNullOrWhiteSpace(metadata.LoaderVersion) ? "" : " " + metadata.LoaderVersion) +
+                      "\nОбязательные файлы: " + metadata.RequiredFiles +
+                      "\nНеобязательные файлы: " + metadata.OptionalFiles;
+
+        var includeOptional = false;
+        if (metadata.OptionalFiles > 0)
+        {
+            var choice = MessageBox.Show(
+                details + "\n\nДобавить необязательные файлы?\nДа — добавить, Нет — пропустить, Отмена — отменить импорт.",
+                "Проверка CurseForge ZIP",
+                MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Information);
+            if (choice == DialogResult.Cancel)
+                return null;
+            includeOptional = choice == DialogResult.Yes;
+        }
+        else
+        {
+            var choice = MessageBox.Show(
+                details + "\n\nСоздать отдельный экземпляр и импортировать сборку?",
+                "Проверка CurseForge ZIP",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information);
+            if (choice != DialogResult.Yes)
+                return null;
+        }
+
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var instanceStore = new InstanceStore(root);
+        var instance = instanceStore.Create(
+            metadata.Name,
+            metadata.MinecraftVersion,
+            metadata.Loader,
+            metadata.LoaderVersion);
+
+        try
+        {
+            SetBusy(true, "Импортирую сборку CurseForge…");
+            var progress = new Progress<CurseForgePackProgress>(item =>
+            {
+                status.Text = item.Total > 0
+                    ? item.Stage + " — " + item.Completed + "/" + item.Total
+                    : item.Stage;
+            });
+            var result = await CurseForgePackService.ImportAsync(
+                curseForgeApi,
+                curseForgeDownloadHttp,
+                apiKey,
+                archivePath,
+                instanceStore.GameDir(instance),
+                includeOptional,
+                progress);
+
+            WriteLog(
+                $"CurseForge-сборка импортирована: {metadata.Name}; файлов {result.InstalledFiles}; " +
+                $"optional пропущено {result.SkippedOptionalFiles}; overrides {result.CopiedOverrideFiles}.");
+
+            return new BuildProfile
+            {
+                Id = instance.Id,
+                Name = metadata.Name,
+                MinecraftVersion = metadata.MinecraftVersion,
+                Loader = metadata.Loader,
+                LoaderVersion = metadata.LoaderVersion,
+                GameDirectory = instanceStore.GameDir(instance),
+                MaximumRamMb = settings.MaximumRamMb,
+                FpsBoost = false
+            };
+        }
+        catch
+        {
+            instanceStore.Delete(instance.Id);
+            throw;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    async Task DownloadAndImportCurseForgePackAsync(int modId, string title)
+    {
+        string? temporaryDirectory = null;
+        string? archivePath = null;
+        try
+        {
+            SaveSettings();
+            ResolveActiveInstance();
+            var apiKey = RequireCurseForgeApiKey();
+            var game = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            var file = await SelectCurseForgeFileAsync(apiKey, modId, game, settings.ModLoader, ".zip");
+            var fileName = file["fileName"]?.ToString() ?? "";
+            var length = long.TryParse(file["fileLength"]?.ToString(), out var size) ? size : 0;
+            var sha1 = ReadCurseForgeSha1(file);
+            var fileId = int.Parse(file["id"]!.ToString());
+            var downloadUri = await curseForgeApi.GetDownloadUrlAsync(apiKey, modId, fileId);
+
+            var approval = MessageBox.Show(
+                "Сборка: " + title +
+                "\nФайл: " + fileName +
+                "\nMinecraft: " + game +
+                "\nЗагрузчик: " + settings.ModLoader +
+                "\nИсточник: CurseForge API + edge.forgecdn.net" +
+                "\nПроверка: SHA-1." +
+                "\nБудет создана отдельная папка Minecraft." +
+                "\n\nСкачать и импортировать сборку?",
+                "Установка сборки CurseForge",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information);
+            if (approval != DialogResult.Yes) return;
+
+            temporaryDirectory = Path.Combine(Path.GetTempPath(), "NovaCraft-CurseForge-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temporaryDirectory);
+            archivePath = Path.Combine(temporaryDirectory, "modpack.zip");
+            SetBusy(true, "Загружаю CurseForge modpack…");
+            await CurseForgePackService.DownloadFileAsync(
+                curseForgeDownloadHttp,
+                apiKey,
+                downloadUri,
+                temporaryDirectory,
+                "modpack.zip",
+                length,
+                sha1);
+
+            var imported = await ImportCurseForgePackFileAsync(archivePath);
+            if (imported is null) return;
+            SaveImportedBuild(imported);
+            RefreshBuildsTab();
+            ShowCatalogBuilds();
+            status.Text = "CurseForge-сборка импортирована: " + imported.Name;
+        }
+        catch (Exception ex)
+        {
+            Fail("Не удалось установить сборку CurseForge", ex);
+        }
+        finally
+        {
+            SetBusy(false);
+            if (!string.IsNullOrWhiteSpace(temporaryDirectory) && Directory.Exists(temporaryDirectory))
+            {
+                try { Directory.Delete(temporaryDirectory, recursive: true); }
+                catch (Exception ex) { WriteLog("Не удалось удалить временный CurseForge ZIP: " + ex.Message); }
+            }
+        }
     }
 
     async Task<BuildProfile?> ChooseAndImportMrpackAsync()
