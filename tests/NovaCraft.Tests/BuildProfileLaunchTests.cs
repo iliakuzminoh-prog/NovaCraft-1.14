@@ -33,5 +33,7 @@ public sealed class BuildProfileLaunchTests
         Assert.Equal(build.Loader, settings.ModLoader);
         Assert.Equal(build.MaximumRamMb, settings.MaximumRamMb);
         Assert.Equal(build.FpsBoost, settings.FpsBoost);
+        Assert.Equal(build.Id, settings.ActiveBuildId);
+        Assert.Equal(build.Id, settings.ActiveInstanceId);
     }
 }
