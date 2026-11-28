@@ -46,7 +46,8 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 - Local PNG skin selection, validation and preview. The selected PNG is stored by profile ID under %LOCALAPPDATA%\\NovaCraft\\skins\\<profileId>.png. It is not uploaded to a server.
 - Optional SkinsRestorer command helper. Other players see the skin only on servers that support the relevant plugin/command and permit the player to use it.
 - Settings for game directory, RAM limit, resolution, fullscreen, close-after-launch, auto-repair toggle and extra JVM arguments.
-- Basic diagnostics for write access, RAM settings and reinstalling selected Minecraft/loader files. It does not repair every Java, mod or runtime crash.
+- Basic diagnostics for write access, RAM settings and reinstalling selected Minecraft/loader files. The Java runtime page shows the CmlLib-selected Java executable for the selected game version and can prepare the game/runtime through CmlLib; it is not yet a standalone Java version manager or custom Java-path selector. It does not repair every Java, mod or runtime crash.
+- The performance page can install Sodium for Fabric/Quilt or Embeddium for Forge only when Modrinth returns a stable release for the exact selected Minecraft version and loader. Downloads use the verified Modrinth CDN/SHA-512 path; existing optimizer JARs are not overwritten or removed. GPU compatibility and FPS gains are not guaranteed.
 
 ## Not implemented / not verified
 
@@ -54,7 +55,7 @@ Windows launcher for Minecraft Java Edition. The current implementation is a C# 
 - Stage C is partial. Several older sub-pages still use fixed coordinates; the full component/theme migration and 100/125/150% DPI validation have not been completed.
 - Stage D dependency and update management is partial. Required dependencies for a selected Modrinth mod are resolved for installation, but there is no persistent installed-mod manifest, robust update/rollback manager or complete /version_files/update workflow.
 - Stage E .mrpack import/export is not implemented.
-- Stage F Java installation, worlds/screenshots management and full repair polish are not implemented.
+- Stage F standalone Java installation/selection, worlds/screenshots management and full repair polish are not implemented. The current Java page inspects CmlLib's selected runtime and prepares a Minecraft version; it does not offer a custom Java manager.
 - Presence in Mojang's manifest does not prove compatibility with every third-party loader or Java runtime.
 - Microsoft/Mojang authentication and online account sessions are not implemented.
 - A local skin is not guaranteed to be visible to other players on third-party or offline-mode servers.
