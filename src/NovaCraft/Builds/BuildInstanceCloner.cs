@@ -111,14 +111,18 @@ public static class BuildInstanceCloner
                            FileShare.Read,
                            BufferSize,
                            FileOptions.SequentialScan))
-                using (var target = new FileStream(
+                {
+                    if (source.Length != item.Length)
+                        throw new IOException(
+                            "A selected source file changed after the preflight scan: " + item.RelativePath);
+
+                    using var target = new FileStream(
                            destination,
                            FileMode.CreateNew,
                            FileAccess.Write,
                            FileShare.None,
                            BufferSize,
-                           FileOptions.SequentialScan))
-                {
+                           FileOptions.SequentialScan);
                     while (true)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
