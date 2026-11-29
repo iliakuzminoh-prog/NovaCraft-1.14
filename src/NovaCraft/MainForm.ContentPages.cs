@@ -1457,36 +1457,21 @@ TabPage NewsPage()
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 94));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var heading = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = Color.Transparent
-        };
-        heading.Controls.Add(new Label
-        {
-            Text = "НОВОСТИ NOVACRAFT",
-            AutoSize = true,
-            Location = new Point(2, 1),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 22, FontStyle.Bold)
-        });
-        heading.Controls.Add(new Label
-        {
-            Text = "Официальные выпуски и заметки к обновлениям NovaCraft.",
-            AutoSize = true,
-            Location = new Point(4, 43),
-            ForeColor = Color.FromArgb(151, 165, 190),
-            Font = new Font("Segoe UI", 9.2f)
-        });
+        var heading = CreatePremiumPageHeader(
+            "Новости NovaCraft",
+            "Официальные выпуски, заметки и изменения лаунчера.",
+            "news",
+            reservedRightWidth: 128);
+        heading.Dock = DockStyle.Fill;
 
         var refreshReleases = ModernButton("Обновить", 104, 34);
         refreshReleases.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        refreshReleases.Location = new Point(Math.Max(0, heading.ClientSize.Width - 104), 12);
+        refreshReleases.Location = new Point(Math.Max(0, heading.ClientSize.Width - 116), 24);
         heading.Resize += (_, _) =>
-            refreshReleases.Location = new Point(Math.Max(0, heading.ClientSize.Width - refreshReleases.Width), 12);
+            refreshReleases.Location = new Point(Math.Max(0, heading.ClientSize.Width - refreshReleases.Width - 12), 24);
         heading.Controls.Add(refreshReleases);
 
         var content = new TableLayoutPanel
@@ -1893,27 +1878,15 @@ TabPage MusicPage()
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 94));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 342));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 174));
 
-        var heading = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
-        heading.Controls.Add(new Label
-        {
-            Text = "МУЗЫКА NOVACRAFT",
-            AutoSize = true,
-            Location = new Point(2, 2),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 23, FontStyle.Bold)
-        });
-        heading.Controls.Add(new Label
-        {
-            Text = "Встроенная оригинальная тема и твой локальный плейлист. Файлы не загружаются в интернет.",
-            AutoSize = true,
-            Location = new Point(5, 43),
-            ForeColor = Color.FromArgb(157, 171, 194),
-            Font = new Font("Segoe UI", 9.5f)
-        });
+        var heading = CreatePremiumPageHeader(
+            "Музыка NovaCraft",
+            "Встроенная оригинальная тема и локальный плейлист. Файлы не отправляются в интернет.",
+            "music");
+        heading.Dock = DockStyle.Fill;
 
         var main = new TableLayoutPanel
         {
