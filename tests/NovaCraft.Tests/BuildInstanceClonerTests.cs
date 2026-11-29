@@ -110,6 +110,123 @@ public sealed class BuildInstanceClonerTests : IDisposable
         Assert.False(Directory.Exists(destination));
     }
 
+    [Fact]
+    public void EstimateSelected_CountsOnlySelectedFilesWithoutCreatingDestination()
+    {
+        Write("mods/one.jar", "mod-data");
+        Write("config/settings.toml", "configuration");
+
+        var estimate = BuildInstanceCloner.EstimateSelected(
+            source,
+            destination,
+            new BuildCloneOptions
+            {
+                CopyMods = true,
+                CopyConfigs = false,
+                CopyResourcePacks = false,
+                CopyShaderPacks = false,
+                CopyWorlds = false,
+                CopyScreenshots = false,
+                CopyClientSettings = false,
+                CopyServerList = false
+            });
+
+        Assert.Equal(1, estimate.FilesToCopy);
+        Assert.Equal(8L, estimate.BytesToCopy);
+        Assert.False(Directory.Exists(destination));
+    }
+
+    [Fact]
+    public void CopySelected_ReportsProgressAndFinalByteTotals()
+    {
+        var data = Enumerable.Repeat((byte)0x5A, 2 * 1024 * 1024 + 17).ToArray();
+        var sourceFile = Path.Combine(source, "mods", "large.jar");
+        Directory.CreateDirectory(Path.GetDirectoryName(sourceFile)!);
+        File.WriteAllBytes(sourceFile, data);
+        var progress = new RecordingProgress();
+
+        var result = BuildInstanceCloner.CopySelected(
+            source,
+            destination,
+            new BuildCloneOptions
+            {
+                CopyMods = true,
+                CopyConfigs = false,
+                CopyResourcePacks = false,
+                CopyShaderPacks = false,
+                CopyWorlds = false,
+                CopyScreenshots = false,
+                CopyClientSettings = false,
+                CopyServerList = false
+            },
+            CancellationToken.None,
+            progress);
+
+        Assert.Equal(1, result.FilesCopied);
+        Assert.Equal((long)data.Length, result.BytesCopied);
+        Assert.NotEmpty(progress.Reports);
+        var final = progress.Reports[^1];
+        Assert.Equal(100, final.Percent);
+        Assert.Equal(1, final.FilesCopied);
+        Assert.Equal(1, final.TotalFiles);
+        Assert.Equal((long)data.Length, final.BytesCopied);
+        Assert.Equal((long)data.Length, final.TotalBytes);
+        Assert.Equal(data, File.ReadAllBytes(Path.Combine(destination, "mods", "large.jar")));
+    }
+
+    [Fact]
+    public void CopySelected_CancellationBeforeCopyDoesNotCreateDestination()
+    {
+        Write("mods/example.jar", "mod");
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() =>
+            BuildInstanceCloner.CopySelected(
+                source,
+                destination,
+                new BuildCloneOptions(),
+                cancellation.Token));
+
+        Assert.False(Directory.Exists(destination));
+        Assert.True(File.Exists(Path.Combine(source, "mods", "example.jar")));
+    }
+
+    [Fact]
+    public void CopySelected_RejectsExpectedFolderWhenAFileOccupiesItsPath()
+    {
+        var modsPath = Path.Combine(source, "mods");
+        File.WriteAllText(modsPath, "not-a-folder");
+
+        Assert.Throws<IOException>(() =>
+            BuildInstanceCloner.EstimateSelected(source, destination, new BuildCloneOptions()));
+
+        Assert.True(File.Exists(modsPath));
+        Assert.False(Directory.Exists(destination));
+    }
+
+    [Fact]
+    public void CopySelected_RejectsNonEmptyDestinationWithoutChangingIt()
+    {
+        Write("mods/example.jar", "source");
+        Directory.CreateDirectory(destination);
+        var marker = Path.Combine(destination, "do-not-overwrite.txt");
+        File.WriteAllText(marker, "destination-data");
+
+        Assert.Throws<IOException>(() =>
+            BuildInstanceCloner.CopySelected(source, destination, new BuildCloneOptions()));
+
+        Assert.Equal("destination-data", File.ReadAllText(marker));
+        Assert.False(File.Exists(Path.Combine(destination, "mods", "example.jar")));
+    }
+
+    private sealed class RecordingProgress : IProgress<BuildCloneProgress>
+    {
+        public List<BuildCloneProgress> Reports { get; } = new();
+
+        public void Report(BuildCloneProgress value) => Reports.Add(value);
+    }
+
     void Write(string relativePath, string content)
     {
         var path = Path.Combine(source, relativePath);
