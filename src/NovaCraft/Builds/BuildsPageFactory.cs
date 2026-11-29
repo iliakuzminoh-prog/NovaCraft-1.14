@@ -85,6 +85,19 @@ internal static class BuildsPageFactory
         };
         var pendingCopiesButton = MakeButton("Незавершённые копии", SystemIcons.Warning, 178);
         pendingCopiesButton.Visible = false;
+        var cancelCloneButton = MakeButton("Отменить копирование", SystemIcons.Warning, 172);
+        cancelCloneButton.Visible = false;
+        CancellationTokenSource? activeCloneCancellation = null;
+
+        cancelCloneButton.Click += (_, _) =>
+        {
+            if (activeCloneCancellation is null || activeCloneCancellation.IsCancellationRequested)
+                return;
+
+            cancelCloneButton.Enabled = false;
+            activeCloneCancellation.Cancel();
+            setStatus("Отмена копирования… Очищается только новая частичная копия.");
+        };
 
         toolbar.Controls.Add(name);
         toolbar.Controls.Add(add);
@@ -92,6 +105,7 @@ internal static class BuildsPageFactory
         toolbar.Controls.Add(importCurseForgePack);
         toolbar.Controls.Add(favoriteOnly);
         toolbar.Controls.Add(pendingCopiesButton);
+        toolbar.Controls.Add(cancelCloneButton);
 
         var list = new FlowLayoutPanel
         {
@@ -523,28 +537,55 @@ internal static class BuildsPageFactory
             var duplicate = MakeButton("Копия...", SystemIcons.Asterisk, 104);
             duplicate.Click += async (_, _) =>
             {
+                if (activeCloneCancellation is not null)
+                {
+                    setStatus("Уже выполняется копирование другой сборки. Дождись завершения или отмени его.");
+                    return;
+                }
+
                 var options = ShowCloneOptionsDialog();
                 if (options is null)
                     return;
 
+                var cancellation = new CancellationTokenSource();
+                activeCloneCancellation = cancellation;
+                cancelCloneButton.Visible = true;
+                cancelCloneButton.Enabled = true;
                 duplicate.Enabled = false;
                 pendingCopiesButton.Enabled = false;
                 BuildProfile? copy = null;
                 var profilePersisted = false;
                 var persistedAndReady = false;
+                var cloneProgress = new Progress<BuildCloneProgress>(report =>
+                {
+                    if (p.IsDisposed || !ReferenceEquals(activeCloneCancellation, cancellation))
+                        return;
+
+                    var current = string.IsNullOrWhiteSpace(report.CurrentItem)
+                        ? ""
+                        : " · " + report.CurrentItem;
+                    setStatus(
+                        "Копирование " + report.Percent + "% · " +
+                        report.FilesCopied + "/" + report.TotalFiles + " файлов · " +
+                        FormatBytes(report.BytesCopied) + "/" + FormatBytes(report.TotalBytes) + current);
+                });
+
                 try
                 {
                     var newCopy = store.DuplicateToNewPendingInstance(builds, build.Id, instanceStore);
                     copy = newCopy;
                     if (!p.IsDisposed)
-                        setStatus("Создаётся копия «" + newCopy.Name + "»: перенос выбранных файлов…");
+                        setStatus("Подготовка копии «" + newCopy.Name + "»: проверка файлов и свободного места…");
 
                     var copyResult = await Task.Run(() =>
                         BuildInstanceCloner.CopySelected(
                             build.GameDirectory,
                             newCopy.GameDirectory,
                             options,
-                            CancellationToken.None));
+                            cancellation.Token,
+                            cloneProgress));
+
+                    cancellation.Token.ThrowIfCancellationRequested();
 
                     // Persist the finished profile before exposing the instance to legacy discovery.
                     store.Save(builds);
@@ -600,16 +641,27 @@ internal static class BuildsPageFactory
                                 ? "Копия сохранена, но не удалось обновить интерфейс: " + ex.Message
                                 : profilePersisted
                                     ? "Копия записана, но осталась в состоянии подготовки. Открой восстановление незавершённых копий: " + ex.Message
-                                    : "Не удалось создать копию: " + ex.Message);
+                                    : cancellation.IsCancellationRequested || ex is OperationCanceledException
+                                        ? "Копирование отменено. Исходная сборка не изменена."
+                                        : "Не удалось создать копию: " + ex.Message);
                 }
                 finally
                 {
+                    if (ReferenceEquals(activeCloneCancellation, cancellation))
+                        activeCloneCancellation = null;
+                    cancellation.Dispose();
+
                     if (!duplicate.IsDisposed)
                         duplicate.Enabled = true;
                     if (!pendingCopiesButton.IsDisposed && !p.IsDisposed)
                     {
                         pendingCopiesButton.Enabled = true;
                         RefreshPendingCopiesButton();
+                    }
+                    if (!cancelCloneButton.IsDisposed)
+                    {
+                        cancelCloneButton.Enabled = true;
+                        cancelCloneButton.Visible = false;
                     }
                 }
             };
@@ -1445,6 +1497,7 @@ internal static class BuildsPageFactory
             lower.Contains("папка") ? "folder" :
             lower.Contains("копия") ? "copy" :
             lower.Contains("незаверш") ? "diagnostics" :
+            lower.Contains("отменить") ? "close" :
             lower.Contains("экспорт") ? "download" :
             lower.Contains("удалить") ? "trash" :
             lower.Contains("★") || lower.Contains("☆") ? "star" :
