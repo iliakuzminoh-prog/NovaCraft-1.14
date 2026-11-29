@@ -509,7 +509,8 @@ internal sealed partial class MainForm
     private static PremiumSurfacePanel CreatePremiumPageHeader(
         string title,
         string subtitle,
-        string iconKey)
+        string iconKey,
+        int reservedRightWidth = 0)
     {
         var header = new PremiumSurfacePanel
         {
@@ -554,7 +555,7 @@ internal sealed partial class MainForm
         {
             Text = title,
             Location = new Point(68, 10),
-            Size = new Size(700, 32),
+            Size = new Size(Math.Max(180, 700 - reservedRightWidth), 32),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             ForeColor = Color.White,
             Font = new Font("Segoe UI Semibold", 17.5f, FontStyle.Bold),
@@ -566,7 +567,7 @@ internal sealed partial class MainForm
         {
             Text = subtitle,
             Location = new Point(70, 43),
-            Size = new Size(700, 22),
+            Size = new Size(Math.Max(180, 700 - reservedRightWidth), 22),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             ForeColor = Color.FromArgb(180, 194, 219),
             Font = new Font("Segoe UI", 8.8f),
