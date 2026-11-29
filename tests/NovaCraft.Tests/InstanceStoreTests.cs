@@ -166,6 +166,23 @@ public sealed class InstanceStoreTests : IDisposable
     }
 
     [Fact]
+    public void CompletePending_RejectsDamagedMetadataAndKeepsPendingMarker()
+    {
+        var store = new InstanceStore(root);
+        var pending = store.CreatePending("Damaged pending", "1.21.1", "fabric");
+        var recordPath = store.RecordPath(pending.Id);
+        var json = File.ReadAllText(recordPath).Replace(
+            "\"Loader\": \"fabric\"",
+            "\"Loader\": \"unsupported-loader\"");
+        File.WriteAllText(recordPath, json);
+
+        Assert.Throws<InvalidDataException>(() => store.CompletePending(pending.Id));
+        Assert.True(store.IsPending(pending.Id));
+        Assert.DoesNotContain(store.List(), item => item.Id == pending.Id);
+        Assert.Contains(store.ListPending(), item => item.Id == pending.Id);
+    }
+
+    [Fact]
     public void CompletePending_IsIdempotentForAnAlreadyReadyInstance()
     {
         var store = new InstanceStore(root);
