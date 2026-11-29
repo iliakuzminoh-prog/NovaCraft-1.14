@@ -108,6 +108,74 @@ public sealed class BuildProfileStore
     }
 
     /// <summary>
+    /// Creates a duplicate profile in a new isolated game instance.
+    /// If the profile cannot be added, the just-created instance is removed.
+    /// </summary>
+    public BuildProfile DuplicateToNewInstance(
+        ICollection<BuildProfile> builds,
+        string sourceId,
+        InstanceStore instanceStore,
+        string? requestedName = null)
+    {
+        ArgumentNullException.ThrowIfNull(builds);
+        ArgumentNullException.ThrowIfNull(instanceStore);
+
+        var source = builds.FirstOrDefault(x =>
+            string.Equals(x.Id, sourceId, StringComparison.OrdinalIgnoreCase));
+
+        if (source is null)
+            throw new KeyNotFoundException($"Build not found: {sourceId}");
+
+        var baseName = string.IsNullOrWhiteSpace(requestedName)
+            ? source.Name + " — копия"
+            : requestedName.Trim();
+        var copyName = baseName;
+        for (var suffix = 2; builds.Any(item =>
+                 string.Equals(item.Name, copyName, StringComparison.OrdinalIgnoreCase)); suffix++)
+        {
+            copyName = baseName + $" ({suffix})";
+        }
+
+        var instance = instanceStore.Create(
+            copyName,
+            source.MinecraftVersion,
+            source.Loader,
+            source.LoaderVersion);
+
+        try
+        {
+            return Add(builds, new BuildProfile
+            {
+                Id = instance.Id,
+                Name = copyName,
+                MinecraftVersion = source.MinecraftVersion,
+                Loader = source.Loader,
+                LoaderVersion = source.LoaderVersion,
+                GameDirectory = instanceStore.GameDir(instance),
+                MaximumRamMb = source.MaximumRamMb,
+                FpsBoost = source.FpsBoost,
+                Favorite = false
+            });
+        }
+        catch (Exception addException)
+        {
+            try
+            {
+                instanceStore.Delete(instance.Id);
+            }
+            catch (Exception cleanupException)
+            {
+                throw new AggregateException(
+                    "The duplicate profile could not be added, and its new instance could not be cleaned up.",
+                    addException,
+                    cleanupException);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Changes a build's Minecraft version/loader without mixing files between combinations.
     /// The previous profile is retained as an archived build; its game directory is never moved or deleted.
     /// </summary>
