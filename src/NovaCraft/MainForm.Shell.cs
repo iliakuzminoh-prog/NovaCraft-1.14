@@ -724,6 +724,8 @@ internal sealed partial class MainForm
                 g.DrawLines(pen, new[] { new PointF(4, 17), new PointF(4, 21), new PointF(20, 21), new PointF(20, 17) }); break;
             case "copy":
                 g.DrawRectangle(pen, 7, 4, 13, 15); g.DrawLines(pen, new[] { new PointF(4, 8), new PointF(4, 20), new PointF(16, 20) }); break;
+            case "check":
+                g.DrawLines(pen, new[] { new PointF(3, 12), new PointF(9, 18), new PointF(21, 5) }); break;
             case "refresh":
                 g.DrawArc(pen, 4, 4, 16, 16, -45, 285);
                 g.DrawLines(pen, new[] { new PointF(14, 3), new PointF(21, 4), new PointF(19, 11) }); break;

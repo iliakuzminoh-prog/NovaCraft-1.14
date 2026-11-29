@@ -358,12 +358,28 @@ internal sealed partial class MainForm
             p.Controls.Add(new Label { Text="Настройки",AutoSize=true,ForeColor=Color.White,Font=new Font("Segoe UI Semibold",24,FontStyle.Bold),Location=new Point(24,20)});
             p.Controls.Add(new Label { Text="Производительность, игра и внешний вид NovaCraft.",AutoSize=true,ForeColor=Color.FromArgb(160,170,195),Location=new Point(27,62)});
     
+            void StyleSettingsText(TextBox input)
+            {
+                input.BorderStyle = BorderStyle.FixedSingle;
+                input.BackColor = Color.FromArgb(16, 22, 35);
+                input.ForeColor = Color.FromArgb(235, 241, 250);
+                input.Font = new Font("Segoe UI", 9.1f);
+            }
+
             var game = ModernCard(720, 190, "ИГРА", Color.FromArgb(25, 28, 45));
             game.Location = new Point(24, 105);
             game.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             game.Controls.Add(new Label{Text="Папка Minecraft",AutoSize=true,ForeColor=Color.Silver,Location=new Point(18,44)});
-            gameDir.Text=settings.GameDirectory; gameDir.SetBounds(18,68,520,34);
-            var browse=new Button{Text="Выбрать…",Width=105,Height=34,Location=new Point(548,68),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(38,43,63),ForeColor=Color.White};browse.FlatAppearance.BorderSize=0;
+            gameDir.Text = settings.GameDirectory;
+            gameDir.SetBounds(18, 68, 520, 34);
+            StyleSettingsText(gameDir);
+            var browse = ModernButton("Выбрать…", 105, 34);
+            browse.Location = new Point(548, 68);
+            browse.BackColor = Color.FromArgb(38, 48, 70);
+            browse.Image = CreateShellIconBitmap("folder", Color.White, 16);
+            browse.ImageAlign = ContentAlignment.MiddleLeft;
+            browse.TextImageRelation = TextImageRelation.ImageBeforeText;
+            browse.Disposed += (_, _) => { browse.Image?.Dispose(); browse.Image = null; };
             browse.Click+=(_,_)=>{using var d=new FolderBrowserDialog{Description="Выберите папку Minecraft",SelectedPath=gameDir.Text};if(d.ShowDialog()==DialogResult.OK)gameDir.Text=d.SelectedPath;};
             game.Controls.AddRange(new Control[]{gameDir,browse});
             game.Controls.Add(new Label{Text="Оперативная память",AutoSize=true,ForeColor=Color.Silver,Location=new Point(18,116)});
@@ -382,7 +398,8 @@ internal sealed partial class MainForm
             autoRepairInput=new CheckBox{Text="Автоисправление типовых ошибок",Checked=settings.AutoRepair,AutoSize=true,Location=new Point(18,116),ForeColor=Color.White};
             launch.Controls.AddRange(new Control[]{fullScreenInput,closeAfterLaunchInput,autoRepairInput});
             launch.Controls.Add(new Label{Text="Дополнительные аргументы Java",AutoSize=true,ForeColor=Color.Silver,Location=new Point(18,151)});
-            jvmArgsInput=new TextBox{Text=settings.ExtraJvmArguments,Width=650,Location=new Point(18,174),BackColor=Color.FromArgb(34,37,58),ForeColor=Color.White};
+            jvmArgsInput = new TextBox { Text = settings.ExtraJvmArguments, Width = 650, Location = new Point(18, 174) };
+            StyleSettingsText(jvmArgsInput);
             launch.Controls.Add(jvmArgsInput);
     
             launch.Controls.Add(new Label
@@ -398,9 +415,8 @@ internal sealed partial class MainForm
                 PlaceholderText = "Путь к javaw.exe или java.exe",
                 Width = 520,
                 Location = new Point(18, 238),
-                BackColor = Color.FromArgb(34, 37, 58),
-                ForeColor = Color.White
             };
+            StyleSettingsText(javaPathOverrideInput);
             var browseJava = ModernButton("Обзор…", 110, 30);
             browseJava.Location = new Point(548, 236);
             browseJava.Click += (_, _) =>
@@ -434,9 +450,8 @@ internal sealed partial class MainForm
                 PlaceholderText = "Вставь свой API key",
                 Location = new Point(18, 91),
                 Size = new Size(445, 34),
-                BackColor = Color.FromArgb(34, 37, 58),
-                ForeColor = Color.White
             };
+            StyleSettingsText(curseForgeKeyInput);
             var curseForgeKeyStatus = new Label
             {
                 Text = curseForgeApiKeyStore.HasKey ? "Ключ сохранён в зашифрованном виде" : "Ключ не настроен",
@@ -444,16 +459,17 @@ internal sealed partial class MainForm
                 Location = new Point(18, 135),
                 ForeColor = Color.FromArgb(173, 185, 204)
             };
-            var saveCurseForgeKey = new Button
+            var saveCurseForgeKey = ModernButton("Проверить и сохранить", 205, 34);
+            saveCurseForgeKey.Location = new Point(475, 91);
+            saveCurseForgeKey.BackColor = Color.FromArgb(87, 65, 178);
+            saveCurseForgeKey.Image = CreateShellIconBitmap("check", Color.White, 16);
+            saveCurseForgeKey.ImageAlign = ContentAlignment.MiddleLeft;
+            saveCurseForgeKey.TextImageRelation = TextImageRelation.ImageBeforeText;
+            saveCurseForgeKey.Disposed += (_, _) =>
             {
-                Text = "Проверить и сохранить",
-                Location = new Point(475, 91),
-                Size = new Size(205, 34),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(74, 61, 155),
-                ForeColor = Color.White
+                saveCurseForgeKey.Image?.Dispose();
+                saveCurseForgeKey.Image = null;
             };
-            saveCurseForgeKey.FlatAppearance.BorderSize = 0;
             saveCurseForgeKey.Click += async (_, _) =>
             {
                 var candidate = curseForgeKeyInput.Text.Trim();
@@ -484,16 +500,17 @@ internal sealed partial class MainForm
                     saveCurseForgeKey.Enabled = true;
                 }
             };
-            var removeCurseForgeKey = new Button
+            var removeCurseForgeKey = ModernButton("Удалить", 95, 30);
+            removeCurseForgeKey.Location = new Point(475, 132);
+            removeCurseForgeKey.BackColor = Color.FromArgb(48, 37, 47);
+            removeCurseForgeKey.Image = CreateShellIconBitmap("trash", Color.FromArgb(255, 205, 211), 14);
+            removeCurseForgeKey.ImageAlign = ContentAlignment.MiddleLeft;
+            removeCurseForgeKey.TextImageRelation = TextImageRelation.ImageBeforeText;
+            removeCurseForgeKey.Disposed += (_, _) =>
             {
-                Text = "Удалить",
-                Location = new Point(475, 132),
-                Size = new Size(95, 30),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(43, 47, 63),
-                ForeColor = Color.White
+                removeCurseForgeKey.Image?.Dispose();
+                removeCurseForgeKey.Image = null;
             };
-            removeCurseForgeKey.FlatAppearance.BorderSize = 0;
             removeCurseForgeKey.Click += (_, _) =>
             {
                 try
