@@ -355,7 +355,7 @@ internal static class BuildsPageFactory
                 }
             };
 
-            var duplicate = MakeButton("Копия", SystemIcons.Asterisk, 76);
+            var duplicate = MakeButton("Пустая копия", SystemIcons.Asterisk, 112);
             duplicate.Click += (_, _) =>
             {
                 try
@@ -373,7 +373,7 @@ internal static class BuildsPageFactory
                     }
 
                     Refresh();
-                    setStatus("Создана независимая копия «" + copy.Name + "».");
+                    setStatus("Создан пустой экземпляр «" + copy.Name + "» с настройками исходной сборки. Моды и миры не копировались.");
                 }
                 catch (Exception ex)
                 {
