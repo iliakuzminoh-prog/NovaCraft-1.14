@@ -392,15 +392,96 @@ internal static class BuildsPageFactory
             remove.Click += (_, _) =>
             {
                 if (MessageBox.Show(
-                    "Удалить профиль «" + build.Name + "»? Файлы игры в его папке останутся.",
+                    "Удалить сборку «" + build.Name + "» из списка? Файлы игры, моды и миры останутся на диске, но эта сборка больше не будет автоматически возвращаться в список.",
                     "Удаление сборки",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question) != DialogResult.Yes)
                     return;
 
-                store.Remove(builds, build.Id);
-                Persist();
+                var removedIndex = builds.IndexOf(build);
+                if (removedIndex < 0)
+                    return;
+
+                var wasActive = string.Equals(settings.ActiveBuildId, build.Id, StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(settings.ActiveInstanceId, build.Id, StringComparison.OrdinalIgnoreCase);
+                var instanceInfo = instanceStore.Load(build.Id);
+                var instanceForgotten = false;
+
+                try
+                {
+                    if (instanceInfo is not null)
+                    {
+                        instanceForgotten = instanceStore.Forget(build.Id);
+                        if (!instanceForgotten)
+                            throw new IOException("Не удалось снять регистрацию экземпляра Minecraft.");
+                    }
+
+                    if (!store.Remove(builds, build.Id))
+                        throw new InvalidOperationException("Сборка уже отсутствует в списке.");
+
+                    try
+                    {
+                        store.Save(builds);
+                    }
+                    catch
+                    {
+                        builds.Insert(Math.Clamp(removedIndex, 0, builds.Count), build);
+                        throw;
+                    }
+                }
+                catch (Exception removeError)
+                {
+                    if (instanceForgotten && instanceInfo is not null)
+                    {
+                        try
+                        {
+                            instanceStore.Save(instanceInfo);
+                        }
+                        catch (Exception restoreError)
+                        {
+                            setStatus("Не удалось завершить удаление и восстановить регистрацию экземпляра: " +
+                                      new AggregateException(removeError, restoreError).Message);
+                            return;
+                        }
+                    }
+
+                    setStatus("Не удалось удалить сборку: " + removeError.Message);
+                    return;
+                }
+
+                if (wasActive)
+                {
+                    try
+                    {
+                        var replacement = builds.FirstOrDefault();
+                        if (replacement is not null)
+                        {
+                            LaunchBuild(replacement);
+                        }
+                        else
+                        {
+                            settings.ActiveBuildId = "";
+                            settings.ActiveInstanceId = "";
+                            settings.GameDirectory = Path.Combine(
+                                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                "NovaCraft",
+                                "minecraft");
+                            gameDir.Text = settings.GameDirectory;
+                            Directory.CreateDirectory(settings.GameDirectory);
+                            saveSettings();
+                        }
+                    }
+                    catch (Exception selectionError)
+                    {
+                        Refresh();
+                        setStatus("Сборка удалена, файлы сохранены, но не удалось переключить активный экземпляр: " +
+                                  selectionError.Message);
+                        return;
+                    }
+                }
+
                 Refresh();
+                setStatus("Сборка удалена из списка. Её игровые файлы и миры сохранены.");
             };
 
             actions.Controls.AddRange(new Control[] { launch, edit, folder, duplicate, remove, exportPack });
