@@ -187,12 +187,16 @@ internal static class BuildsPageFactory
 
         Control CreateCard(BuildProfile build)
         {
-            var card = new Panel
+            var card = new PremiumSurfacePanel
             {
-                Width = 360,
-                Height = 250,
+                Width = 376,
+                Height = 258,
                 Margin = new Padding(0, 0, 12, 12),
-                BackColor = Color.FromArgb(25, 28, 45),
+                BackColor = Color.FromArgb(24, 31, 49),
+                TopColor = Color.FromArgb(31, 40, 62),
+                BottomColor = Color.FromArgb(20, 27, 43),
+                OutlineColor = Color.FromArgb(50, 66, 96),
+                CornerRadius = 16,
                 Padding = new Padding(14)
             };
 

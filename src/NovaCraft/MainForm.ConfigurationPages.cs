@@ -388,6 +388,7 @@ internal sealed partial class MainForm
                     curseForgeKeyStatus.Text = "Ключ проверен и сохранён через Windows DPAPI";
                     status.Text = "CurseForge API подключён";
                     WriteLog("CurseForge API key проверен и сохранён. Сам ключ в журнал не записывался.");
+                    RefreshShellProviderSummary();
                 }
                 catch (Exception ex)
                 {
@@ -416,6 +417,7 @@ internal sealed partial class MainForm
                     curseForgeKeyInput.Clear();
                     curseForgeKeyStatus.Text = "Ключ удалён";
                     status.Text = "Ключ CurseForge удалён";
+                    RefreshShellProviderSummary();
                 }
                 catch (Exception ex) { Fail("Не удалось удалить CurseForge API key", ex); }
             };
@@ -440,7 +442,7 @@ internal sealed partial class MainForm
                 saveCurseForgeKey, removeCurseForgeKey, openCurseForgeConsole
             });
     
-            var save=ModernButton("✓  Сохранить настройки",210,42);save.Location=new Point(24,825);save.Click+=(_,_)=>{try{SaveSettings();status.Text="Настройки сохранены";}catch(Exception ex){Fail("Не удалось сохранить настройки",ex);}};p.Controls.AddRange(new Control[]{game,launch,save});
+            var save=ModernButton("✓  Сохранить настройки",210,42);save.Location=new Point(24,825);save.Click+=(_,_)=>{try{SaveSettings();status.Text="Настройки сохранены";}catch(Exception ex){Fail("Не удалось сохранить настройки",ex);}};p.Controls.AddRange(new Control[]{game,launch,curseForge,save});
             return p;
         }
 }

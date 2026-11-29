@@ -286,21 +286,28 @@ internal sealed partial class MainForm : Form
 
     static Panel ModernCard(int width, int height, string title, Color backColor)
     {
-        var card = new Panel
+        var topColor = Color.FromArgb(
+            Math.Min(255, backColor.R + 8),
+            Math.Min(255, backColor.G + 9),
+            Math.Min(255, backColor.B + 13));
+        var card = new PremiumSurfacePanel
         {
             Width = width,
             Height = height,
             BackColor = backColor,
+            TopColor = topColor,
+            BottomColor = backColor,
+            OutlineColor = Color.FromArgb(55, 76, 108),
+            CornerRadius = 16,
             Margin = new Padding(7),
             Padding = new Padding(18)
         };
-        RoundCorners(card, 16);
 
         var accent = new Panel
         {
             Location = new Point(18, 14),
             Size = new Size(4, 22),
-            BackColor = Color.FromArgb(112, 74, 242)
+            BackColor = Color.FromArgb(112, 92, 242)
         };
         RoundCorners(accent, 2);
 
@@ -927,10 +934,14 @@ internal sealed partial class MainForm : Form
 
     Panel CreateHomeCard(string heading, Control content)
     {
-        var card = new Panel
+        var card = new PremiumSurfacePanel
         {
             Dock = DockStyle.Fill,
             BackColor = Color.FromArgb(23, 29, 44),
+            TopColor = Color.FromArgb(30, 39, 59),
+            BottomColor = Color.FromArgb(20, 27, 43),
+            OutlineColor = Color.FromArgb(50, 65, 94),
+            CornerRadius = 16,
             Padding = new Padding(16),
             Margin = new Padding(0, 0, 12, 12)
         };
@@ -949,7 +960,7 @@ internal sealed partial class MainForm : Form
         {
             Text = heading,
             Dock = DockStyle.Fill,
-            ForeColor = Color.FromArgb(146, 162, 190),
+            ForeColor = Color.FromArgb(158, 176, 207),
             Font = new Font("Segoe UI Semibold", 8.2f, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleLeft,
             Margin = Padding.Empty
@@ -959,12 +970,6 @@ internal sealed partial class MainForm : Form
         card.Controls.Add(layout);
         return card;
     }
-
-    
-
-    
-
-    
 
     TabPage BuildsPage() =>
         BuildsPageFactory.Create(
