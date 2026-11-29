@@ -274,3 +274,125 @@ internal sealed class ModrinthInstallProgressDialog : Form
         base.Dispose(disposing);
     }
 }
+
+
+internal sealed class ModrinthModUpdateProgressDialog : Form
+{
+    private readonly HttpClient http;
+    private readonly ModrinthModUpdatePlan plan;
+    private readonly Action<string>? log;
+    private readonly CancellationTokenSource cancellation = new();
+    private readonly Label description = new();
+    private readonly ProgressBar progressBar = new();
+    private readonly Button cancelButton = new();
+    private bool finished;
+    private int lastLoggedCompleted = -1;
+
+    public ModrinthModUpdateProgressDialog(
+        HttpClient http,
+        ModrinthModUpdatePlan plan,
+        Action<string>? log = null)
+    {
+        this.http = http ?? throw new ArgumentNullException(nameof(http));
+        this.plan = plan ?? throw new ArgumentNullException(nameof(plan));
+        this.log = log;
+
+        Text = "Обновление Modrinth";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        StartPosition = FormStartPosition.CenterParent;
+        ClientSize = new Size(480, 142);
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ControlBox = false;
+        ShowInTaskbar = false;
+
+        description.SetBounds(18, 18, 444, 38);
+        description.Text = "Подготовка обновления…";
+        description.AutoEllipsis = true;
+        description.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+
+        progressBar.SetBounds(18, 65, 444, 20);
+        progressBar.Minimum = 0;
+        progressBar.Maximum = 100;
+        progressBar.Style = ProgressBarStyle.Continuous;
+        progressBar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+
+        cancelButton.SetBounds(350, 101, 112, 28);
+        cancelButton.Text = "Отмена";
+        cancelButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        cancelButton.Click += (_, _) => RequestCancellation();
+
+        Controls.Add(description);
+        Controls.Add(progressBar);
+        Controls.Add(cancelButton);
+    }
+
+    public async Task<ModrinthModUpdateApplyResult> ShowAndApplyAsync(IWin32Window owner)
+    {
+        ModrinthModUpdateApplyResult? result = null;
+        Exception? failure = null;
+
+        Shown += async (_, _) =>
+        {
+            var reporter = new Progress<ModrinthModInstallProgress>(UpdateProgress);
+            try
+            {
+                result = await ModrinthModUpdateApplier.ApplyAsync(
+                    http, plan, reporter, cancellation.Token);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                finished = true;
+                if (!IsDisposed && IsHandleCreated)
+                    Close();
+            }
+        };
+
+        ShowDialog(owner);
+
+        if (failure is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+
+        return result ?? throw new OperationCanceledException("Обновление не было завершено.");
+    }
+
+    private void UpdateProgress(ModrinthModInstallProgress value)
+    {
+        if (IsDisposed) return;
+
+        var total = Math.Max(1, value.TotalFiles);
+        var fraction = Math.Clamp(
+            (value.CompletedFiles + value.FileProgress) / total,
+            0d, 1d);
+        progressBar.Value = (int)Math.Round(fraction * 100d);
+        description.Text = value.TotalFiles <= 0
+            ? "Завершение безопасной замены…"
+            : value.FileName + " — " + value.CompletedFiles + "/" + value.TotalFiles;
+
+        if (value.CompletedFiles > lastLoggedCompleted)
+        {
+            lastLoggedCompleted = value.CompletedFiles;
+            log?.Invoke("Обновление Modrinth: " + value.FileName);
+        }
+    }
+
+    private void RequestCancellation()
+    {
+        if (finished || cancellation.IsCancellationRequested) return;
+        cancelButton.Enabled = false;
+        description.Text =
+            "Отмена запрошена. Если замена уже началась, завершаю её безопасно или восстанавливаю прежний JAR…";
+        cancellation.Cancel();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            cancellation.Dispose();
+        base.Dispose(disposing);
+    }
+}

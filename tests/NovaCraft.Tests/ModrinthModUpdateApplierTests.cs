@@ -246,6 +246,31 @@ public sealed class ModrinthModUpdateApplierTests
     }
 
     [Fact]
+    public async Task ApplyAsync_WhenCancelledBeforeMutationKeepsOldJarAndManifest()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = System.IO.Path.Combine(temp.Path, "mods");
+        var oldBytes = Payload(13);
+        var newBytes = Payload(33);
+        SaveInstalled(mods, "root-old.jar", oldBytes);
+        var root = Version("root-v2", "root-project", "2.0.0", "root-new.jar", newBytes);
+        using var http = CreateClient(root, newBytes);
+        var plan = await ModrinthModUpdateApplier.PrepareAsync(
+            http, mods, "1.21.1", "fabric", MakeUpdate("root-old.jar", "root-new.jar", newBytes));
+
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            ModrinthModUpdateApplier.ApplyAsync(http, plan, cancellationToken: cancellation.Token));
+
+        Assert.Equal(oldBytes, await File.ReadAllBytesAsync(System.IO.Path.Combine(mods, "root-old.jar")));
+        Assert.False(File.Exists(System.IO.Path.Combine(mods, "root-new.jar")));
+        Assert.Equal("root-v1", Assert.Single(
+            ModrinthModManifestStore.Load(mods, "1.21.1", "fabric").Mods).VersionId);
+        Assert.Empty(Directory.GetDirectories(mods));
+    }
+
+    [Fact]
     public async Task ApplyAsync_SupportsReplacingJarWithSameFileName()
     {
         using var temp = new TemporaryDirectory();

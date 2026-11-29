@@ -1095,17 +1095,9 @@ TabPage ModsPage()
                                 status.Text = "Обновляю " + plan.Update.ProjectId + "…";
                                 try
                                 {
-                                    var progress = new Progress<ModrinthModInstallProgress>(item =>
-                                    {
-                                        var percent = item.TotalFiles <= 0
-                                            ? 100
-                                            : (int)Math.Round(
-                                                (item.CompletedFiles + item.FileProgress) * 100d / item.TotalFiles);
-                                        status.Text = "Загрузка " + item.FileName + " · " +
-                                                      Math.Clamp(percent, 0, 100) + "%";
-                                    });
-
-                                    var result = await ModrinthModUpdateApplier.ApplyAsync(http, plan, progress);
+                                    using var progressDialog = new ModrinthModUpdateProgressDialog(
+                                        http, plan, WriteLog);
+                                    var result = await progressDialog.ShowAndApplyAsync(this);
                                     updatedCount += result.UpdatedFiles;
                                     dependencyCount += result.InstalledDependencies;
                                     if (!string.IsNullOrWhiteSpace(result.CleanupWarning))
@@ -1115,6 +1107,12 @@ TabPage ModsPage()
                                         "Modrinth обновлён: " + plan.Update.ProjectId +
                                         " " + plan.Update.CurrentVersionNumber + " → " + plan.Update.NewVersionNumber +
                                         "; обязательных зависимостей добавлено " + result.InstalledDependencies + ".");
+                                }
+                                catch (OperationCanceledException)
+                                {
+                                    applyFailures.Add(plan.Update.ProjectId + ": отменено пользователем.");
+                                    WriteLog("Обновление Modrinth отменено пользователем: " + plan.Update.ProjectId);
+                                    break;
                                 }
                                 catch (Exception applyError)
                                 {
