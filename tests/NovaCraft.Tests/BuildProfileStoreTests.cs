@@ -82,6 +82,41 @@ public sealed class BuildProfileStoreTests
     }
 
     [Fact]
+    public void DuplicateToNewInstance_CleansUpNewInstanceWhenProfileIdCollides()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var instanceStore = new InstanceStore(Path.Combine(temp.Path, "NovaCraftData"));
+        var sourceInstance = instanceStore.Create("source", "1.21.1", "fabric");
+        var source = new BuildProfile
+        {
+            Id = sourceInstance.Id,
+            Name = "Main",
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric",
+            GameDirectory = instanceStore.GameDir(sourceInstance)
+        };
+        var collisionId = InstanceStore.Slug("Main — копия");
+        Assert.False(instanceStore.Exists(collisionId));
+        var collision = new BuildProfile
+        {
+            Id = collisionId,
+            Name = "Historical entry",
+            MinecraftVersion = "1.21.1",
+            Loader = "vanilla"
+        };
+        var builds = new List<BuildProfile> { source, collision };
+
+        Assert.Throws<InvalidOperationException>(() =>
+            store.DuplicateToNewInstance(builds, source.Id, instanceStore));
+
+        Assert.Equal(2, builds.Count);
+        Assert.Contains(collision, builds);
+        Assert.False(instanceStore.Exists(collisionId));
+        Assert.False(Directory.Exists(instanceStore.InstanceDir(collisionId)));
+    }
+
+    [Fact]
     public void SaveAndLoad_PreservesProfiles()
     {
         using var temp = new TemporaryDirectory();
