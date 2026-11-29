@@ -528,6 +528,7 @@ internal static class BuildsPageFactory
                     return;
 
                 duplicate.Enabled = false;
+                pendingCopiesButton.Enabled = false;
                 BuildProfile? copy = null;
                 var persistedAndReady = false;
                 try
@@ -600,6 +601,11 @@ internal static class BuildsPageFactory
                 {
                     if (!duplicate.IsDisposed)
                         duplicate.Enabled = true;
+                    if (!pendingCopiesButton.IsDisposed && !p.IsDisposed)
+                    {
+                        pendingCopiesButton.Enabled = true;
+                        RefreshPendingCopiesButton();
+                    }
                 }
             };
 
