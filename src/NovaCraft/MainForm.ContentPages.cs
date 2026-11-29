@@ -549,28 +549,16 @@ TabPage VersionsPage()
             BackColor = Color.FromArgb(13, 15, 25),
             Padding = new Padding(24, 18, 24, 14)
         };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 94));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
 
-        var heading = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
-        heading.Controls.Add(new Label
-        {
-            Text = "Версии Minecraft",
-            AutoSize = true,
-            Location = new Point(0, 0),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 23, FontStyle.Bold)
-        });
-        heading.Controls.Add(new Label
-        {
-            Text = "Полный официальный список Mojang: релизы, снапшоты и исторические версии.",
-            AutoSize = true,
-            Location = new Point(3, 39),
-            ForeColor = Color.FromArgb(151, 161, 183),
-            Font = new Font("Segoe UI", 9.5f)
-        });
+        var heading = CreatePremiumPageHeader(
+            "Версии Minecraft",
+            "Официальный каталог Mojang: релизы, снапшоты, бета- и альфа-версии.",
+            "version");
+        heading.Dock = DockStyle.Fill;
 
         var filterRow = new FlowLayoutPanel
         {
