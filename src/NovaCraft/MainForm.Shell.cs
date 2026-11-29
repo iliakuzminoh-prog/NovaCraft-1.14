@@ -635,8 +635,8 @@ internal sealed partial class MainForm
                 g.DrawRectangle(pen, 10, 14, 4, 6); break;
             case "builds":
                 g.DrawPolygon(pen, new[] { new PointF(12, 3), new PointF(21, 8), new PointF(12, 13), new PointF(3, 8) });
-                g.DrawPolyline(pen, new[] { new PointF(3, 12), new PointF(12, 17), new PointF(21, 12) });
-                g.DrawPolyline(pen, new[] { new PointF(3, 16), new PointF(12, 21), new PointF(21, 16) }); break;
+                g.DrawLines(pen, new[] { new PointF(3, 12), new PointF(12, 17), new PointF(21, 12) });
+                g.DrawLines(pen, new[] { new PointF(3, 16), new PointF(12, 21), new PointF(21, 16) }); break;
             case "catalog":
                 g.DrawRectangle(pen, 3, 3, 8, 8); g.DrawRectangle(pen, 13, 3, 8, 8);
                 g.DrawRectangle(pen, 3, 13, 8, 8); g.DrawRectangle(pen, 13, 13, 8, 8); break;
@@ -649,7 +649,7 @@ internal sealed partial class MainForm
                 for (var i = 0; i < 8; i++) { var a = i * Math.PI / 4; g.DrawLine(pen, 12 + (float)Math.Cos(a) * 8, 12 + (float)Math.Sin(a) * 8, 12 + (float)Math.Cos(a) * 10, 12 + (float)Math.Sin(a) * 10); } break;
             case "version":
                 g.DrawPolygon(pen, new[] { new PointF(12, 3), new PointF(21, 8), new PointF(12, 13), new PointF(3, 8) });
-                g.DrawPolyline(pen, new[] { new PointF(3, 8), new PointF(3, 17), new PointF(12, 22), new PointF(21, 17), new PointF(21, 8) });
+                g.DrawLines(pen, new[] { new PointF(3, 8), new PointF(3, 17), new PointF(12, 22), new PointF(21, 17), new PointF(21, 8) });
                 g.DrawLine(pen, 12, 13, 12, 22); break;
             case "mods":
                 g.DrawRectangle(pen, 3, 4, 8, 8); g.DrawRectangle(pen, 13, 4, 8, 8); g.DrawRectangle(pen, 8, 13, 8, 8); break;
@@ -673,13 +673,13 @@ internal sealed partial class MainForm
                 g.DrawRectangle(pen, 3, 3, 18, 18); g.DrawRectangle(pen, 6, 6, 6, 5); g.DrawLine(pen, 14, 7, 18, 7); g.DrawLine(pen, 14, 10, 18, 10); g.DrawLine(pen, 6, 14, 18, 14); break;
             case "diagnostics":
                 g.DrawLines(pen, new[] { new PointF(12, 3), new PointF(20, 6), new PointF(19, 15), new PointF(12, 21), new PointF(5, 15), new PointF(4, 6), new PointF(12, 3) });
-                g.DrawPolyline(pen, new[] { new PointF(8, 12), new PointF(11, 15), new PointF(16, 9) }); break;
+                g.DrawLines(pen, new[] { new PointF(8, 12), new PointF(11, 15), new PointF(16, 9) }); break;
             case "log":
                 g.DrawRectangle(pen, 3, 4, 18, 15); g.DrawLine(pen, 7, 9, 10, 12); g.DrawLine(pen, 10, 12, 7, 15); g.DrawLine(pen, 13, 15, 17, 15); break;
             case "search":
                 g.DrawEllipse(pen, 4, 4, 12, 12); g.DrawLine(pen, 15, 15, 21, 21); break;
             case "download":
-                g.DrawLine(pen, 12, 3, 12, 15); g.DrawPolyline(pen, new[] { new PointF(7, 11), new PointF(12, 16), new PointF(17, 11) }); g.DrawLine(pen, 4, 20, 20, 20); break;
+                g.DrawLine(pen, 12, 3, 12, 15); g.DrawLines(pen, new[] { new PointF(7, 11), new PointF(12, 16), new PointF(17, 11) }); g.DrawLine(pen, 4, 20, 20, 20); break;
             case "play":
                 g.FillPolygon(fill, new[] { new PointF(6, 3), new PointF(20, 12), new PointF(6, 21) }); break;
             case "folder":
@@ -689,7 +689,7 @@ internal sealed partial class MainForm
             case "plugin":
                 g.DrawRectangle(pen, 4, 4, 16, 16); g.DrawEllipse(pen, 9, 1, 6, 6); g.DrawEllipse(pen, 9, 17, 6, 6); break;
             case "filter":
-                g.DrawPolyline(pen, new[] { new PointF(3, 5), new PointF(21, 5), new PointF(14, 12), new PointF(14, 19), new PointF(10, 21), new PointF(10, 12), new PointF(3, 5) }); break;
+                g.DrawLines(pen, new[] { new PointF(3, 5), new PointF(21, 5), new PointF(14, 12), new PointF(14, 19), new PointF(10, 21), new PointF(10, 12), new PointF(3, 5) }); break;
             default:
                 g.DrawEllipse(pen, 4, 4, 16, 16); g.DrawLine(pen, 8, 12, 16, 12); break;
         }
