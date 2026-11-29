@@ -787,7 +787,8 @@ TabPage ModsPage()
         };
         modCards.Scroll += async (_, e) =>
         {
-            if (e.ScrollOrientation != ScrollOrientation.VerticalScroll) return;
+            if (e.ScrollOrientation != ScrollOrientation.VerticalScroll ||
+                (source.SelectedIndex == 1 ? !curseForgeModFeedHasMore : !modFeedHasMore)) return;
             var nearBottom = modCards.VerticalScroll.Value >= Math.Max(0, modCards.VerticalScroll.Maximum - modCards.ClientSize.Height - 180);
             if (!nearBottom) return;
             if (source.SelectedIndex == 1)
@@ -895,17 +896,19 @@ TabPage CatalogPage(string title, string projectType)
 
         var offset = 0;
         var loading = false;
+        var hasMore = true;
         var query = "";
 
         async Task LoadPage(bool reset)
         {
-            if (loading) return;
+            if (loading || (!reset && !hasMore)) return;
             loading = true;
             try
             {
                 if (reset)
                 {
                     offset = 0;
+                    hasMore = true;
                     DisposeChildControls(results);
                 }
 
@@ -916,6 +919,7 @@ TabPage CatalogPage(string title, string projectType)
                 var url = "https://api.modrinth.com/v2/search?limit=24&offset=" + offset + "&index=" + index + q + "&facets=" + facets;
                 var root = JsonNode.Parse(await http.GetStringAsync(url));
                 var hits = (root?["hits"]?.AsArray() ?? new JsonArray()).ToList();
+                hasMore = hits.Count > 0;
 
                 using var gate = new SemaphoreSlim(4);
                 var iconTasks = new List<Task>();
@@ -939,13 +943,14 @@ TabPage CatalogPage(string title, string projectType)
 
         async Task LoadCurseForgePage(bool reset)
         {
-            if (loading) return;
+            if (loading || (!reset && !hasMore)) return;
             loading = true;
             try
             {
                 if (reset)
                 {
                     offset = 0;
+                    hasMore = true;
                     DisposeChildControls(results);
                 }
 
@@ -961,6 +966,7 @@ TabPage CatalogPage(string title, string projectType)
                     offset,
                     24,
                     sort.SelectedIndex switch { 1 => 11, 2 => 3, _ => 2 });
+                hasMore = hits.Count > 0;
 
                 using var gate = new SemaphoreSlim(4);
                 var iconTasks = new List<Task>();
@@ -1006,7 +1012,7 @@ TabPage CatalogPage(string title, string projectType)
 
         results.Scroll += async (_, e) =>
         {
-            if (e.ScrollOrientation != ScrollOrientation.VerticalScroll) return;
+            if (e.ScrollOrientation != ScrollOrientation.VerticalScroll || !hasMore) return;
             var nearBottom = results.VerticalScroll.Value >= Math.Max(0, results.VerticalScroll.Maximum - results.ClientSize.Height - 220);
             if (!nearBottom) return;
             if (source?.SelectedIndex == 1)

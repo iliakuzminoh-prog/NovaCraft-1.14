@@ -124,6 +124,7 @@ internal sealed partial class MainForm : Form
     string modFeedSort = "downloads";
     int modFeedOffset;
     bool modFeedLoading;
+    bool modFeedHasMore = true;
     readonly List<MinecraftVersionEntry> availableVersions = new();
     Action? updateVersionCatalogUi;
     ComboBox? homeQuickVersion;
@@ -147,6 +148,7 @@ internal sealed partial class MainForm : Form
     }) { Timeout = TimeSpan.FromMinutes(3) };
     int curseForgeModFeedOffset;
     bool curseForgeModFeedLoading;
+    bool curseForgeModFeedHasMore = true;
 
     readonly MinecraftVersionCatalogCache versionCatalogCache = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovaCraft", "cache", "minecraft-version-catalog.json"));
 
@@ -1538,86 +1540,117 @@ internal sealed partial class MainForm : Form
         var author = hit?["author"]?.ToString() ?? "Автор не указан";
         var downloads = long.TryParse(hit?["downloads"]?.ToString(), out var count) ? count.ToString("N0") : "—";
         var follows = long.TryParse(hit?["follows"]?.ToString(), out var followCount) ? followCount.ToString("N0") : "—";
+        var accent = Color.FromArgb(76, 205, 145);
 
-        var card = new Panel
+        var card = new PremiumSurfacePanel
         {
-            Width = 410,
-            Height = 214,
-            Margin = new Padding(7),
-            BackColor = Color.FromArgb(24, 27, 42),
-            Padding = new Padding(14)
+            Width = 420,
+            Height = 232,
+            Margin = new Padding(8),
+            Padding = Padding.Empty,
+            TopColor = Color.FromArgb(29, 38, 59),
+            BottomColor = Color.FromArgb(18, 25, 42),
+            OutlineColor = Color.FromArgb(51, 67, 96),
+            CornerRadius = 18
         };
 
-        var projectIcon = new PictureBox
+        var iconTile = new PictureBox
         {
-            Location = new Point(14, 14),
-            Size = new Size(70, 70),
+            Location = new Point(17, 18),
+            Size = new Size(72, 72),
             SizeMode = PictureBoxSizeMode.Zoom,
-            BackColor = Color.FromArgb(35, 39, 58),
-            Image = CreateProjectPlaceholder(title, projectType, projectId)
+            BackColor = Color.FromArgb(34, 46, 67),
+            Padding = new Padding(3),
+            AccessibleName = "Иконка проекта " + title
         };
-        projectIcon.Disposed += (_, _) =>
+        iconTile.Paint += (_, e) =>
         {
-            projectIcon.Image?.Dispose();
-            projectIcon.Image = null;
+            if (iconTile.Image is not null) return;
+            using var font = new Font("Segoe UI Semibold", 7f, FontStyle.Bold);
+            using var brush = new SolidBrush(Color.FromArgb(121, 143, 174));
+            TextRenderer.DrawText(e.Graphics, "НЕТ\nИКОНКИ", font, iconTile.ClientRectangle,
+                brush.Color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         };
-        icon = projectIcon;
+        iconTile.Disposed += (_, _) =>
+        {
+            iconTile.Image?.Dispose();
+            iconTile.Image = null;
+        };
+        icon = iconTile;
 
         var source = new Label
         {
             Text = "MODRINTH",
             AutoSize = true,
-            Location = new Point(96, 15),
-            ForeColor = Color.FromArgb(78, 220, 151),
-            Font = new Font("Segoe UI Semibold", 8, FontStyle.Bold)
+            Location = new Point(106, 17),
+            ForeColor = accent,
+            Font = new Font("Segoe UI Semibold", 8f, FontStyle.Bold)
+        };
+        var type = new Label
+        {
+            Text = projectType.ToUpperInvariant(),
+            AutoSize = true,
+            Location = new Point(321, 16),
+            ForeColor = Color.FromArgb(183, 197, 221),
+            BackColor = Color.FromArgb(37, 48, 70),
+            Font = new Font("Segoe UI Semibold", 7.3f, FontStyle.Bold),
+            Padding = new Padding(7, 3, 7, 3)
         };
         var name = new Label
         {
             Text = title,
-            Location = new Point(96, 34),
-            Size = new Size(292, 28),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold),
+            Location = new Point(106, 40),
+            Size = new Size(292, 29),
+            ForeColor = Color.FromArgb(246, 248, 253),
+            Font = new Font("Segoe UI Semibold", 12.3f, FontStyle.Bold),
             AutoEllipsis = true
         };
         var by = new Label
         {
-            Text = "Автор: " + author,
-            Location = new Point(96, 62),
-            Size = new Size(292, 20),
-            ForeColor = Color.FromArgb(148, 160, 184),
+            Text = "Автор  ·  " + author,
+            Location = new Point(107, 70),
+            Size = new Size(290, 19),
+            ForeColor = Color.FromArgb(157, 173, 199),
+            Font = new Font("Segoe UI", 8.4f),
             AutoEllipsis = true
+        };
+        var divider = new Panel
+        {
+            Location = new Point(17, 105),
+            Size = new Size(386, 1),
+            BackColor = Color.FromArgb(48, 63, 91)
         };
         var desc = new Label
         {
             Text = description,
-            Location = new Point(14, 93),
-            Size = new Size(382, 43),
-            ForeColor = Color.FromArgb(202, 208, 222),
+            Location = new Point(18, 118),
+            Size = new Size(384, 43),
+            ForeColor = Color.FromArgb(207, 216, 232),
+            Font = new Font("Segoe UI", 8.8f),
             AutoEllipsis = true
         };
         var stats = new Label
         {
-            Text = "↓ " + downloads + "    ★ " + follows,
-            Location = new Point(14, 145),
-            Size = new Size(180, 24),
-            ForeColor = Color.FromArgb(143, 157, 181),
-            Font = new Font("Segoe UI", 8.5f)
+            Text = "↓  " + downloads + " загрузок     ·     ★  " + follows,
+            Location = new Point(18, 183),
+            Size = new Size(235, 24),
+            ForeColor = Color.FromArgb(151, 168, 194),
+            Font = new Font("Segoe UI", 8.2f)
         };
 
         var canInstallHere = projectType is "mod" or "resourcepack" or "shader" or "datapack" or "modpack";
-        var action = new Button
+        var action = new PremiumActionButton
         {
             Text = projectType == "modpack" ? "Установить сборку" : canInstallHere ? "Установить" : "Открыть",
-            Location = new Point(270, 143),
-            Size = new Size(126, 38),
+            Location = new Point(264, 176),
+            Size = new Size(138, 39),
             Tag = projectId,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(92, 48, 224),
+            BackColor = Color.FromArgb(117, 89, 237),
             ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold)
+            Font = new Font("Segoe UI Semibold", 8.9f, FontStyle.Bold),
+            CornerRadius = 10,
+            AccessibleName = (canInstallHere ? "Установить " : "Открыть ") + title
         };
-        action.FlatAppearance.BorderSize = 0;
 
         if (projectType == "mod")
             action.Click += async (_, _) => { selectedModProject = projectId; selectedModTitle = title; await DownloadSelectedModAsync(); };
@@ -1634,10 +1667,9 @@ internal sealed partial class MainForm : Form
                 catch (Exception ex) { Fail("Не удалось открыть страницу проекта", ex); }
             };
 
-        card.Controls.AddRange(new Control[] { icon, source, name, by, desc, stats, action });
+        card.Controls.AddRange(new Control[] { iconTile, source, type, name, by, divider, desc, stats, action });
         return card;
     }
-
 
     Panel CreateCurseForgeProjectCard(JsonObject project, bool modpack, out PictureBox icon)
     {
@@ -1646,24 +1678,36 @@ internal sealed partial class MainForm : Form
         var description = project["summary"]?.ToString() ?? "Описание отсутствует";
         var author = project["authors"]?.AsArray().FirstOrDefault()?["name"]?.ToString() ?? "Автор не указан";
         var downloads = long.TryParse(project["downloadCount"]?.ToString(), out var count) ? count.ToString("N0") : "—";
-        var logoUrl = project["logo"]?["url"]?.ToString();
+        var accent = Color.FromArgb(242, 164, 77);
 
-        var card = new Panel
+        var card = new PremiumSurfacePanel
         {
-            Width = 410,
-            Height = 214,
-            Margin = new Padding(7),
-            BackColor = Color.FromArgb(24, 27, 42),
-            Padding = new Padding(14)
+            Width = 420,
+            Height = 232,
+            Margin = new Padding(8),
+            Padding = Padding.Empty,
+            TopColor = Color.FromArgb(35, 37, 54),
+            BottomColor = Color.FromArgb(21, 25, 40),
+            OutlineColor = Color.FromArgb(74, 62, 56),
+            CornerRadius = 18
         };
 
         var picture = new PictureBox
         {
-            Location = new Point(14, 14),
-            Size = new Size(70, 70),
+            Location = new Point(17, 18),
+            Size = new Size(72, 72),
             SizeMode = PictureBoxSizeMode.Zoom,
-            BackColor = Color.FromArgb(35, 39, 58),
-            Image = CreateProjectPlaceholder(title, modpack ? "modpack" : "mod", "curseforge:" + modId)
+            BackColor = Color.FromArgb(48, 45, 57),
+            Padding = new Padding(3),
+            AccessibleName = "Иконка проекта " + title
+        };
+        picture.Paint += (_, e) =>
+        {
+            if (picture.Image is not null) return;
+            using var font = new Font("Segoe UI Semibold", 7f, FontStyle.Bold);
+            using var brush = new SolidBrush(Color.FromArgb(158, 145, 132));
+            TextRenderer.DrawText(e.Graphics, "НЕТ\nИКОНКИ", font, picture.ClientRectangle,
+                brush.Color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         };
         picture.Disposed += (_, _) =>
         {
@@ -1676,62 +1720,80 @@ internal sealed partial class MainForm : Form
         {
             Text = "CURSEFORGE",
             AutoSize = true,
-            Location = new Point(96, 15),
-            ForeColor = Color.FromArgb(243, 164, 76),
-            Font = new Font("Segoe UI Semibold", 8, FontStyle.Bold)
+            Location = new Point(106, 17),
+            ForeColor = accent,
+            Font = new Font("Segoe UI Semibold", 8f, FontStyle.Bold)
+        };
+        var type = new Label
+        {
+            Text = modpack ? "MODPACK" : "MOD",
+            AutoSize = true,
+            Location = new Point(333, 16),
+            ForeColor = Color.FromArgb(215, 199, 178),
+            BackColor = Color.FromArgb(56, 47, 43),
+            Font = new Font("Segoe UI Semibold", 7.3f, FontStyle.Bold),
+            Padding = new Padding(7, 3, 7, 3)
         };
         var name = new Label
         {
             Text = title,
-            Location = new Point(96, 34),
-            Size = new Size(292, 28),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold),
+            Location = new Point(106, 40),
+            Size = new Size(292, 29),
+            ForeColor = Color.FromArgb(246, 248, 253),
+            Font = new Font("Segoe UI Semibold", 12.3f, FontStyle.Bold),
             AutoEllipsis = true
         };
         var by = new Label
         {
-            Text = "Автор: " + author,
-            Location = new Point(96, 62),
-            Size = new Size(292, 20),
-            ForeColor = Color.FromArgb(148, 160, 184),
+            Text = "Автор  ·  " + author,
+            Location = new Point(107, 70),
+            Size = new Size(290, 19),
+            ForeColor = Color.FromArgb(167, 169, 185),
+            Font = new Font("Segoe UI", 8.4f),
             AutoEllipsis = true
+        };
+        var divider = new Panel
+        {
+            Location = new Point(17, 105),
+            Size = new Size(386, 1),
+            BackColor = Color.FromArgb(62, 57, 61)
         };
         var desc = new Label
         {
             Text = description,
-            Location = new Point(14, 93),
-            Size = new Size(382, 43),
-            ForeColor = Color.FromArgb(202, 208, 222),
+            Location = new Point(18, 118),
+            Size = new Size(384, 43),
+            ForeColor = Color.FromArgb(211, 214, 224),
+            Font = new Font("Segoe UI", 8.8f),
             AutoEllipsis = true
         };
         var stats = new Label
         {
-            Text = "↓ " + downloads + " загрузок",
-            Location = new Point(14, 145),
-            Size = new Size(205, 24),
-            ForeColor = Color.FromArgb(143, 157, 181),
-            Font = new Font("Segoe UI", 8.5f)
+            Text = "↓  " + downloads + " загрузок",
+            Location = new Point(18, 183),
+            Size = new Size(235, 24),
+            ForeColor = Color.FromArgb(169, 165, 170),
+            Font = new Font("Segoe UI", 8.2f)
         };
-        var action = new Button
+        var action = new PremiumActionButton
         {
             Text = modpack ? "Установить сборку" : "Установить мод",
-            Location = new Point(252, 143),
-            Size = new Size(144, 38),
+            Location = new Point(264, 176),
+            Size = new Size(138, 39),
             Tag = modId,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(92, 48, 224),
+            BackColor = Color.FromArgb(117, 89, 237),
             ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold),
-            Enabled = modId > 0
+            Font = new Font("Segoe UI Semibold", 8.7f, FontStyle.Bold),
+            CornerRadius = 10,
+            Enabled = modId > 0,
+            AccessibleName = (modpack ? "Установить сборку " : "Установить мод ") + title
         };
-        action.FlatAppearance.BorderSize = 0;
         if (modpack)
             action.Click += async (_, _) => await DownloadAndImportCurseForgePackAsync(modId, title);
         else
             action.Click += async (_, _) => await DownloadCurseForgeModAsync(modId, title);
 
-        card.Controls.AddRange(new Control[] { picture, source, name, by, desc, stats, action });
+        card.Controls.AddRange(new Control[] { picture, source, type, name, by, divider, desc, stats, action });
         return card;
     }
 
@@ -2047,6 +2109,14 @@ internal sealed partial class MainForm : Form
     async Task LoadModFeedAsync(bool reset)
     {
         if (modFeedLoading) return;
+        if (reset)
+        {
+            modFeedOffset = 0;
+            modFeedHasMore = true;
+            DisposeChildControls(modCards);
+        }
+        if (!modFeedHasMore) return;
+
         modFeedLoading = true;
         try
         {
@@ -2054,6 +2124,7 @@ internal sealed partial class MainForm : Form
             var loaderFacet = settings.ModLoader switch
             {
                 "forge" => "categories:forge",
+                "neoforge" => "categories:neoforge",
                 "quilt" => "categories:quilt",
                 _ => "categories:fabric"
             };
@@ -2068,8 +2139,6 @@ internal sealed partial class MainForm : Form
             var root = JsonNode.Parse(await http.GetStringAsync(url));
             var hits = (root?["hits"]?.AsArray() ?? new JsonArray()).ToList();
 
-            if (reset) DisposeChildControls(modCards);
-
             using var gate = new SemaphoreSlim(4);
             var iconTasks = new List<Task>();
             foreach (var hit in hits)
@@ -2079,6 +2148,7 @@ internal sealed partial class MainForm : Form
                 iconTasks.Add(LoadProjectIconAsync(picture, hit?["icon_url"]?.ToString(), gate, hit?["project_id"]?.ToString()));
             }
 
+            modFeedHasMore = hits.Count > 0;
             modFeedOffset += hits.Count;
             await Task.WhenAll(iconTasks);
             status.Text = hits.Count == 0
@@ -2105,6 +2175,14 @@ internal sealed partial class MainForm : Form
     async Task LoadCurseForgeModFeedAsync(bool reset)
     {
         if (curseForgeModFeedLoading) return;
+        if (reset)
+        {
+            curseForgeModFeedOffset = 0;
+            curseForgeModFeedHasMore = true;
+            DisposeChildControls(modCards);
+        }
+        if (!curseForgeModFeedHasMore) return;
+
         curseForgeModFeedLoading = true;
         try
         {
@@ -2124,7 +2202,6 @@ internal sealed partial class MainForm : Form
                 24,
                 modFeedSort switch { "newest" => 11, "updated" => 3, _ => 2 });
 
-            if (reset) DisposeChildControls(modCards);
             using var gate = new SemaphoreSlim(4);
             var iconTasks = new List<Task>();
             foreach (var node in hits)
@@ -2135,6 +2212,7 @@ internal sealed partial class MainForm : Form
                 iconTasks.Add(LoadCurseForgeIconAsync(picture, project["logo"]?["url"]?.ToString(), project["screenshots"] as JsonArray, project["id"]?.ToString() ?? "unknown", gate));
             }
 
+            curseForgeModFeedHasMore = hits.Count > 0;
             curseForgeModFeedOffset += hits.Count;
             await Task.WhenAll(iconTasks);
             status.Text = hits.Count == 0
