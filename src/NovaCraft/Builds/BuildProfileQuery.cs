@@ -54,7 +54,7 @@ public static class BuildProfileQuery
                 .ToArray(),
 
             BuildSortOrder.MinecraftVersion => query
-                .OrderBy(build => build.MinecraftVersion, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(build => build.MinecraftVersion, MinecraftVersionComparer.Instance)
                 .ThenBy(build => build.Name, nameComparer)
                 .ToArray(),
 

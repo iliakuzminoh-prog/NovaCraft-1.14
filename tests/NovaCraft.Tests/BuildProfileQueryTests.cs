@@ -33,6 +33,30 @@ public sealed class BuildProfileQueryTests
     }
 
     [Fact]
+    public void FilterAndSort_UsesNumericMinecraftVersionSegments()
+    {
+        var builds = new[]
+        {
+            Create("Version 1.21.10", "1.21.10", "fabric", 4096),
+            Create("Version 1.9", "1.9", "vanilla", 1024),
+            Create("Version 1.21.1", "1.21.1", "forge", 3072),
+            Create("Version 1.10", "1.10", "quilt", 2048),
+            Create("Version 1.21.9", "1.21.9", "neoforge", 5120)
+        };
+
+        var sorted = BuildProfileQuery.FilterAndSort(
+            builds,
+            searchText: null,
+            loaderId: null,
+            favoritesOnly: false,
+            BuildSortOrder.MinecraftVersion);
+
+        Assert.Equal(
+            new[] { "1.9", "1.10", "1.21.1", "1.21.9", "1.21.10" },
+            sorted.Select(build => build.MinecraftVersion));
+    }
+
+    [Fact]
     public void FilterAndSort_FavoritesOnlyExcludesRegularBuilds()
     {
         var favorite = Create("Favorite", "1.21.1", "fabric", 4096, favorite: true);
