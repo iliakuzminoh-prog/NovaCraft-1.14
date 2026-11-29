@@ -1607,63 +1607,6 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    static Bitmap CreateProjectPlaceholder(string title, string projectType, string projectId)
-    {
-        var bitmap = new Bitmap(70, 70);
-        using var graphics = Graphics.FromImage(bitmap);
-        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-
-        var seed = SHA256.HashData(Encoding.UTF8.GetBytes(
-            (string.IsNullOrWhiteSpace(projectId) ? title : projectId).Trim()));
-        var baseColor = Color.FromArgb(28 + seed[0] % 35, 30 + seed[1] % 38, 42 + seed[2] % 48);
-        var accent = Color.FromArgb(145 + seed[3] % 90, 145 + seed[4] % 90, 155 + seed[5] % 80);
-        var glyph = projectType switch
-        {
-            "resourcepack" => "▧",
-            "shader" => "✦",
-            "datapack" => "▦",
-            "modpack" => "▤",
-            _ => "◆"
-        };
-
-        using (var background = new System.Drawing.Drawing2D.LinearGradientBrush(
-            new Rectangle(0, 0, 70, 70),
-            baseColor,
-            Color.FromArgb(14, 17, 29),
-            45f))
-        {
-            graphics.FillRectangle(background, 0, 0, 70, 70);
-        }
-
-        using (var glow = new SolidBrush(Color.FromArgb(48, accent)))
-            graphics.FillEllipse(glow, 6, 6, 58, 58);
-        using (var tile = new SolidBrush(Color.FromArgb(55, accent)))
-            graphics.FillRectangle(tile, 12, 12, 46, 46);
-
-        var initials = string.Concat(title
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Take(2)
-            .Where(word => word.Length > 0)
-            .Select(word => char.ToUpperInvariant(word[0])));
-        if (string.IsNullOrWhiteSpace(initials))
-            initials = "?";
-
-        using (var initialFont = new Font("Segoe UI Semibold", initials.Length > 1 ? 19 : 23, FontStyle.Bold))
-        using (var initialBrush = new SolidBrush(Color.White))
-        using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-        {
-            graphics.DrawString(initials, initialFont, initialBrush, new RectangleF(11, 12, 48, 45), format);
-        }
-
-        using (var glyphFont = new Font("Segoe UI Symbol", 9, FontStyle.Bold))
-        using (var glyphBrush = new SolidBrush(accent))
-        {
-            graphics.DrawString(glyph, glyphFont, glyphBrush, new PointF(53, 53));
-        }
-
-        return bitmap;
-    }
-
     Panel CreateProjectCard(JsonNode hit, out PictureBox icon, string projectType = "mod")
     {
         var projectId = hit?["project_id"]?.ToString() ?? "";
