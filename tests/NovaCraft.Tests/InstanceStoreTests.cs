@@ -128,6 +128,33 @@ public sealed class InstanceStoreTests : IDisposable
     }
 
     [Fact]
+    public void CreatePending_IsHiddenUntilCompleted()
+    {
+        var store = new InstanceStore(root);
+        var pending = store.CreatePending("Pending copy", "1.21.1", "fabric");
+
+        Assert.True(store.IsPending(pending.Id));
+        Assert.DoesNotContain(store.List(), item => item.Id == pending.Id);
+        Assert.Contains(store.ListPending(), item => item.Id == pending.Id);
+
+        store.CompletePending(pending.Id);
+
+        Assert.False(store.IsPending(pending.Id));
+        Assert.Contains(store.List(), item => item.Id == pending.Id);
+        Assert.DoesNotContain(store.ListPending(), item => item.Id == pending.Id);
+    }
+
+    [Fact]
+    public void CompletePending_RejectsAnAlreadyReadyInstance()
+    {
+        var store = new InstanceStore(root);
+        var ready = store.Create("Ready", "1.21.1", "fabric");
+
+        Assert.Throws<InvalidOperationException>(() => store.CompletePending(ready.Id));
+        Assert.Contains(store.List(), item => item.Id == ready.Id);
+    }
+
+    [Fact]
     public void DifferentLoadersGetDifferentGameFolders()
     {
         var store = new InstanceStore(root);
