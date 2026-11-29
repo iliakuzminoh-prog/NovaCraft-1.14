@@ -27,6 +27,22 @@ public sealed class InstanceStoreTests : IDisposable
     }
 
     [Fact]
+    public void Create_SkipsFileOccupyingInstanceDirectoryPath()
+    {
+        var store = new InstanceStore(root);
+        Directory.CreateDirectory(store.InstancesDir);
+        var occupiedPath = store.InstanceDir("blocked");
+        File.WriteAllText(occupiedPath, "preserve-this-file");
+
+        var created = store.Create("Blocked", "1.21.1", "fabric");
+
+        Assert.Equal("blocked-2", created.Id);
+        Assert.True(File.Exists(occupiedPath));
+        Assert.Equal("preserve-this-file", File.ReadAllText(occupiedPath));
+        Assert.True(store.Exists(created.Id));
+    }
+
+    [Fact]
     public void DifferentLoadersGetDifferentGameFolders()
     {
         var store = new InstanceStore(root);
