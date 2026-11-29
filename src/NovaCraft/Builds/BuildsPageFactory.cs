@@ -380,6 +380,305 @@ internal static class BuildsPageFactory
             };
         }
 
+        (string Name, string Version, string Loader, int RamMb, bool FpsBoost)? ShowCreateBuildDialog()
+        {
+            (string Name, string Version, string Loader, int RamMb, bool FpsBoost)? result = null;
+
+            using var dialog = new Form
+            {
+                Text = "Новая сборка · NovaCraft",
+                StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = false,
+                Width = 600,
+                Height = 520,
+                BackColor = Color.FromArgb(15, 19, 31),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 9f),
+                AutoScaleMode = AutoScaleMode.Dpi
+            };
+
+            var root = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 4,
+                Padding = new Padding(16),
+                BackColor = Color.Transparent
+            };
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+
+            var header = new PremiumSurfacePanel
+            {
+                Dock = DockStyle.Fill,
+                TopColor = Color.FromArgb(40, 47, 77),
+                BottomColor = Color.FromArgb(24, 31, 51),
+                OutlineColor = Color.FromArgb(80, 95, 137),
+                CornerRadius = 13,
+                Padding = new Padding(15, 7, 15, 6),
+                Margin = new Padding(0, 0, 0, 8)
+            };
+            header.Controls.Add(new Label
+            {
+                Text = "СОЗДАНИЕ СБОРКИ",
+                AutoSize = true,
+                Location = new Point(2, 3),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 12.5f, FontStyle.Bold)
+            });
+            header.Controls.Add(new Label
+            {
+                Text = "Выбери конфигурацию Minecraft и параметры запуска.",
+                AutoSize = true,
+                Location = new Point(4, 31),
+                ForeColor = Color.FromArgb(173, 190, 219),
+                Font = new Font("Segoe UI", 8.4f)
+            });
+
+            var surface = new PremiumSurfacePanel
+            {
+                Dock = DockStyle.Fill,
+                TopColor = Color.FromArgb(29, 38, 58),
+                BottomColor = Color.FromArgb(18, 25, 40),
+                OutlineColor = Color.FromArgb(55, 72, 103),
+                CornerRadius = 13,
+                Padding = new Padding(15, 10, 15, 8),
+                Margin = new Padding(0, 0, 0, 8)
+            };
+            var fields = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 5,
+                BackColor = Color.Transparent,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
+            };
+            fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 146));
+            fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            for (var i = 0; i < 5; i++)
+                fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+
+            void AddField(string caption, Control control, int row)
+            {
+                fields.Controls.Add(new Label
+                {
+                    Text = caption,
+                    Dock = DockStyle.Fill,
+                    ForeColor = Color.FromArgb(177, 193, 217),
+                    Font = new Font("Segoe UI Semibold", 8.2f, FontStyle.Bold),
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Margin = new Padding(0, 0, 8, 3)
+                }, 0, row);
+                control.Dock = DockStyle.Fill;
+                control.Margin = new Padding(0, 3, 0, 5);
+                fields.Controls.Add(control, 1, row);
+            }
+
+            var buildNameInput = new TextBox
+            {
+                Text = string.IsNullOrWhiteSpace(name.Text)
+                    ? "Моя сборка " + (builds.Count + 1)
+                    : name.Text.Trim(),
+                BorderStyle = BorderStyle.FixedSingle,
+                BackColor = Color.FromArgb(13, 19, 31),
+                ForeColor = Color.FromArgb(238, 244, 253),
+                Font = new Font("Segoe UI", 9.2f)
+            };
+
+            var versionChoice = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(18, 27, 43),
+                ForeColor = Color.FromArgb(238, 244, 253),
+                Font = new Font("Segoe UI", 9.1f),
+                IntegralHeight = false,
+                MaxDropDownItems = 18
+            };
+            var knownVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in version.Items)
+            {
+                var id = item?.ToString();
+                if (!string.IsNullOrWhiteSpace(id) && knownVersions.Add(id))
+                    versionChoice.Items.Add(id);
+            }
+
+            var suggestedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            if (!string.IsNullOrWhiteSpace(suggestedVersion) && knownVersions.Add(suggestedVersion))
+                versionChoice.Items.Add(suggestedVersion);
+            if (!string.IsNullOrWhiteSpace(suggestedVersion) && versionChoice.Items.Contains(suggestedVersion))
+                versionChoice.SelectedItem = suggestedVersion;
+            else if (versionChoice.Items.Count > 0)
+                versionChoice.SelectedIndex = 0;
+
+            var loaderChoice = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(18, 27, 43),
+                ForeColor = Color.FromArgb(238, 244, 253),
+                Font = new Font("Segoe UI", 9.1f),
+                IntegralHeight = false
+            };
+            loaderChoice.Items.AddRange(new object[] { "Vanilla", "Fabric", "Forge", "NeoForge", "Quilt" });
+            var currentLoader = gameLoader.SelectedItem?.ToString();
+            loaderChoice.SelectedItem = new[] { "Vanilla", "Fabric", "Forge", "NeoForge", "Quilt" }
+                .FirstOrDefault(item => string.Equals(item, currentLoader, StringComparison.OrdinalIgnoreCase))
+                ?? LoaderIds.ToDisplay(LoaderIds.Normalize(settings.ModLoader));
+
+            var ramChoice = new NumericUpDown
+            {
+                Minimum = ram.Minimum,
+                Maximum = ram.Maximum,
+                Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum),
+                Increment = 256,
+                ThousandsSeparator = true,
+                BorderStyle = BorderStyle.FixedSingle,
+                BackColor = Color.FromArgb(18, 27, 43),
+                ForeColor = Color.FromArgb(238, 244, 253),
+                Font = new Font("Segoe UI", 9.1f)
+            };
+            var fpsChoice = new CheckBox
+            {
+                Text = "Использовать FPS Boost",
+                Checked = settings.FpsBoost,
+                AutoSize = false,
+                ForeColor = Color.FromArgb(225, 233, 247),
+                Font = new Font("Segoe UI", 9f),
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+
+            AddField("НАЗВАНИЕ", buildNameInput, 0);
+            AddField("MINECRAFT", versionChoice, 1);
+            AddField("ЗАГРУЗЧИК", loaderChoice, 2);
+            AddField("ОЗУ · МБ", ramChoice, 3);
+            AddField("ПРОИЗВОДИТЕЛЬНОСТЬ", fpsChoice, 4);
+            surface.Controls.Add(fields);
+
+            var summary = new Label
+            {
+                Dock = DockStyle.Fill,
+                ForeColor = Color.FromArgb(185, 202, 228),
+                Font = new Font("Segoe UI", 8.3f),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(11, 5, 11, 5)
+            };
+            void RefreshSummary()
+            {
+                summary.Text =
+                    "Создаётся отдельная папка. Моды, конфиги и миры других сборок не копируются." +
+                    Environment.NewLine +
+                    "Выбрано: " + (versionChoice.SelectedItem?.ToString() ?? "версия не выбрана") +
+                    " · " + (loaderChoice.SelectedItem?.ToString() ?? "загрузчик не выбран") +
+                    " · " + (int)ramChoice.Value + " МБ RAM" +
+                    (fpsChoice.Checked ? " · FPS Boost" : "");
+            }
+            buildNameInput.TextChanged += (_, _) => RefreshSummary();
+            versionChoice.SelectedIndexChanged += (_, _) => RefreshSummary();
+            loaderChoice.SelectedIndexChanged += (_, _) => RefreshSummary();
+            ramChoice.ValueChanged += (_, _) => RefreshSummary();
+            fpsChoice.CheckedChanged += (_, _) => RefreshSummary();
+            RefreshSummary();
+
+            var note = new PremiumSurfacePanel
+            {
+                Dock = DockStyle.Fill,
+                TopColor = Color.FromArgb(29, 39, 57),
+                BottomColor = Color.FromArgb(20, 28, 43),
+                OutlineColor = Color.FromArgb(53, 70, 99),
+                CornerRadius = 11,
+                Padding = new Padding(7, 3, 7, 3),
+                Margin = new Padding(0, 0, 0, 7)
+            };
+            note.Controls.Add(summary);
+
+            var buttons = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = false,
+                BackColor = Color.Transparent,
+                Padding = new Padding(0, 3, 0, 0)
+            };
+            var create = new Button
+            {
+                Text = "Создать сборку",
+                Width = 138,
+                Height = 35,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(111, 83, 224),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 8.9f, FontStyle.Bold),
+                UseVisualStyleBackColor = false,
+                Margin = new Padding(8, 0, 0, 0)
+            };
+            create.FlatAppearance.BorderSize = 0;
+            create.FlatAppearance.MouseOverBackColor = Color.FromArgb(133, 108, 238);
+            create.Click += (_, _) =>
+            {
+                var cleanName = buildNameInput.Text.Trim();
+                if (string.IsNullOrWhiteSpace(cleanName) ||
+                    cleanName.Length > 128 ||
+                    cleanName.Any(char.IsControl))
+                {
+                    MessageBox.Show(dialog, "Название должно содержать от 1 до 128 печатных символов.",
+                        "Некорректное название", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                if (versionChoice.SelectedItem is null || loaderChoice.SelectedItem is null)
+                {
+                    MessageBox.Show(dialog, "Выбери версию Minecraft и загрузчик.",
+                        "Не выбрана конфигурация", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                result = (
+                    cleanName,
+                    versionChoice.SelectedItem.ToString()!,
+                    LoaderIds.FromDisplay(loaderChoice.SelectedItem.ToString()),
+                    (int)ramChoice.Value,
+                    fpsChoice.Checked);
+                dialog.DialogResult = DialogResult.OK;
+                dialog.Close();
+            };
+
+            var cancel = new Button
+            {
+                Text = "Отмена",
+                Width = 100,
+                Height = 35,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(38, 48, 70),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold),
+                UseVisualStyleBackColor = false,
+                DialogResult = DialogResult.Cancel
+            };
+            cancel.FlatAppearance.BorderSize = 1;
+            cancel.FlatAppearance.BorderColor = Color.FromArgb(66, 82, 111);
+            buttons.Controls.Add(cancel);
+            buttons.Controls.Add(create);
+
+            root.Controls.Add(header, 0, 0);
+            root.Controls.Add(surface, 0, 1);
+            root.Controls.Add(note, 0, 2);
+            root.Controls.Add(buttons, 0, 3);
+            dialog.Controls.Add(root);
+            dialog.AcceptButton = create;
+            dialog.CancelButton = cancel;
+
+            var owner = p.FindForm();
+            var dialogResult = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+            return dialogResult == DialogResult.OK ? result : null;
+        }
+
         Control CreateCard(BuildProfile build)
         {
             var card = new PremiumSurfacePanel
@@ -1582,35 +1881,31 @@ internal static class BuildsPageFactory
 
         add.Click += (_, _) =>
         {
+            var selection = ShowCreateBuildDialog();
+            if (selection is null)
+                return;
+
             InstanceInfo? createdInstance = null;
             BuildProfile? createdProfile = null;
             var profilePersisted = false;
 
             try
             {
-                var selectedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
-                var selectedLoader = LoaderIds.NormalizeRequired(gameLoader.SelectedItem?.ToString() ?? settings.ModLoader);
-                if (string.IsNullOrWhiteSpace(selectedVersion))
-                {
-                    setStatus("Сначала выбери версию Minecraft.");
-                    return;
-                }
+                createdInstance = instanceStore.Create(
+                    selection.Value.Name,
+                    selection.Value.Version,
+                    selection.Value.Loader);
 
-                var buildName = string.IsNullOrWhiteSpace(name.Text)
-                    ? "Моя сборка " + (builds.Count + 1)
-                    : name.Text.Trim();
-
-                createdInstance = instanceStore.Create(buildName, selectedVersion, selectedLoader);
                 createdProfile = new BuildProfile
                 {
                     Id = createdInstance.Id,
-                    Name = buildName,
-                    MinecraftVersion = selectedVersion,
-                    Loader = selectedLoader,
+                    Name = selection.Value.Name,
+                    MinecraftVersion = selection.Value.Version,
+                    Loader = selection.Value.Loader,
                     LoaderVersion = createdInstance.LoaderVersion,
                     GameDirectory = instanceStore.GameDir(createdInstance),
-                    MaximumRamMb = settings.MaximumRamMb,
-                    FpsBoost = settings.FpsBoost
+                    MaximumRamMb = selection.Value.RamMb,
+                    FpsBoost = selection.Value.FpsBoost
                 };
 
                 store.Add(builds, createdProfile);
@@ -1625,11 +1920,20 @@ internal static class BuildsPageFactory
                     throw;
                 }
 
-                // The profile is now durable. A settings-write failure must not delete the new build.
-                saveSettings();
                 name.Clear();
                 Refresh();
-                setStatus("Сборка создана: " + buildName);
+
+                try
+                {
+                    saveSettings();
+                    setStatus(
+                        "Создана сборка «" + createdProfile.Name + "» · Minecraft " +
+                        createdProfile.MinecraftVersion + " · " + createdProfile.DisplayLoader + ".");
+                }
+                catch (Exception settingsError)
+                {
+                    setStatus("Сборка сохранена, но общие настройки не обновлены: " + settingsError.Message);
+                }
             }
             catch (Exception ex)
             {
@@ -1652,7 +1956,7 @@ internal static class BuildsPageFactory
                 }
 
                 setStatus(profilePersisted
-                    ? "Сборка сохранена, но не удалось сохранить общие настройки: " + ex.Message
+                    ? "Сборка сохранена, но произошла ошибка после сохранения: " + ex.Message
                     : "Не удалось создать сборку: " + ex.Message);
             }
         };
