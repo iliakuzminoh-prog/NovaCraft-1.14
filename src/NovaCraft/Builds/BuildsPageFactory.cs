@@ -530,6 +530,7 @@ internal static class BuildsPageFactory
                 duplicate.Enabled = false;
                 pendingCopiesButton.Enabled = false;
                 BuildProfile? copy = null;
+                var profilePersisted = false;
                 var persistedAndReady = false;
                 try
                 {
@@ -547,16 +548,18 @@ internal static class BuildsPageFactory
 
                     // Persist the finished profile before exposing the instance to legacy discovery.
                     store.Save(builds);
+                    profilePersisted = true;
                     try
                     {
                         instanceStore.CompletePending(newCopy.Id);
                     }
                     catch (Exception completionError)
                     {
+                        RefreshPendingCopiesButton();
                         if (!p.IsDisposed)
                         {
                             Refresh();
-                            setStatus("Копия сохранена, но не удалось снять маркер подготовки. Запись сохранена: " + completionError.Message);
+                            setStatus("Копия сохранена, но не удалось снять маркер подготовки. Её можно восстановить через кнопку незавершённых копий: " + completionError.Message);
                         }
                         return;
                     }
@@ -575,7 +578,7 @@ internal static class BuildsPageFactory
                 }
                 catch (Exception ex)
                 {
-                    if (copy is not null && !persistedAndReady)
+                    if (copy is not null && !profilePersisted)
                     {
                         store.Remove(builds, copy.Id);
                         try
@@ -595,7 +598,9 @@ internal static class BuildsPageFactory
                         setStatus(
                             persistedAndReady
                                 ? "Копия сохранена, но не удалось обновить интерфейс: " + ex.Message
-                                : "Не удалось создать копию: " + ex.Message);
+                                : profilePersisted
+                                    ? "Копия записана, но осталась в состоянии подготовки. Открой восстановление незавершённых копий: " + ex.Message
+                                    : "Не удалось создать копию: " + ex.Message);
                 }
                 finally
                 {
