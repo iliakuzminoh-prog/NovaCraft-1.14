@@ -199,7 +199,7 @@ public sealed class InstanceStore
     {
         var b = Slug(baseId);
         var id = b;
-        for (var n = 2; Directory.Exists(InstanceDir(id)); n++)
+        for (var n = 2; Directory.Exists(InstanceDir(id)) || File.Exists(InstanceDir(id)); n++)
             id = b + "-" + n;
         return id;
     }
