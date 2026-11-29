@@ -105,7 +105,7 @@ public sealed class BuildInstanceClonerTests : IDisposable
             new BuildCloneOptions());
 
         Assert.Equal(0, result.FilesCopied);
-        Assert.Equal(0, result.BytesCopied);
+        Assert.Equal(0L, result.BytesCopied);
         Assert.Empty(result.CopiedItems);
         Assert.False(Directory.Exists(destination));
     }
