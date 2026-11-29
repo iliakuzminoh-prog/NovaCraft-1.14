@@ -1071,8 +1071,10 @@ TabPage ModsPage()
 
         modCards.Dock = DockStyle.Fill;
         modCards.Padding = new Padding(4, 8, 10, 40);
-        modCards.BackColor = Color.FromArgb(12,14,23);
+        modCards.BackColor = Color.FromArgb(11, 15, 25);
         modCards.WrapContents = true;
+        modCards.ControlAdded += (_, _) => LayoutProjectCards(modCards);
+        modCards.Resize += (_, _) => LayoutProjectCards(modCards);
 
         async Task Reload()
         {
@@ -1291,8 +1293,10 @@ TabPage CatalogPage(string title, string projectType)
             WrapContents = true,
             FlowDirection = FlowDirection.LeftToRight,
             Padding = new Padding(4, 8, 10, 60),
-            BackColor = Color.FromArgb(12,14,23)
+            BackColor = Color.FromArgb(11, 15, 25)
         };
+        results.ControlAdded += (_, _) => LayoutProjectCards(results);
+        results.Resize += (_, _) => LayoutProjectCards(results);
 
         var offset = 0;
         var loading = false;
