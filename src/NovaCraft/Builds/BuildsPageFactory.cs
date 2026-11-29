@@ -184,6 +184,159 @@ internal static class BuildsPageFactory
             list.ResumeLayout();
         }
 
+        BuildCloneOptions? ShowCloneOptionsDialog()
+        {
+            using var dialog = new Form
+            {
+                Text = "Создание копии сборки",
+                StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = false,
+                Width = 570,
+                Height = 650,
+                BackColor = Color.FromArgb(17, 21, 34),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 9f)
+            };
+
+            var root = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 4,
+                Padding = new Padding(18),
+                BackColor = Color.Transparent
+            };
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+
+            var intro = new Label
+            {
+                Dock = DockStyle.Fill,
+                Text = "Выбери данные, которые нужно перенести в отдельную папку новой сборки.",
+                ForeColor = Color.FromArgb(205, 214, 231),
+                Font = new Font("Segoe UI Semibold", 10f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+
+            var optionsPanel = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoScroll = true,
+                Padding = new Padding(8, 10, 8, 8),
+                BackColor = Color.FromArgb(22, 29, 46)
+            };
+
+            CheckBox AddOption(string text, bool isChecked)
+            {
+                var option = new CheckBox
+                {
+                    Text = text,
+                    Checked = isChecked,
+                    AutoSize = true,
+                    MaximumSize = new Size(480, 0),
+                    ForeColor = Color.FromArgb(226, 232, 243),
+                    Font = new Font("Segoe UI", 9.2f),
+                    Margin = new Padding(4, 6, 4, 8),
+                    BackColor = Color.Transparent
+                };
+                optionsPanel.Controls.Add(option);
+                return option;
+            }
+
+            var mods = AddOption("Моды — папка mods", true);
+            var configs = AddOption("Конфигурации — config, defaultconfigs, kubejs и scripts", true);
+            var resourcePacks = AddOption("Пакеты ресурсов — resourcepacks", true);
+            var shaderPacks = AddOption("Шейдеры — shaderpacks", false);
+            var worlds = AddOption("Миры и сохранения — saves, включая датапаки миров", false);
+            var screenshots = AddOption("Скриншоты — screenshots", false);
+            var clientSettings = AddOption("Настройки клиента — options.txt и настройки графических модов", true);
+            var serverList = AddOption("Список серверов — servers.dat (содержит адреса серверов)", false);
+
+            var note = new Label
+            {
+                Dock = DockStyle.Fill,
+                Text = "Исходная сборка не изменяется. Миры и скриншоты могут занимать много места. Список серверов переносится только по отдельному выбору.",
+                ForeColor = Color.FromArgb(162, 176, 200),
+                Font = new Font("Segoe UI", 8.5f),
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+
+            var buttons = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = false,
+                BackColor = Color.Transparent,
+                Padding = new Padding(0, 5, 0, 0)
+            };
+            var create = new Button
+            {
+                Text = "Создать копию",
+                Width = 142,
+                Height = 36,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(111, 83, 224),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold),
+                UseVisualStyleBackColor = false,
+                Margin = new Padding(8, 0, 0, 0)
+            };
+            create.FlatAppearance.BorderSize = 0;
+            create.FlatAppearance.MouseOverBackColor = Color.FromArgb(133, 108, 238);
+            create.Click += (_, _) =>
+            {
+                dialog.DialogResult = DialogResult.OK;
+                dialog.Close();
+            };
+
+            var cancel = new Button
+            {
+                Text = "Отмена",
+                Width = 104,
+                Height = 36,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(38, 48, 70),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold),
+                UseVisualStyleBackColor = false,
+                DialogResult = DialogResult.Cancel
+            };
+            cancel.FlatAppearance.BorderSize = 1;
+            cancel.FlatAppearance.BorderColor = Color.FromArgb(76, 91, 119);
+            buttons.Controls.Add(cancel);
+            buttons.Controls.Add(create);
+
+            root.Controls.Add(intro, 0, 0);
+            root.Controls.Add(optionsPanel, 0, 1);
+            root.Controls.Add(note, 0, 2);
+            root.Controls.Add(buttons, 0, 3);
+            dialog.Controls.Add(root);
+            dialog.AcceptButton = create;
+            dialog.CancelButton = cancel;
+
+            if (dialog.ShowDialog(p.FindForm()) != DialogResult.OK)
+                return null;
+
+            return new BuildCloneOptions
+            {
+                CopyMods = mods.Checked,
+                CopyConfigs = configs.Checked,
+                CopyResourcePacks = resourcePacks.Checked,
+                CopyShaderPacks = shaderPacks.Checked,
+                CopyWorlds = worlds.Checked,
+                CopyScreenshots = screenshots.Checked,
+                CopyClientSettings = clientSettings.Checked,
+                CopyServerList = serverList.Checked
+            };
+        }
+
         Control CreateCard(BuildProfile build)
         {
             var card = new PremiumSurfacePanel
@@ -355,29 +508,77 @@ internal static class BuildsPageFactory
                 }
             };
 
-            var duplicate = MakeButton("Пустая копия", SystemIcons.Asterisk, 112);
-            duplicate.Click += (_, _) =>
+            var duplicate = MakeButton("Копия...", SystemIcons.Asterisk, 104);
+            duplicate.Click += async (_, _) =>
             {
+                var options = ShowCloneOptionsDialog();
+                if (options is null)
+                    return;
+
+                duplicate.Enabled = false;
+                BuildProfile? copy = null;
                 try
                 {
-                    var copy = store.DuplicateToNewInstance(builds, build.Id, instanceStore);
+                    copy = store.DuplicateToNewPendingInstance(builds, build.Id, instanceStore);
+                    setStatus("Создаётся копия «" + copy.Name + "»: перенос выбранных файлов…");
+
+                    var copyResult = await Task.Run(() =>
+                        BuildInstanceCloner.CopySelected(
+                            build.GameDirectory,
+                            copy.GameDirectory,
+                            options,
+                            CancellationToken.None));
+
+                    // Persist the finished profile before exposing the instance to legacy discovery.
+                    store.Save(builds);
                     try
                     {
-                        store.Save(builds);
+                        instanceStore.CompletePending(copy.Id);
                     }
-                    catch
+                    catch (Exception completionError)
                     {
-                        store.Remove(builds, copy.Id);
-                        instanceStore.Delete(copy.Id);
-                        throw;
+                        if (!p.IsDisposed)
+                        {
+                            Refresh();
+                            setStatus("Копия сохранена, но не удалось снять маркер подготовки. Запись сохранена: " + completionError.Message);
+                        }
+                        return;
                     }
 
-                    Refresh();
-                    setStatus("Создан пустой экземпляр «" + copy.Name + "» с настройками исходной сборки. Моды и миры не копировались.");
+                    if (!p.IsDisposed)
+                    {
+                        Refresh();
+                        setStatus(
+                            copyResult.FilesCopied == 0
+                                ? "Создана отдельная копия «" + copy.Name + "». В выбранных категориях не было файлов для переноса."
+                                : "Создана копия «" + copy.Name + "». Перенесено файлов: " + copyResult.FilesCopied +
+                                  ", объём: " + FormatBytes(copyResult.BytesCopied) + ".");
+                    }
                 }
                 catch (Exception ex)
                 {
-                    setStatus("Не удалось создать копию: " + ex.Message);
+                    if (copy is not null)
+                    {
+                        store.Remove(builds, copy.Id);
+                        try
+                        {
+                            instanceStore.Delete(copy.Id);
+                        }
+                        catch (Exception cleanupError)
+                        {
+                            if (!p.IsDisposed)
+                                setStatus("Копирование не удалось: " + ex.Message + ". Незавершённый экземпляр оставлен скрытым для диагностики: " + cleanupError.Message);
+                            return;
+                        }
+                    }
+
+                    if (!p.IsDisposed)
+                        setStatus("Не удалось создать копию: " + ex.Message);
+                }
+                finally
+                {
+                    if (!duplicate.IsDisposed)
+                        duplicate.Enabled = true;
                 }
             };
 
@@ -1093,6 +1294,20 @@ internal static class BuildsPageFactory
         favoriteOnly.CheckedChanged += (_, _) => Refresh();
         Refresh();
         return p;
+    }
+
+    static string FormatBytes(long bytes)
+    {
+        string[] units = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+        var value = (double)Math.Max(0, bytes);
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+
+        return unit == 0 ? $"{value:0} {units[unit]}" : $"{value:0.##} {units[unit]}";
     }
 
     static Button MakeButton(string text, Icon? _, int width)
