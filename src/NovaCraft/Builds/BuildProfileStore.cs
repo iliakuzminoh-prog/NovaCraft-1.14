@@ -30,11 +30,15 @@ public sealed class BuildProfileStore
         {
             var json = File.ReadAllText(filePath);
             var builds = JsonSerializer.Deserialize<List<BuildProfile>>(json, JsonOptions);
-            return builds ?? new List<BuildProfile>();
+            return NormalizeAll(builds ?? new List<BuildProfile>());
         }
         catch (JsonException ex)
         {
             throw new InvalidDataException($"Build profile file is invalid: {filePath}", ex);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidDataException)
+        {
+            throw new InvalidDataException($"Build profile file contains invalid entries: {filePath}", ex);
         }
     }
 
@@ -42,15 +46,7 @@ public sealed class BuildProfileStore
     {
         ArgumentNullException.ThrowIfNull(builds);
 
-        var normalized = builds.Select(Normalize).ToList();
-        var duplicateIds = normalized
-            .GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
-            .Where(g => g.Count() > 1)
-            .Select(g => g.Key)
-            .ToArray();
-
-        if (duplicateIds.Length > 0)
-            throw new InvalidDataException($"Duplicate build IDs: {string.Join(", ", duplicateIds)}");
+        var normalized = NormalizeAll(builds);
 
         var directory = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(directory))
@@ -273,17 +269,47 @@ public sealed class BuildProfileStore
         return existing is not null && builds.Remove(existing);
     }
 
+    private static List<BuildProfile> NormalizeAll(IEnumerable<BuildProfile> builds)
+    {
+        ArgumentNullException.ThrowIfNull(builds);
+
+        var normalized = builds.Select((source, index) =>
+        {
+            if (source is null)
+                throw new InvalidDataException($"Build profile entry at index {index} is null.");
+            return Normalize(source);
+        }).ToList();
+
+        var duplicateIds = normalized
+            .GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToArray();
+
+        if (duplicateIds.Length > 0)
+            throw new InvalidDataException($"Duplicate build IDs: {string.Join(", ", duplicateIds)}");
+
+        return normalized;
+    }
+
     private static BuildProfile Normalize(BuildProfile source)
     {
-        var name = source.Name.Trim();
-        var version = source.MinecraftVersion.Trim();
-        var loader = source.Loader.Trim().ToLowerInvariant();
-        var gameDirectory = source.GameDirectory.Trim();
+        ArgumentNullException.ThrowIfNull(source);
 
+        var id = source.Id?.Trim() ?? "";
+        var name = source.Name?.Trim() ?? "";
+        var version = source.MinecraftVersion?.Trim() ?? "";
+        var loader = source.Loader?.Trim().ToLowerInvariant() ?? "";
+        var gameDirectory = source.GameDirectory?.Trim() ?? "";
+
+        if (!InstanceStore.IsValidId(id))
+            throw new ArgumentException("Build ID must be a safe, filesystem-compatible instance ID.", nameof(source.Id));
         if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentException("Build name cannot be empty.", nameof(source));
-        if (string.IsNullOrWhiteSpace(version))
-            throw new ArgumentException("Minecraft version cannot be empty.", nameof(source));
+        if (string.IsNullOrWhiteSpace(version) || version.Length > 128)
+            throw new ArgumentException("Minecraft version is empty or too long.", nameof(source));
+        if (gameDirectory.Length > 2048)
+            throw new ArgumentException("Game directory path is too long.", nameof(source.GameDirectory));
 
         var allowedLoaders = new[] { "vanilla", "fabric", "forge", "quilt", "neoforge" };
         if (!allowedLoaders.Contains(loader, StringComparer.Ordinal))
@@ -296,12 +322,9 @@ public sealed class BuildProfileStore
         if (source.MaximumRamMb < 512)
             throw new ArgumentOutOfRangeException(nameof(source.MaximumRamMb), "RAM limit must be at least 512 MB.");
 
-        if (string.IsNullOrWhiteSpace(source.Id))
-            throw new ArgumentException("Build ID cannot be empty.", nameof(source));
-
         return new BuildProfile
         {
-            Id = source.Id.Trim(),
+            Id = id,
             Name = name,
             MinecraftVersion = version,
             Loader = loader,
