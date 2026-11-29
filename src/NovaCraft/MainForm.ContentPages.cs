@@ -871,7 +871,7 @@ TabPage ModsPage()
     {
         var p = new TabPage("Моды") { BackColor = Color.FromArgb(12, 14, 23), Padding = new Padding(20) };
 
-        var top = new Panel { Dock = DockStyle.Top, Height = 174, BackColor = Color.FromArgb(12, 14, 23) };
+        var top = new Panel { Dock = DockStyle.Top, Height = 190, BackColor = Color.FromArgb(12, 14, 23) };
         top.Controls.Add(new Label
         {
             Text = "Моды",
@@ -892,7 +892,7 @@ TabPage ModsPage()
         var filterRow = new FlowLayoutPanel
         {
             Location = new Point(4, 76),
-            Height = 92,
+            Height = 108,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = true,
             AutoScroll = false,
@@ -966,7 +966,78 @@ TabPage ModsPage()
         };
         manageInstalled.Enabled = source.SelectedIndex == 0;
 
-        filterRow.Controls.AddRange(new Control[] { search, searchButton, modLoader, sort, source, manageInstalled });
+        var checkUpdates = ModernButton("Проверить обновления", 178, 34);
+        checkUpdates.Margin = new Padding(0, 0, 8, 8);
+        checkUpdates.Enabled = source.SelectedIndex == 0;
+        checkUpdates.Click += async (_, _) =>
+        {
+            try
+            {
+                SaveSettings();
+                ResolveActiveInstance();
+                var selectedGame = version.SelectedItem?.ToString() ?? settings.LastVersion;
+                if (string.IsNullOrWhiteSpace(selectedGame))
+                    throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+                var selectedLoader = modLoader.SelectedItem?.ToString() switch
+                {
+                    "Forge" => "forge",
+                    "NeoForge" => "neoforge",
+                    "Quilt" => "quilt",
+                    _ => "fabric"
+                };
+
+                SetBusy(true, "Проверяю установленные моды Modrinth…");
+                var check = await ModrinthModUpdateChecker.CheckAsync(
+                    http,
+                    Path.Combine(settings.GameDirectory, "mods"),
+                    selectedGame,
+                    selectedLoader);
+
+                if (check.Updates.Count == 0)
+                {
+                    var missing = check.MissingFiles.Count == 0
+                        ? ""
+                        : Environment.NewLine + Environment.NewLine +
+                          "Отсутствующие файлы: " + string.Join(", ", check.MissingFiles);
+                    MessageBox.Show(
+                        this,
+                        $"Проверено модов: {check.CheckedMods}.{Environment.NewLine}" +
+                        "Совместимых стабильных обновлений не найдено." + missing,
+                        "Проверка обновлений Modrinth",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                    status.Text = $"Проверено модов: {check.CheckedMods}; обновлений нет.";
+                }
+                else
+                {
+                    var details = string.Join(
+                        Environment.NewLine,
+                        check.Updates.Select(item =>
+                            $"• {item.ProjectId}: {item.CurrentVersionNumber} → {item.NewVersionNumber}"));
+                    MessageBox.Show(
+                        this,
+                        $"Найдены обновления: {check.Updates.Count}.{Environment.NewLine}{Environment.NewLine}" +
+                        details + Environment.NewLine + Environment.NewLine +
+                        "Это только проверка. Файлы не заменялись; установка обновлений будет отдельной операцией после проверки зависимостей.",
+                        "Обновления Modrinth",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                    status.Text = $"Найдены обновления Modrinth: {check.Updates.Count}.";
+                    WriteLog($"Проверка Modrinth: проверено {check.CheckedMods}; обновлений {check.Updates.Count}.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Fail("Не удалось проверить обновления Modrinth", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        };
+
+        filterRow.Controls.AddRange(new Control[] { search, searchButton, modLoader, sort, source, manageInstalled, checkUpdates });
         top.Controls.Add(filterRow);
         top.Resize += (_, _) => filterRow.Width = Math.Max(1, top.ClientSize.Width - 8);
 
@@ -993,6 +1064,7 @@ TabPage ModsPage()
         source.SelectedIndexChanged += async (_, _) =>
         {
             manageInstalled.Enabled = source.SelectedIndex == 0;
+            checkUpdates.Enabled = source.SelectedIndex == 0;
             await Reload();
         };
         modLoader.SelectedIndexChanged += async (_, _) =>
