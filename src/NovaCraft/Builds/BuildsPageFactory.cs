@@ -1473,6 +1473,9 @@ internal static class BuildsPageFactory
                 }
             }
 
+            if (promoted > 0)
+                Refresh();
+
             var incomplete = pending
                 .Where(item => !referencedIds.Contains(item.Id))
                 .ToList();
@@ -1480,8 +1483,6 @@ internal static class BuildsPageFactory
             if (incomplete.Count == 0)
             {
                 RefreshPendingCopiesButton();
-                if (promoted > 0)
-                    Refresh();
                 setStatus(promotionFailures.Count == 0
                     ? "Восстановлены полностью скопированные экземпляры: " + promoted + "."
                     : "Восстановлено " + promoted + " экземпляров. Не удалось завершить: " + string.Join(" | ", promotionFailures));
@@ -1523,8 +1524,6 @@ internal static class BuildsPageFactory
                 }
 
                 RefreshPendingCopiesButton();
-                if (promoted > 0)
-                    Refresh();
                 setStatus(failures.Count == 0
                     ? "Удалены незавершённые копии: " + removed + ". Исходные сборки и их данные не затронуты."
                     : "Удалено " + removed + " незавершённых копий. Ошибки: " + string.Join(" | ", failures));
