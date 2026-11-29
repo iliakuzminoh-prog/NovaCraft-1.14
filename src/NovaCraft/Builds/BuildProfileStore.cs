@@ -78,31 +78,6 @@ public sealed class BuildProfileStore
         return normalized;
     }
 
-    public BuildProfile Duplicate(ICollection<BuildProfile> builds, string sourceId, string? requestedName = null)
-    {
-        ArgumentNullException.ThrowIfNull(builds);
-
-        var source = builds.FirstOrDefault(x =>
-            string.Equals(x.Id, sourceId, StringComparison.OrdinalIgnoreCase));
-
-        if (source is null)
-            throw new KeyNotFoundException($"Build not found: {sourceId}");
-
-        var copy = new BuildProfile
-        {
-            Name = string.IsNullOrWhiteSpace(requestedName) ? source.Name + " — копия" : requestedName.Trim(),
-            MinecraftVersion = source.MinecraftVersion,
-            Loader = source.Loader,
-            LoaderVersion = source.LoaderVersion,
-            GameDirectory = source.GameDirectory,
-            MaximumRamMb = source.MaximumRamMb,
-            FpsBoost = source.FpsBoost,
-            Favorite = false
-        };
-
-        return Add(builds, copy);
-    }
-
     /// <summary>
     /// Creates a duplicate profile in a new isolated game instance.
     /// If the profile cannot be added, the just-created instance is removed.
