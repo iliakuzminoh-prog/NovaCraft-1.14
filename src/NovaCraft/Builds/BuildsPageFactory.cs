@@ -1328,16 +1328,50 @@ internal static class BuildsPageFactory
                 return;
             }
 
+            // A profile is persisted only after all selected files were copied.
+            // Such an instance can be safely promoted to ready instead of deleted.
+            var referencedIds = builds
+                .Select(build => build.Id)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var referencedPending = pending.Where(item => referencedIds.Contains(item.Id)).ToList();
+            var promoted = 0;
+            var promotionFailures = new List<string>();
+            foreach (var item in referencedPending)
+            {
+                try
+                {
+                    instanceStore.CompletePending(item.Id);
+                    promoted++;
+                }
+                catch (Exception ex)
+                {
+                    promotionFailures.Add(item.Name + ": " + ex.Message);
+                }
+            }
+
+            var incomplete = pending
+                .Where(item => !referencedIds.Contains(item.Id))
+                .ToList();
+
+            if (incomplete.Count == 0)
+            {
+                RefreshPendingCopiesButton();
+                setStatus(promotionFailures.Count == 0
+                    ? "Восстановлены полностью скопированные экземпляры: " + promoted + "."
+                    : "Восстановлено " + promoted + " экземпляров. Не удалось завершить: " + string.Join(" | ", promotionFailures));
+                return;
+            }
+
             var details = string.Join(
                 Environment.NewLine + Environment.NewLine,
-                pending.Take(6).Select(item =>
+                incomplete.Take(6).Select(item =>
                     "• " + item.Name + Environment.NewLine + instanceStore.InstanceDir(item.Id)));
-            if (pending.Count > 6)
-                details += Environment.NewLine + "…и ещё " + (pending.Count - 6) + ".";
+            if (incomplete.Count > 6)
+                details += Environment.NewLine + "…и ещё " + (incomplete.Count - 6) + ".";
 
             const string prompt =
-                "Найдены незавершённые копии. Они не отображаются среди рабочих сборок и не затрагивают исходные папки.\n\n" +
-                "Да — удалить только эти частичные экземпляры.\n" +
+                "Найдены частичные копии без сохранённого профиля. Они не отображаются среди рабочих сборок и не затрагивают исходные папки.\n\n" +
+                "Да — удалить только эти незавершённые экземпляры.\n" +
                 "Нет — оставить файлы на диске.\n\n";
             var message = prompt + details;
             var owner = p.FindForm();
@@ -1349,7 +1383,7 @@ internal static class BuildsPageFactory
             {
                 var removed = 0;
                 var failures = new List<string>();
-                foreach (var item in pending)
+                foreach (var item in incomplete)
                 {
                     try
                     {
@@ -1369,6 +1403,7 @@ internal static class BuildsPageFactory
             }
             else
             {
+                RefreshPendingCopiesButton();
                 setStatus("Незавершённые копии оставлены на диске без изменений.");
             }
         };
