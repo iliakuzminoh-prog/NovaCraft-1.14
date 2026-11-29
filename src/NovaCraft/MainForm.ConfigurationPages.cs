@@ -31,24 +31,13 @@ internal sealed partial class MainForm
                 AutoScroll = true
             };
     
-            page.Controls.Add(new Label
-            {
-                Text = "JAVA RUNTIME",
-                AutoSize = true,
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold),
-                Location = new Point(24, 20)
-            });
-            var intro = new Label
-            {
-                Text = "NovaCraft проверяет Java, подходящую выбранной версии Minecraft, и использует runtime CmlLib.",
-                AutoSize = false,
-                Size = new Size(800, 42),
-                ForeColor = Color.FromArgb(160, 170, 195),
-                Location = new Point(27, 64),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-            };
-            page.Controls.Add(intro);
+            var pageHeader = CreatePremiumPageHeader(
+                "Java runtime",
+                "Подготовка и проверка подходящей версии Java для Minecraft.",
+                "java");
+            pageHeader.Location = new Point(24, 12);
+            pageHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            page.Controls.Add(pageHeader);
 
             var runtimeCard = ModernCard(860, 280, "ВЫБРАННАЯ JAVA И ПОДГОТОВКА", Color.FromArgb(22, 25, 39));
             runtimeCard.Location = new Point(24, 115);
@@ -193,7 +182,7 @@ internal sealed partial class MainForm
                 javaPath.Width = innerWidth;
                 details.Width = innerWidth;
                 actions.Width = innerWidth;
-                intro.Width = Math.Max(300, page.ClientSize.Width - 56);
+                pageHeader.Width = width;
             }
 
             page.Controls.Add(runtimeCard);
@@ -205,8 +194,13 @@ internal sealed partial class MainForm
     TabPage PerformancePage()
         {
             var p = new TabPage("Производительность") { BackColor = Color.FromArgb(13,15,25), Padding = new Padding(24), AutoScroll = true };
-            p.Controls.Add(new Label { Text = "ПРОИЗВОДИТЕЛЬНОСТЬ", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold), Location = new Point(24,18) });
-            p.Controls.Add(new Label { Text = "Готовые профили без опасных твиков Windows и без фоновых программ.", AutoSize = true, ForeColor = Color.FromArgb(151,161,183), Location = new Point(27,62) });
+            var pageHeader = CreatePremiumPageHeader(
+                "Производительность",
+                "Профили Java и проверка оборудования без рискованных изменений Windows.",
+                "performance");
+            pageHeader.Location = new Point(24, 12);
+            pageHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            p.Controls.Add(pageHeader);
             var active = new Label { Text = "Текущий профиль: " + (settings.FpsBoost ? "FPS BOOST" : "Сбалансированный"), AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold), Location = new Point(28,105) };
             p.Controls.Add(active);
             var balanced = ModernCard(410, 180, "СБАЛАНСИРОВАННЫЙ", Color.FromArgb(23, 27, 42));
@@ -355,8 +349,13 @@ internal sealed partial class MainForm
     TabPage SettingsPage()
         {
             var p = new TabPage("Настройки") { BackColor = Color.FromArgb(13,15,25), Padding = new Padding(24), AutoScroll = true };
-            p.Controls.Add(new Label { Text="Настройки",AutoSize=true,ForeColor=Color.White,Font=new Font("Segoe UI Semibold",24,FontStyle.Bold),Location=new Point(24,20)});
-            p.Controls.Add(new Label { Text="Производительность, игра и внешний вид NovaCraft.",AutoSize=true,ForeColor=Color.FromArgb(160,170,195),Location=new Point(27,62)});
+            var pageHeader = CreatePremiumPageHeader(
+                "Настройки",
+                "Игровая папка, параметры запуска и подключение источников контента.",
+                "settings");
+            pageHeader.Location = new Point(24, 12);
+            pageHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            p.Controls.Add(pageHeader);
     
             void StyleSettingsText(TextBox input)
             {
