@@ -215,10 +215,12 @@ public sealed class BuildInstanceClonerTests : IDisposable
     [Fact]
     public void CopySelected_RemovesPartialDestinationWhenCancelledMidCopy()
     {
-        var data = Enumerable.Repeat((byte)0x2A, 2 * 1024 * 1024).ToArray();
-        var sourceFile = Path.Combine(source, "mods", "large.jar");
-        Directory.CreateDirectory(Path.GetDirectoryName(sourceFile)!);
-        File.WriteAllBytes(sourceFile, data);
+        var firstSourceFile = Path.Combine(source, "mods", "first.jar");
+        var secondSourceFile = Path.Combine(source, "mods", "second.jar");
+        Directory.CreateDirectory(Path.GetDirectoryName(firstSourceFile)!);
+        File.WriteAllText(firstSourceFile, "first-file");
+        var secondData = Enumerable.Repeat((byte)0x2A, 2 * 1024 * 1024).ToArray();
+        File.WriteAllBytes(secondSourceFile, secondData);
         using var cancellation = new CancellationTokenSource();
         var progress = new CancellingProgress(cancellation);
 
@@ -231,8 +233,10 @@ public sealed class BuildInstanceClonerTests : IDisposable
                 progress));
 
         Assert.False(Directory.Exists(destination));
-        Assert.True(File.Exists(sourceFile));
-        Assert.Equal(data, File.ReadAllBytes(sourceFile));
+        Assert.True(File.Exists(firstSourceFile));
+        Assert.True(File.Exists(secondSourceFile));
+        Assert.Equal("first-file", File.ReadAllText(firstSourceFile));
+        Assert.Equal(secondData, File.ReadAllBytes(secondSourceFile));
     }
 
     [Fact]
@@ -292,7 +296,11 @@ public sealed class BuildInstanceClonerTests : IDisposable
 
     private sealed class CancellingProgress(CancellationTokenSource cancellation) : IProgress<BuildCloneProgress>
     {
-        public void Report(BuildCloneProgress value) => cancellation.Cancel();
+        public void Report(BuildCloneProgress value)
+        {
+            if (value.FilesCopied > 0)
+                cancellation.Cancel();
+        }
     }
 
 
