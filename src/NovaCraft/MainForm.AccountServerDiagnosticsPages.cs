@@ -31,6 +31,7 @@ TabPage AccountPage()
 
         var profileCard = ModernCard(860, 205, "ОФЛАЙН-ПРОФИЛИ", Color.FromArgb(22, 25, 39));
         profileCard.Location = new Point(24, 98);
+        profileCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         var profileList = new ListBox { Location = new Point(18, 48), Size = new Size(330, 130), BackColor = Color.FromArgb(17, 20, 31), ForeColor = Color.White, BorderStyle = BorderStyle.None };
         var profileName = new TextBox { PlaceholderText = "Новый ник", Location = new Point(370, 48), Width = 230, Height = 36 };
         var addProfile = ModernButton("+ Добавить", 120, 38); addProfile.Location = new Point(610, 47);
@@ -164,6 +165,7 @@ TabPage AccountPage()
 
         var skinCard = ModernCard(860, 305, "ЛОКАЛЬНЫЙ СКИН", Color.FromArgb(22, 25, 39));
         skinCard.Location = new Point(24, 320);
+        skinCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         var preview = new PictureBox { Location = new Point(18, 48), Size = new Size(220, 220), BackColor = Color.FromArgb(15,18,29), SizeMode = PictureBoxSizeMode.Zoom };
         var skinStatus = new Label { Location = new Point(260, 55), Size = new Size(560, 70), ForeColor = Color.FromArgb(175,185,205), Text = "Выбери PNG. NovaCraft сохранит его в формате LocalSkin, который может использовать CustomSkinLoader." };
         var choose = ModernButton("Выбрать PNG…", 160, 40); choose.Location = new Point(260, 140);
@@ -256,6 +258,32 @@ TabPage AccountPage()
             ForeColor = Color.FromArgb(145, 155, 178)
         };
         p.Controls.Add(info);
+
+        void LayoutAccountCards()
+        {
+            var width = Math.Max(620, p.ClientSize.Width - 48);
+            profileCard.Width = width;
+            skinCard.Width = width;
+
+            var cardWidth = profileCard.ClientSize.Width;
+            var actionX = cardWidth - 138;
+            var listWidth = Math.Clamp((cardWidth - 80) * 43 / 100, 230, 330);
+            profileList.SetBounds(18, 48, listWidth, 130);
+
+            var detailsX = profileList.Right + 22;
+            var detailsWidth = Math.Max(160, actionX - detailsX - 12);
+            profileName.SetBounds(detailsX, 48, detailsWidth, 36);
+            uuidLabel.SetBounds(detailsX, 105, detailsWidth, 54);
+            addProfile.Location = new Point(actionX, 47);
+            renameProfile.Location = new Point(actionX, 91);
+            deleteProfile.Location = new Point(actionX, 135);
+
+            skinStatus.SetBounds(260, 55, Math.Max(180, skinCard.ClientSize.Width - 290), 70);
+            info.SetBounds(24, 645, Math.Max(520, width - 48), 90);
+        }
+
+        p.Resize += (_, _) => LayoutAccountCards();
+        LayoutAccountCards();
         return p;
     }
 
