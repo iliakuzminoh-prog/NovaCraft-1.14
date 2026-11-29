@@ -1432,6 +1432,12 @@ TabPage NewsPage()
             Padding = new Padding(0, 4, 8, 8),
             Margin = Padding.Empty
         };
+        releaseCards.Resize += (_, _) =>
+        {
+            var cardWidth = Math.Max(320, releaseCards.ClientSize.Width - 26);
+            foreach (Control child in releaseCards.Controls)
+                child.Width = cardWidth;
+        };
         feedLayout.Controls.Add(iconRow, 0, 0);
         feedLayout.Controls.Add(emptyTitle, 0, 1);
         feedLayout.Controls.Add(emptyDescription, 0, 2);
