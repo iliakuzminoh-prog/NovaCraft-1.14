@@ -506,7 +506,7 @@ internal sealed partial class MainForm
         return sidebar;
     }
 
-    private static PremiumSurfacePanel CreatePremiumPageHeader(
+    internal static PremiumSurfacePanel CreatePremiumPageHeader(
         string title,
         string subtitle,
         string iconKey,
