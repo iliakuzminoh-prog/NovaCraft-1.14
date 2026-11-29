@@ -772,8 +772,10 @@ internal sealed partial class MainForm : Form
 
         if (index < ShellPageMetadata.Length)
         {
-            shellPageTitle?.Text = ShellPageMetadata[index].Title;
-            shellPageSubtitle?.Text = ShellPageMetadata[index].Subtitle;
+            if (shellPageTitle is { IsDisposed: false })
+                shellPageTitle.Text = ShellPageMetadata[index].Title;
+            if (shellPageSubtitle is { IsDisposed: false })
+                shellPageSubtitle.Text = ShellPageMetadata[index].Subtitle;
             Text = "NovaCraft — " + ShellPageMetadata[index].Title;
         }
     }
