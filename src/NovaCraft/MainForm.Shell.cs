@@ -506,6 +506,81 @@ internal sealed partial class MainForm
         return sidebar;
     }
 
+    private static PremiumSurfacePanel CreatePremiumPageHeader(
+        string title,
+        string subtitle,
+        string iconKey)
+    {
+        var header = new PremiumSurfacePanel
+        {
+            Size = new Size(860, 82),
+            BackColor = Color.FromArgb(20, 27, 43),
+            TopColor = Color.FromArgb(34, 45, 69),
+            BottomColor = Color.FromArgb(18, 25, 41),
+            OutlineColor = Color.FromArgb(57, 73, 105),
+            CornerRadius = 16,
+            Padding = new Padding(12),
+            Margin = Padding.Empty
+        };
+
+        var iconSurface = new PremiumSurfacePanel
+        {
+            Location = new Point(10, 17),
+            Size = new Size(46, 46),
+            BackColor = Color.FromArgb(41, 38, 70),
+            TopColor = Color.FromArgb(67, 58, 112),
+            BottomColor = Color.FromArgb(37, 34, 64),
+            OutlineColor = Color.FromArgb(104, 91, 166),
+            CornerRadius = 12,
+            Padding = new Padding(0),
+            Margin = Padding.Empty
+        };
+        var icon = new PictureBox
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.Transparent,
+            SizeMode = PictureBoxSizeMode.CenterImage,
+            Image = CreateShellIconBitmap(iconKey, Color.FromArgb(216, 207, 255), 25),
+            AccessibleName = title
+        };
+        icon.Disposed += (_, _) =>
+        {
+            icon.Image?.Dispose();
+            icon.Image = null;
+        };
+        iconSurface.Controls.Add(icon);
+
+        var heading = new Label
+        {
+            Text = title,
+            Location = new Point(68, 10),
+            Size = new Size(700, 32),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 17.5f, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true,
+            BackColor = Color.Transparent
+        };
+        var description = new Label
+        {
+            Text = subtitle,
+            Location = new Point(70, 43),
+            Size = new Size(700, 22),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            ForeColor = Color.FromArgb(180, 194, 219),
+            Font = new Font("Segoe UI", 8.8f),
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true,
+            BackColor = Color.Transparent
+        };
+
+        header.Controls.Add(iconSurface);
+        header.Controls.Add(heading);
+        header.Controls.Add(description);
+        return header;
+    }
+
     private Control BuildShellContent()
     {
         var frame = new Panel
