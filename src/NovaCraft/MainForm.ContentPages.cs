@@ -475,12 +475,60 @@ TabPage VersionsPage()
             Font = new Font("Segoe UI", 9.5f),
             HeaderStyle = ColumnHeaderStyle.Nonclickable,
             UseCompatibleStateImageBehavior = false,
+            OwnerDraw = true,
             VirtualMode = true,
             VirtualListSize = 0
         };
         list.Columns.Add("Версия", 250);
         list.Columns.Add("Тип", 150);
         list.Columns.Add("Дата публикации", 210);
+
+        list.DrawColumnHeader += (_, e) =>
+        {
+            using var background = new SolidBrush(Color.FromArgb(26, 35, 53));
+            using var border = new Pen(Color.FromArgb(49, 64, 91));
+            e.Graphics.FillRectangle(background, e.Bounds);
+            e.Graphics.DrawLine(border, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+            var textBounds = Rectangle.Inflate(e.Bounds, -12, 0);
+            TextRenderer.DrawText(e.Graphics, e.Header.Text, new Font("Segoe UI Semibold", 8.2f, FontStyle.Bold),
+                textBounds, Color.FromArgb(166, 184, 211),
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+        };
+        list.DrawItem += (_, e) => e.DrawDefault = false;
+        list.DrawSubItem += (_, e) =>
+        {
+            var selected = e.Item.Selected;
+            var alternate = e.ItemIndex % 2 != 0;
+            var backgroundColor = selected
+                ? Color.FromArgb(56, 49, 91)
+                : alternate ? Color.FromArgb(21, 29, 45) : Color.FromArgb(18, 25, 40);
+            using var background = new SolidBrush(backgroundColor);
+            using var divider = new Pen(Color.FromArgb(39, 51, 74));
+            e.Graphics.FillRectangle(background, e.Bounds);
+            e.Graphics.DrawLine(divider, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+            if (selected && e.ColumnIndex == 0)
+            {
+                using var accent = new SolidBrush(Color.FromArgb(151, 126, 255));
+                e.Graphics.FillRectangle(accent, e.Bounds.Left, e.Bounds.Top + 5, 3, Math.Max(1, e.Bounds.Height - 10));
+            }
+
+            var textColor = selected ? Color.White : e.ColumnIndex == 0
+                ? Color.FromArgb(230, 237, 249)
+                : Color.FromArgb(166, 183, 207);
+            var textBounds = Rectangle.Inflate(e.Bounds, -12, 0);
+            TextRenderer.DrawText(e.Graphics, e.SubItem.Text, list.Font, textBounds, textColor,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+        };
+
+        void ResizeVersionColumns()
+        {
+            var available = Math.Max(300, list.ClientSize.Width - 4);
+            list.Columns[0].Width = Math.Max(150, available * 45 / 100);
+            list.Columns[1].Width = Math.Max(90, available * 22 / 100);
+            list.Columns[2].Width = Math.Max(120, available - list.Columns[0].Width - list.Columns[1].Width);
+        }
+        list.Resize += (_, _) => ResizeVersionColumns();
+        ResizeVersionColumns();
 
         list.RetrieveVirtualItem += (_, e) =>
         {
@@ -652,7 +700,7 @@ TabPage ModsPage()
     {
         var p = new TabPage("Моды") { BackColor = Color.FromArgb(12, 14, 23), Padding = new Padding(20) };
 
-        var top = new Panel { Dock = DockStyle.Top, Height = 164, BackColor = Color.FromArgb(12,14,23) };
+        var top = new Panel { Dock = DockStyle.Top, Height = 174, BackColor = Color.FromArgb(12, 14, 23) };
         top.Controls.Add(new Label
         {
             Text = "Моды",
@@ -673,7 +721,7 @@ TabPage ModsPage()
         var filterRow = new FlowLayoutPanel
         {
             Location = new Point(4, 76),
-            Height = 82,
+            Height = 92,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = true,
             AutoScroll = false,
