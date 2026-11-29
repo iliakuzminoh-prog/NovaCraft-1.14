@@ -1811,16 +1811,7 @@ internal static class BuildsPageFactory
             {
                 var imported = await importMrpackAsync();
                 if (imported is null) return;
-                var added = store.Add(builds, imported);
-                try
-                {
-                    store.Save(builds);
-                }
-                catch
-                {
-                    store.Remove(builds, added.Id);
-                    throw;
-                }
+                store.AddImportedAndSave(builds, imported, instanceStore);
 
                 try
                 {
@@ -1848,16 +1839,7 @@ internal static class BuildsPageFactory
             {
                 var imported = await importCurseForgePackAsync();
                 if (imported is null) return;
-                var added = store.Add(builds, imported);
-                try
-                {
-                    store.Save(builds);
-                }
-                catch
-                {
-                    store.Remove(builds, added.Id);
-                    throw;
-                }
+                store.AddImportedAndSave(builds, imported, instanceStore);
 
                 try
                 {

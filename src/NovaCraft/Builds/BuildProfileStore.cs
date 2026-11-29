@@ -65,6 +65,78 @@ public sealed class BuildProfileStore
         }
     }
 
+    /// <summary>
+    /// Persists an imported build profile and removes its newly created isolated instance
+    /// if the build list could not be saved. Existing profile IDs are never cleaned up.
+    /// </summary>
+    public BuildProfile AddImportedAndSave(
+        ICollection<BuildProfile> builds,
+        BuildProfile imported,
+        InstanceStore instanceStore)
+    {
+        ArgumentNullException.ThrowIfNull(builds);
+        ArgumentNullException.ThrowIfNull(imported);
+        ArgumentNullException.ThrowIfNull(instanceStore);
+
+        var idWasAlreadyReferenced = builds.Any(item =>
+            string.Equals(item.Id, imported.Id, StringComparison.OrdinalIgnoreCase));
+        BuildProfile? added = null;
+
+        try
+        {
+            added = Add(builds, imported);
+            Save(builds);
+            return added;
+        }
+        catch (Exception persistenceError)
+        {
+            if (added is not null)
+                Remove(builds, added.Id);
+
+            if (idWasAlreadyReferenced)
+            {
+                var existingPath = instanceStore.InstanceDir(imported.Id);
+                throw new InvalidOperationException(
+                    "The imported build ID already belongs to an existing profile. Its files were left untouched at: " +
+                    existingPath,
+                    persistenceError);
+            }
+
+            try
+            {
+                instanceStore.Delete(imported.Id);
+            }
+            catch (Exception deleteError)
+            {
+                Exception cleanupError;
+                try
+                {
+                    var forgotten = instanceStore.Forget(imported.Id);
+                    var path = instanceStore.InstanceDir(imported.Id);
+                    cleanupError = new IOException(
+                        forgotten
+                            ? "The instance record was removed, but some imported files may remain at: " + path
+                            : "The imported instance directory could not be removed: " + path,
+                        deleteError);
+                }
+                catch (Exception forgetError)
+                {
+                    cleanupError = new AggregateException(
+                        "The imported instance could not be deleted or unregistered.",
+                        deleteError,
+                        forgetError);
+                }
+
+                throw new AggregateException(
+                    "The imported build could not be saved, and cleanup was incomplete.",
+                    persistenceError,
+                    cleanupError);
+            }
+
+            throw;
+        }
+    }
+
     public BuildProfile Add(ICollection<BuildProfile> builds, BuildProfile build)
     {
         ArgumentNullException.ThrowIfNull(builds);

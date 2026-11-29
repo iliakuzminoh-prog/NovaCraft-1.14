@@ -167,6 +167,72 @@ public sealed class BuildProfileStoreTests
     }
 
     [Fact]
+    public void AddImportedAndSave_RemovesNewInstanceWhenBuildListCannotBePersisted()
+    {
+        using var temp = new TemporaryDirectory();
+        var blockedParent = Path.Combine(temp.Path, "blocked-parent");
+        File.WriteAllText(blockedParent, "not a directory");
+        var store = new BuildProfileStore(Path.Combine(blockedParent, "builds.json"));
+        var instanceStore = new InstanceStore(Path.Combine(temp.Path, "NovaCraftData"));
+        var instance = instanceStore.Create("Imported Pack", "1.21.1", "fabric", "0.16.5");
+        var imported = new BuildProfile
+        {
+            Id = instance.Id,
+            Name = instance.Name,
+            MinecraftVersion = instance.MinecraftVersion,
+            Loader = instance.Loader,
+            LoaderVersion = instance.LoaderVersion,
+            GameDirectory = instanceStore.GameDir(instance)
+        };
+        var builds = new List<BuildProfile>();
+
+        Assert.Throws<IOException>(() => store.AddImportedAndSave(builds, imported, instanceStore));
+
+        Assert.Empty(builds);
+        Assert.False(instanceStore.Exists(instance.Id));
+        Assert.False(Directory.Exists(instanceStore.InstanceDir(instance.Id)));
+    }
+
+    [Fact]
+    public void AddImportedAndSave_DoesNotDeleteInstanceWhenIdBelongsToExistingBuild()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var instanceStore = new InstanceStore(Path.Combine(temp.Path, "NovaCraftData"));
+        var instance = instanceStore.Create("Existing", "1.21.1", "fabric");
+        var marker = Path.Combine(instanceStore.GameDir(instance), "preserve-import-data.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
+        File.WriteAllText(marker, "preserve");
+
+        var existing = new BuildProfile
+        {
+            Id = instance.Id,
+            Name = "Existing legacy profile",
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric",
+            GameDirectory = Path.Combine(temp.Path, "external-game")
+        };
+        var imported = new BuildProfile
+        {
+            Id = instance.Id,
+            Name = "Imported duplicate",
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric",
+            GameDirectory = instanceStore.GameDir(instance)
+        };
+        var builds = new List<BuildProfile> { existing };
+
+        Assert.Throws<InvalidOperationException>(() =>
+            store.AddImportedAndSave(builds, imported, instanceStore));
+
+        Assert.Single(builds);
+        Assert.Same(existing, builds[0]);
+        Assert.True(instanceStore.Exists(instance.Id));
+        Assert.True(File.Exists(marker));
+        Assert.Equal("preserve", File.ReadAllText(marker));
+    }
+
+    [Fact]
     public void SaveAndLoad_PreservesProfiles()
     {
         using var temp = new TemporaryDirectory();
