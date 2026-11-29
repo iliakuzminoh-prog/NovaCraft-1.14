@@ -153,7 +153,21 @@ internal static class BuildsPageFactory
         void Refresh()
         {
             list.SuspendLayout();
-            list.Controls.Clear();
+            try
+            {
+                for (var index = list.Controls.Count - 1; index >= 0; index--)
+                {
+                    var child = list.Controls[index];
+                    list.Controls.RemoveAt(index);
+                    child.Dispose();
+                }
+            }
+            finally
+            {
+                list.ResumeLayout();
+            }
+
+            list.SuspendLayout();
 
             var visible = builds
                 .OrderByDescending(x => x.Favorite)
@@ -186,7 +200,7 @@ internal static class BuildsPageFactory
             var card = new PremiumSurfacePanel
             {
                 Width = 376,
-                Height = 258,
+                Height = 274,
                 Margin = new Padding(0, 0, 12, 12),
                 BackColor = Color.FromArgb(24, 31, 49),
                 TopColor = Color.FromArgb(31, 40, 62),
@@ -239,7 +253,7 @@ internal static class BuildsPageFactory
             var actions = new FlowLayoutPanel
             {
                 Dock = DockStyle.Bottom,
-                Height = 80,
+                Height = 92,
                 WrapContents = true,
                 FlowDirection = FlowDirection.LeftToRight,
                 BackColor = Color.Transparent
