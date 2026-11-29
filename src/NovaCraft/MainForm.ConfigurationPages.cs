@@ -318,6 +318,7 @@ internal sealed partial class MainForm
             void LayoutPerformanceCards()
             {
                 var width = Math.Max(620, p.ClientSize.Width - 48);
+                pageHeader.Width = width;
                 var stack = width < 820;
                 var firstWidth = stack ? width : (width - 20) / 2;
                 var secondX = stack ? 24 : 24 + firstWidth + 20;
@@ -562,6 +563,7 @@ internal sealed partial class MainForm
             void LayoutSettingsCards()
             {
                 var width = Math.Max(620, p.ClientSize.Width - 48);
+                pageHeader.Width = width;
                 game.Width = width;
                 launch.Width = width;
                 curseForge.Width = width;
