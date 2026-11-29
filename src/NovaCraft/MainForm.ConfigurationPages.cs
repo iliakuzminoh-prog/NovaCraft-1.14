@@ -39,14 +39,20 @@ internal sealed partial class MainForm
                 Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold),
                 Location = new Point(24, 20)
             });
-            page.Controls.Add(new Label
+            var intro = new Label
             {
                 Text = "NovaCraft проверяет Java, подходящую выбранной версии Minecraft, и использует runtime CmlLib.",
                 AutoSize = false,
                 Size = new Size(800, 42),
                 ForeColor = Color.FromArgb(160, 170, 195),
-                Location = new Point(27, 64)
-            });
+                Location = new Point(27, 64),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            };
+            page.Controls.Add(intro);
+
+            var runtimeCard = ModernCard(860, 280, "ВЫБРАННАЯ JAVA И ПОДГОТОВКА", Color.FromArgb(22, 25, 39));
+            runtimeCard.Location = new Point(24, 115);
+            runtimeCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
     
             var selected = new Label
             {
@@ -54,9 +60,9 @@ internal sealed partial class MainForm
                 AutoSize = true,
                 ForeColor = Color.White,
                 Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold),
-                Location = new Point(28, 126)
+                Location = new Point(18, 50)
             };
-            page.Controls.Add(selected);
+            runtimeCard.Controls.Add(selected);
             version.SelectedIndexChanged += (_, _) =>
             {
                 if (!selected.IsDisposed)
@@ -68,26 +74,26 @@ internal sealed partial class MainForm
                 ReadOnly = true,
                 Width = 780,
                 Height = 36,
-                Location = new Point(28, 166),
+                Location = new Point(18, 86),
                 BackColor = Color.FromArgb(31, 35, 44),
                 ForeColor = Color.White,
                 BorderStyle = BorderStyle.FixedSingle
             };
-            page.Controls.Add(javaPath);
+            runtimeCard.Controls.Add(javaPath);
     
             var details = new Label
             {
                 Text = "Нажми «Проверить runtime». Если нужной Java ещё нет, используй подготовку выбранной версии.",
                 AutoSize = false,
-                Size = new Size(820, 72),
+                Size = new Size(820, 58),
                 ForeColor = Color.FromArgb(176, 188, 207),
-                Location = new Point(28, 218)
+                Location = new Point(18, 132)
             };
-            page.Controls.Add(details);
+            runtimeCard.Controls.Add(details);
     
             var actions = new FlowLayoutPanel
             {
-                Location = new Point(24, 306),
+                Location = new Point(18, 205),
                 Width = 820,
                 Height = 58,
                 WrapContents = true,
@@ -177,7 +183,22 @@ internal sealed partial class MainForm
             };
     
             actions.Controls.AddRange(new Control[] { inspect, prepare, open });
-            page.Controls.Add(actions);
+            runtimeCard.Controls.Add(actions);
+
+            void LayoutJavaCard()
+            {
+                var width = Math.Max(620, page.ClientSize.Width - 48);
+                runtimeCard.Width = width;
+                var innerWidth = Math.Max(300, runtimeCard.ClientSize.Width - 36);
+                javaPath.Width = innerWidth;
+                details.Width = innerWidth;
+                actions.Width = innerWidth;
+                intro.Width = Math.Max(300, page.ClientSize.Width - 56);
+            }
+
+            page.Controls.Add(runtimeCard);
+            page.Resize += (_, _) => LayoutJavaCard();
+            LayoutJavaCard();
             return page;
         }
 
