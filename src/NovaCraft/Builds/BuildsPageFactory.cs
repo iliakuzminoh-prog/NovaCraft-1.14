@@ -637,11 +637,12 @@ internal static class BuildsPageFactory
 
                 var wasActive = string.Equals(settings.ActiveBuildId, build.Id, StringComparison.OrdinalIgnoreCase) ||
                                 string.Equals(settings.ActiveInstanceId, build.Id, StringComparison.OrdinalIgnoreCase);
-                var instanceInfo = instanceStore.Load(build.Id);
+                InstanceInfo? instanceInfo = null;
                 var instanceForgotten = false;
 
                 try
                 {
+                    instanceInfo = instanceStore.Load(build.Id);
                     if (instanceInfo is not null)
                     {
                         instanceForgotten = instanceStore.Forget(build.Id);
