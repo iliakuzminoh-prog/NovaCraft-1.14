@@ -486,6 +486,7 @@ internal sealed partial class MainForm : Form
             var loaded = factory();
             loaded.Text = caption;
             loaded.Dock = DockStyle.Fill;
+            ApplyDarkTheme(loaded);
 
             replacingTab = true;
             try
@@ -775,6 +776,7 @@ internal sealed partial class MainForm : Form
             }
 
             loaded.Dock = DockStyle.Fill;
+            ApplyDarkTheme(loaded);
             var oldPage = navigationPages[index];
             var selected = pageHost.SelectedIndex == index;
             pageHost.TabPages.RemoveAt(index);
@@ -814,45 +816,110 @@ internal sealed partial class MainForm : Form
 
     static void ApplyDarkTheme(Control root)
     {
+        // This is deliberately safe to run more than once: pages and sub-tabs are
+        // created lazily, so every newly materialized page must receive the same
+        // palette as the shell without overwriting explicitly themed controls.
         foreach (Control c in root.Controls)
         {
-            if (c is TextBox textBox)
+            if (c is TabPage tabPage)
             {
-                textBox.BackColor = Color.FromArgb(31, 35, 44);
-                textBox.ForeColor = Color.White;
+                tabPage.BackColor = Color.FromArgb(13, 18, 30);
+                tabPage.ForeColor = Color.FromArgb(231, 237, 248);
+            }
+            else if (c is TextBox textBox)
+            {
+                textBox.BackColor = Color.FromArgb(25, 32, 48);
+                textBox.ForeColor = Color.FromArgb(239, 243, 251);
                 textBox.BorderStyle = BorderStyle.FixedSingle;
+            }
+            else if (c is RichTextBox richTextBox)
+            {
+                richTextBox.BackColor = Color.FromArgb(16, 22, 35);
+                richTextBox.ForeColor = Color.FromArgb(208, 219, 238);
+                richTextBox.BorderStyle = BorderStyle.None;
             }
             else if (c is ComboBox combo)
             {
-                combo.BackColor = Color.FromArgb(31, 35, 44);
-                combo.ForeColor = Color.White;
+                combo.BackColor = Color.FromArgb(25, 32, 48);
+                combo.ForeColor = Color.FromArgb(239, 243, 251);
                 combo.FlatStyle = FlatStyle.Flat;
             }
             else if (c is NumericUpDown numeric)
             {
-                numeric.BackColor = Color.FromArgb(31, 35, 44);
-                numeric.ForeColor = Color.White;
+                numeric.BackColor = Color.FromArgb(25, 32, 48);
+                numeric.ForeColor = Color.FromArgb(239, 243, 251);
+            }
+            else if (c is CheckBox checkBox)
+            {
+                checkBox.ForeColor = Color.FromArgb(213, 222, 239);
+                if (checkBox.BackColor == SystemColors.Control)
+                    checkBox.BackColor = Color.Transparent;
+                checkBox.FlatStyle = FlatStyle.Flat;
+            }
+            else if (c is RadioButton radioButton)
+            {
+                radioButton.ForeColor = Color.FromArgb(213, 222, 239);
+                if (radioButton.BackColor == SystemColors.Control)
+                    radioButton.BackColor = Color.Transparent;
+                radioButton.FlatStyle = FlatStyle.Flat;
+            }
+            else if (c is GroupBox groupBox)
+            {
+                groupBox.ForeColor = Color.FromArgb(213, 222, 239);
+                if (groupBox.BackColor == SystemColors.Control)
+                    groupBox.BackColor = Color.Transparent;
             }
             else if (c is Button button)
             {
                 button.FlatStyle = FlatStyle.Flat;
                 button.FlatAppearance.BorderColor = Color.FromArgb(75, 87, 108);
                 if (button.BackColor == SystemColors.Control)
-                    button.BackColor = Color.FromArgb(38, 44, 56);
+                    button.BackColor = Color.FromArgb(38, 48, 68);
                 button.ForeColor = Color.White;
                 button.Cursor = Cursors.Hand;
             }
             else if (c is ListView list)
             {
-                list.BackColor = Color.FromArgb(27, 31, 39);
-                list.ForeColor = Color.White;
+                list.BackColor = Color.FromArgb(20, 27, 41);
+                list.ForeColor = Color.FromArgb(232, 238, 248);
             }
             else if (c is ListBox box)
             {
-                box.BackColor = Color.FromArgb(27, 31, 39);
-                box.ForeColor = Color.White;
+                box.BackColor = Color.FromArgb(20, 27, 41);
+                box.ForeColor = Color.FromArgb(232, 238, 248);
             }
-            if (c.HasChildren) ApplyDarkTheme(c);
+            else if (c is TreeView tree)
+            {
+                tree.BackColor = Color.FromArgb(20, 27, 41);
+                tree.ForeColor = Color.FromArgb(232, 238, 248);
+                tree.BorderStyle = BorderStyle.None;
+            }
+            else if (c is DataGridView grid)
+            {
+                grid.BackgroundColor = Color.FromArgb(16, 22, 35);
+                grid.GridColor = Color.FromArgb(44, 56, 79);
+                grid.EnableHeadersVisualStyles = false;
+                grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(26, 35, 53);
+                grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.FromArgb(225, 233, 247);
+                grid.DefaultCellStyle.BackColor = Color.FromArgb(20, 27, 41);
+                grid.DefaultCellStyle.ForeColor = Color.FromArgb(232, 238, 248);
+                grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(63, 55, 101);
+                grid.DefaultCellStyle.SelectionForeColor = Color.White;
+                grid.RowHeadersDefaultCellStyle.BackColor = Color.FromArgb(26, 35, 53);
+                grid.RowHeadersDefaultCellStyle.ForeColor = Color.FromArgb(225, 233, 247);
+            }
+            else if (c is Label label &&
+                     (label.ForeColor == SystemColors.ControlText || label.ForeColor == Color.Black))
+            {
+                label.ForeColor = Color.FromArgb(211, 221, 239);
+            }
+            else if (c is Panel panel && panel.BackColor == SystemColors.Control)
+            {
+                panel.BackColor = Color.FromArgb(13, 18, 30);
+            }
+
+            if (c.HasChildren)
+                ApplyDarkTheme(c);
         }
     }
 
