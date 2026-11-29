@@ -76,12 +76,63 @@ internal static class BuildsPageFactory
         var add = MakeButton("＋  Создать", SystemIcons.Application, 130);
         var importPack = MakeButton("Импорт Modrinth .mrpack", SystemIcons.Application, 190);
         var importCurseForgePack = MakeButton("Импорт CurseForge .zip", SystemIcons.Application, 190);
+        var buildSearch = new TextBox
+        {
+            PlaceholderText = "Поиск по сборкам…",
+            Width = 205,
+            Height = 34,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = Color.FromArgb(20, 27, 42),
+            ForeColor = Color.FromArgb(229, 236, 248),
+            Font = new Font("Segoe UI", 9f),
+            Margin = new Padding(0, 0, 7, 0)
+        };
+        var buildLoaderFilter = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Width = 142,
+            BackColor = Color.FromArgb(20, 27, 42),
+            ForeColor = Color.FromArgb(229, 236, 248),
+            Font = new Font("Segoe UI", 8.8f),
+            Margin = new Padding(0, 0, 7, 0)
+        };
+        buildLoaderFilter.Items.AddRange(new object[]
+        {
+            "Все загрузчики", "Vanilla", "Fabric", "Forge", "NeoForge", "Quilt"
+        });
+        buildLoaderFilter.SelectedIndex = 0;
+
+        var buildSort = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Width = 162,
+            BackColor = Color.FromArgb(20, 27, 42),
+            ForeColor = Color.FromArgb(229, 236, 248),
+            Font = new Font("Segoe UI", 8.8f),
+            Margin = new Padding(0, 0, 7, 0)
+        };
+        buildSort.Items.AddRange(new object[]
+        {
+            "Избранные сначала", "Название А–Я", "Версия Minecraft", "Загрузчик", "Память RAM"
+        });
+        buildSort.SelectedIndex = 0;
+
         var favoriteOnly = new CheckBox
         {
             Text = "Только избранные",
             AutoSize = true,
             ForeColor = Color.Gainsboro,
             Margin = new Padding(8, 8, 0, 0)
+        };
+        var buildCount = new Label
+        {
+            Text = "0 сборок",
+            AutoSize = true,
+            ForeColor = Color.FromArgb(150, 168, 195),
+            Font = new Font("Segoe UI", 8.5f),
+            Margin = new Padding(8, 8, 8, 0)
         };
         var pendingCopiesButton = MakeButton("Незавершённые копии", SystemIcons.Warning, 178);
         pendingCopiesButton.Visible = false;
@@ -99,11 +150,15 @@ internal static class BuildsPageFactory
             setStatus("Отмена копирования… Очищается только новая частичная копия.");
         };
 
+        toolbar.Controls.Add(buildSearch);
+        toolbar.Controls.Add(buildLoaderFilter);
+        toolbar.Controls.Add(buildSort);
+        toolbar.Controls.Add(favoriteOnly);
+        toolbar.Controls.Add(buildCount);
         toolbar.Controls.Add(name);
         toolbar.Controls.Add(add);
         toolbar.Controls.Add(importPack);
         toolbar.Controls.Add(importCurseForgePack);
-        toolbar.Controls.Add(favoriteOnly);
         toolbar.Controls.Add(pendingCopiesButton);
         toolbar.Controls.Add(cancelCloneButton);
 
@@ -198,20 +253,44 @@ internal static class BuildsPageFactory
 
             list.SuspendLayout();
 
-            var visible = builds
-                .Where(x => !instanceStore.IsPending(x.Id))
-                .OrderByDescending(x => x.Favorite)
-                .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
-                .Where(x => !favoriteOnly.Checked || x.Favorite)
+            var readyBuilds = builds
+                .Where(build => !instanceStore.IsPending(build.Id))
                 .ToList();
+            var selectedLoaderId = buildLoaderFilter.SelectedIndex <= 0
+                ? null
+                : LoaderIds.FromDisplay(buildLoaderFilter.SelectedItem?.ToString() ?? "");
+            var sortOrder = buildSort.SelectedIndex switch
+            {
+                1 => BuildSortOrder.Name,
+                2 => BuildSortOrder.MinecraftVersion,
+                3 => BuildSortOrder.Loader,
+                4 => BuildSortOrder.MaximumRam,
+                _ => BuildSortOrder.FavoritesFirst
+            };
+            var visible = BuildProfileQuery.FilterAndSort(
+                readyBuilds,
+                buildSearch.Text,
+                selectedLoaderId,
+                favoriteOnly.Checked,
+                sortOrder);
+
+            buildCount.Text = "Показано " + visible.Count + " из " + readyBuilds.Count;
 
             if (visible.Count == 0)
             {
+                var emptyMessage = readyBuilds.Count == 0
+                    ? "Сборок пока нет. Создай первую выше."
+                    : !string.IsNullOrWhiteSpace(buildSearch.Text)
+                        ? "По запросу ничего не найдено."
+                        : favoriteOnly.Checked
+                            ? "Нет избранных сборок с выбранными условиями."
+                            : buildLoaderFilter.SelectedIndex > 0
+                                ? "Сборок с этим загрузчиком не найдено."
+                                : "Нет сборок, подходящих под выбранные фильтры.";
+
                 list.Controls.Add(new Label
                 {
-                    Text = favoriteOnly.Checked
-                        ? "Избранных сборок пока нет."
-                        : "Сборок пока нет. Создай первую выше.",
+                    Text = emptyMessage,
                     AutoSize = true,
                     ForeColor = Color.Silver,
                     Font = new Font("Segoe UI", 11),
@@ -2037,6 +2116,9 @@ internal static class BuildsPageFactory
         };
 
         favoriteOnly.CheckedChanged += (_, _) => Refresh();
+        buildSearch.TextChanged += (_, _) => Refresh();
+        buildLoaderFilter.SelectedIndexChanged += (_, _) => Refresh();
+        buildSort.SelectedIndexChanged += (_, _) => Refresh();
         p.Disposed += (_, _) => activeCloneCancellation?.Cancel();
 
         RefreshPendingCopiesButton();
