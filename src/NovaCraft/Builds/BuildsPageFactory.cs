@@ -321,7 +321,9 @@ internal static class BuildsPageFactory
             dialog.AcceptButton = create;
             dialog.CancelButton = cancel;
 
-            if (dialog.ShowDialog(p.FindForm()) != DialogResult.OK)
+            var owner = p.FindForm();
+            var dialogResult = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+            if (dialogResult != DialogResult.OK)
                 return null;
 
             return new BuildCloneOptions
@@ -517,15 +519,18 @@ internal static class BuildsPageFactory
 
                 duplicate.Enabled = false;
                 BuildProfile? copy = null;
+                var persistedAndReady = false;
                 try
                 {
-                    copy = store.DuplicateToNewPendingInstance(builds, build.Id, instanceStore);
-                    setStatus("Создаётся копия «" + copy.Name + "»: перенос выбранных файлов…");
+                    var newCopy = store.DuplicateToNewPendingInstance(builds, build.Id, instanceStore);
+                    copy = newCopy;
+                    if (!p.IsDisposed)
+                        setStatus("Создаётся копия «" + newCopy.Name + "»: перенос выбранных файлов…");
 
                     var copyResult = await Task.Run(() =>
                         BuildInstanceCloner.CopySelected(
                             build.GameDirectory,
-                            copy.GameDirectory,
+                            newCopy.GameDirectory,
                             options,
                             CancellationToken.None));
 
@@ -533,7 +538,7 @@ internal static class BuildsPageFactory
                     store.Save(builds);
                     try
                     {
-                        instanceStore.CompletePending(copy.Id);
+                        instanceStore.CompletePending(newCopy.Id);
                     }
                     catch (Exception completionError)
                     {
@@ -545,19 +550,20 @@ internal static class BuildsPageFactory
                         return;
                     }
 
+                    persistedAndReady = true;
                     if (!p.IsDisposed)
                     {
                         Refresh();
                         setStatus(
                             copyResult.FilesCopied == 0
-                                ? "Создана отдельная копия «" + copy.Name + "». В выбранных категориях не было файлов для переноса."
-                                : "Создана копия «" + copy.Name + "». Перенесено файлов: " + copyResult.FilesCopied +
+                                ? "Создана отдельная копия «" + newCopy.Name + "». В выбранных категориях не было файлов для переноса."
+                                : "Создана копия «" + newCopy.Name + "». Перенесено файлов: " + copyResult.FilesCopied +
                                   ", объём: " + FormatBytes(copyResult.BytesCopied) + ".");
                     }
                 }
                 catch (Exception ex)
                 {
-                    if (copy is not null)
+                    if (copy is not null && !persistedAndReady)
                     {
                         store.Remove(builds, copy.Id);
                         try
@@ -573,7 +579,10 @@ internal static class BuildsPageFactory
                     }
 
                     if (!p.IsDisposed)
-                        setStatus("Не удалось создать копию: " + ex.Message);
+                        setStatus(
+                            persistedAndReady
+                                ? "Копия сохранена, но не удалось обновить интерфейс: " + ex.Message
+                                : "Не удалось создать копию: " + ex.Message);
                 }
                 finally
                 {
