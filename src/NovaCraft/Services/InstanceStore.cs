@@ -232,8 +232,8 @@ public sealed class InstanceStore
         var version = info.MinecraftVersion?.Trim() ?? "";
         var loaderVersion = info.LoaderVersion?.Trim() ?? "";
 
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 80 || name.Any(char.IsControl))
-            throw new InvalidDataException("Instance name must contain 1–80 printable characters.");
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 128 || name.Any(char.IsControl))
+            throw new InvalidDataException("Instance name must contain 1–128 printable characters.");
         if (string.IsNullOrWhiteSpace(version) || version.Length > 128 || version.Any(char.IsControl))
             throw new InvalidDataException("Minecraft version is empty, too long or contains control characters.");
         if (loaderVersion.Length > 128 || loaderVersion.Any(char.IsControl))
