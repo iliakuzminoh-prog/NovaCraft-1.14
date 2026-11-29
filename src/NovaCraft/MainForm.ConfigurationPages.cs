@@ -278,7 +278,9 @@ internal sealed partial class MainForm
             p.Controls.Add(new Label { Text="Настройки",AutoSize=true,ForeColor=Color.White,Font=new Font("Segoe UI Semibold",24,FontStyle.Bold),Location=new Point(24,20)});
             p.Controls.Add(new Label { Text="Производительность, игра и внешний вид NovaCraft.",AutoSize=true,ForeColor=Color.FromArgb(160,170,195),Location=new Point(27,62)});
     
-            var game=ModernCard(720,190,"ИГРА",Color.FromArgb(25,28,45)); game.Location=new Point(24,105);
+            var game = ModernCard(720, 190, "ИГРА", Color.FromArgb(25, 28, 45));
+            game.Location = new Point(24, 105);
+            game.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             game.Controls.Add(new Label{Text="Папка Minecraft",AutoSize=true,ForeColor=Color.Silver,Location=new Point(18,44)});
             gameDir.Text=settings.GameDirectory; gameDir.SetBounds(18,68,520,34);
             var browse=new Button{Text="Выбрать…",Width=105,Height=34,Location=new Point(548,68),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(38,43,63),ForeColor=Color.White};browse.FlatAppearance.BorderSize=0;
@@ -292,7 +294,9 @@ internal sealed partial class MainForm
             heightInput=new NumericUpDown{Minimum=600,Maximum=4320,Value=Math.Clamp(settings.ScreenHeight,600,4320),Width=85,Location=new Point(565,112)};
             game.Controls.AddRange(new Control[]{widthInput,heightInput});
     
-            var launch=ModernCard(720,300,"ЗАПУСК",Color.FromArgb(25,28,45));launch.Location=new Point(24,310);
+            var launch = ModernCard(720, 300, "ЗАПУСК", Color.FromArgb(25, 28, 45));
+            launch.Location = new Point(24, 310);
+            launch.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             fullScreenInput=new CheckBox{Text="Полный экран",Checked=settings.FullScreen,AutoSize=true,Location=new Point(18,48),ForeColor=Color.White};
             closeAfterLaunchInput=new CheckBox{Text="Закрывать NovaCraft после запуска Minecraft",Checked=settings.CloseAfterLaunch,AutoSize=true,Location=new Point(18,82),ForeColor=Color.White};
             autoRepairInput=new CheckBox{Text="Автоисправление типовых ошибок",Checked=settings.AutoRepair,AutoSize=true,Location=new Point(18,116),ForeColor=Color.White};
@@ -335,6 +339,7 @@ internal sealed partial class MainForm
     
             var curseForge = ModernCard(720, 190, "CURSEFORGE API", Color.FromArgb(25, 28, 45));
             curseForge.Location = new Point(24, 610);
+            curseForge.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             var curseForgeInfo = new Label
             {
                 Text = "Для стороннего лаунчера нужен собственный одобренный CurseForge API key. Ключ хранится зашифрованным Windows DPAPI и не записывается в settings.json.",
@@ -442,7 +447,50 @@ internal sealed partial class MainForm
                 saveCurseForgeKey, removeCurseForgeKey, openCurseForgeConsole
             });
     
-            var save=ModernButton("✓  Сохранить настройки",210,42);save.Location=new Point(24,825);save.Click+=(_,_)=>{try{SaveSettings();status.Text="Настройки сохранены";}catch(Exception ex){Fail("Не удалось сохранить настройки",ex);}};p.Controls.AddRange(new Control[]{game,launch,curseForge,save});
+            var save = ModernButton("Сохранить настройки", 210, 42);
+            save.Location = new Point(24, 825);
+            save.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            save.Click += (_, _) =>
+            {
+                try
+                {
+                    SaveSettings();
+                    status.Text = "Настройки сохранены";
+                }
+                catch (Exception ex)
+                {
+                    Fail("Не удалось сохранить настройки", ex);
+                }
+            };
+
+            void LayoutSettingsCards()
+            {
+                var width = Math.Max(620, p.ClientSize.Width - 48);
+                game.Width = width;
+                launch.Width = width;
+                curseForge.Width = width;
+
+                var gameWidth = game.ClientSize.Width;
+                gameDir.Width = Math.Max(260, gameWidth - 151);
+                browse.Location = new Point(gameWidth - 123, 68);
+
+                var launchWidth = launch.ClientSize.Width;
+                jvmArgsInput!.Width = Math.Max(300, launchWidth - 36);
+                javaPathOverrideInput!.Width = Math.Max(260, launchWidth - 160);
+                browseJava.Location = new Point(launchWidth - 128, 236);
+
+                var providerWidth = curseForge.ClientSize.Width;
+                curseForgeInfo.Width = Math.Max(300, providerWidth - 36);
+                curseForgeKeyInput.Width = Math.Max(220, providerWidth - 253);
+                saveCurseForgeKey.Location = new Point(providerWidth - 223, 91);
+                removeCurseForgeKey.Location = new Point(providerWidth - 118, 132);
+
+                save.Location = new Point(Math.Max(24, width - save.Width + 24), 825);
+            }
+
+            p.Controls.AddRange(new Control[] { game, launch, curseForge, save });
+            p.Resize += (_, _) => LayoutSettingsCards();
+            LayoutSettingsCards();
             return p;
         }
 }
