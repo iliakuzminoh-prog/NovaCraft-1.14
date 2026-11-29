@@ -821,11 +821,4 @@ internal static class BuildsPageFactory
         };
         return button;
     }
-
-};
-        button.FlatAppearance.BorderSize = 0;
-        if (icon is not null)
-            button.Image = icon.ToBitmap();
-        return button;
-    }
 }
