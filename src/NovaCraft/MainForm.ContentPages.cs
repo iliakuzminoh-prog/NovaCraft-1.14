@@ -1335,12 +1335,19 @@ TabPage NewsPage()
         });
         heading.Controls.Add(new Label
         {
-            Text = "Объявления проекта и подтверждённые обновления.",
+            Text = "Официальные выпуски и заметки к обновлениям NovaCraft.",
             AutoSize = true,
             Location = new Point(4, 43),
             ForeColor = Color.FromArgb(151, 165, 190),
             Font = new Font("Segoe UI", 9.2f)
         });
+
+        var refreshReleases = ModernButton("Обновить", 104, 34);
+        refreshReleases.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        refreshReleases.Location = new Point(Math.Max(0, heading.ClientSize.Width - 104), 12);
+        heading.Resize += (_, _) =>
+            refreshReleases.Location = new Point(Math.Max(0, heading.ClientSize.Width - refreshReleases.Width), 12);
+        heading.Controls.Add(refreshReleases);
 
         var content = new TableLayoutPanel
         {
@@ -1399,7 +1406,7 @@ TabPage NewsPage()
 
         var emptyTitle = new Label
         {
-            Text = "Пока нет публикаций",
+            Text = "Загрузка выпусков NovaCraft…",
             Dock = DockStyle.Fill,
             ForeColor = Color.FromArgb(245, 247, 252),
             Font = new Font("Segoe UI Semibold", 17, FontStyle.Bold),
@@ -1408,26 +1415,27 @@ TabPage NewsPage()
         };
         var emptyDescription = new Label
         {
-            Text = "Лента новостей ещё не подключена к официальному источнику. Здесь не показываются выдуманные новости или фиктивные даты.",
+            Text = "Получаю реальные заметки из публичного GitHub Releases. Файлы не скачиваются автоматически.",
             Dock = DockStyle.Fill,
             ForeColor = Color.FromArgb(177, 190, 212),
             Font = new Font("Segoe UI", 9.5f),
             TextAlign = ContentAlignment.TopLeft,
             Margin = Padding.Empty
         };
-        var reserved = new Label
+        var releaseCards = new FlowLayoutPanel
         {
-            Text = "Когда источник будет подключён, здесь появятся реальные объявления NovaCraft и сведения о выпусках.",
-            Dock = DockStyle.Top,
-            ForeColor = Color.FromArgb(145, 160, 184),
-            Font = new Font("Segoe UI", 9),
-            AutoSize = false,
-            Height = 58
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = true,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 4, 8, 8),
+            Margin = Padding.Empty
         };
         feedLayout.Controls.Add(iconRow, 0, 0);
         feedLayout.Controls.Add(emptyTitle, 0, 1);
         feedLayout.Controls.Add(emptyDescription, 0, 2);
-        feedLayout.Controls.Add(reserved, 0, 3);
+        feedLayout.Controls.Add(releaseCards, 0, 3);
         feed.Controls.Add(feedLayout);
 
         var sources = new PremiumSurfacePanel
@@ -1479,14 +1487,15 @@ TabPage NewsPage()
             Font = new Font("Segoe UI Semibold", 8, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleLeft
         }, 0, 2);
-        sourcesLayout.Controls.Add(new Label
+        var sourceStatus = new Label
         {
-            Text = "Подключение источника ещё не выполнено.",
+            Text = "Источник: GitHub Releases · публичный API",
             Dock = DockStyle.Top,
             ForeColor = Color.FromArgb(153, 168, 192),
             Font = new Font("Segoe UI", 9),
             AutoSize = true
-        }, 0, 3);
+        };
+        sourcesLayout.Controls.Add(sourceStatus, 0, 3);
         sources.Controls.Add(sourcesLayout);
 
         content.Controls.Add(feed, 0, 0);
@@ -1532,6 +1541,186 @@ TabPage NewsPage()
 
         content.Resize += (_, _) => LayoutNewsColumns();
         LayoutNewsColumns();
+
+        var releasesLoaded = false;
+        var releasesLoading = false;
+        async Task LoadReleasesAsync(bool forceRefresh)
+        {
+            if (releasesLoading || (releasesLoaded && !forceRefresh))
+                return;
+
+            releasesLoading = true;
+            refreshReleases.Enabled = false;
+            emptyTitle.Text = forceRefresh ? "Обновляю выпуски…" : "Загружаю выпуски…";
+            emptyDescription.Text = "Запрос только на чтение к публичному GitHub API.";
+            sourceStatus.Text = "Соединение с github.com…";
+
+            try
+            {
+                using var response = await http.GetAsync(
+                    "https://api.github.com/repos/iliakuzminoh-prog/NovaCraft-1.14/releases?per_page=8",
+                    HttpCompletionOption.ResponseHeadersRead);
+                response.EnsureSuccessStatusCode();
+
+                if (response.Content.Headers.ContentLength is long length && length > 2 * 1024 * 1024)
+                    throw new InvalidDataException("Ответ списка релизов превышает 2 МБ.");
+
+                var json = await response.Content.ReadAsStringAsync();
+                if (json.Length > 2 * 1024 * 1024)
+                    throw new InvalidDataException("Ответ списка релизов превышает 2 МБ.");
+
+                var releases = JsonNode.Parse(json) as JsonArray
+                    ?? throw new InvalidDataException("GitHub вернул некорректный список релизов.");
+
+                if (page.IsDisposed)
+                    return;
+
+                foreach (Control child in releaseCards.Controls.Cast<Control>().ToArray())
+                {
+                    releaseCards.Controls.Remove(child);
+                    child.Dispose();
+                }
+
+                var visibleReleases = releases
+                    .OfType<JsonObject>()
+                    .Where(item => !string.Equals(item["draft"]?.ToString(), "true", StringComparison.OrdinalIgnoreCase))
+                    .Take(8)
+                    .ToList();
+
+                foreach (var release in visibleReleases)
+                {
+                    var title = release["name"]?.ToString();
+                    if (string.IsNullOrWhiteSpace(title))
+                        title = release["tag_name"]?.ToString() ?? "Без названия";
+
+                    var tag = release["tag_name"]?.ToString() ?? "";
+                    var published = DateTimeOffset.TryParse(
+                        release["published_at"]?.ToString(),
+                        out var publishedAt)
+                        ? publishedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                        : "Дата публикации не указана";
+                    var isPrerelease = string.Equals(
+                        release["prerelease"]?.ToString(),
+                        "true",
+                        StringComparison.OrdinalIgnoreCase);
+                    var body = release["body"]?.ToString()?.Trim() ?? "";
+                    body = body.Replace("\r", "");
+                    if (body.Length > 460)
+                        body = body[..457] + "…";
+                    if (string.IsNullOrWhiteSpace(body))
+                        body = "Для этого выпуска автор не добавил описание.";
+
+                    var releaseUrl = release["html_url"]?.ToString() ?? "";
+                    var releaseUri = Uri.TryCreate(releaseUrl, UriKind.Absolute, out var parsedUri) &&
+                                     parsedUri.Scheme == Uri.UriSchemeHttps &&
+                                     parsedUri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+                        ? parsedUri
+                        : null;
+
+                    var card = new PremiumSurfacePanel
+                    {
+                        Width = Math.Max(320, releaseCards.ClientSize.Width - 18),
+                        Height = 150,
+                        BackColor = Color.FromArgb(22, 29, 45),
+                        TopColor = Color.FromArgb(30, 40, 62),
+                        BottomColor = Color.FromArgb(18, 25, 40),
+                        OutlineColor = Color.FromArgb(48, 64, 92),
+                        CornerRadius = 12,
+                        Padding = new Padding(12),
+                        Margin = new Padding(0, 0, 0, 10)
+                    };
+                    var releaseTitle = new Label
+                    {
+                        Text = title,
+                        Location = new Point(12, 10),
+                        Size = new Size(Math.Max(220, card.ClientSize.Width - 150), 24),
+                        ForeColor = Color.FromArgb(239, 243, 251),
+                        Font = new Font("Segoe UI Semibold", 10.2f, FontStyle.Bold),
+                        AutoEllipsis = true,
+                        BackColor = Color.Transparent,
+                        Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+                    };
+                    var metadata = new Label
+                    {
+                        Text = (isPrerelease ? "ПРЕДВАРИТЕЛЬНЫЙ ВЫПУСК" : "СТАБИЛЬНЫЙ ВЫПУСК") +
+                               (tag.Length > 0 ? "  ·  " + tag : "") + "  ·  " + published,
+                        Location = new Point(12, 36),
+                        Size = new Size(Math.Max(220, card.ClientSize.Width - 24), 18),
+                        ForeColor = isPrerelease ? Color.FromArgb(232, 178, 106) : Color.FromArgb(120, 202, 160),
+                        Font = new Font("Segoe UI Semibold", 7.6f, FontStyle.Bold),
+                        AutoEllipsis = true,
+                        BackColor = Color.Transparent,
+                        Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+                    };
+                    var descriptionText = new Label
+                    {
+                        Text = body,
+                        Location = new Point(12, 59),
+                        Size = new Size(Math.Max(220, card.ClientSize.Width - 24), 50),
+                        ForeColor = Color.FromArgb(179, 191, 211),
+                        Font = new Font("Segoe UI", 8.8f),
+                        AutoEllipsis = true,
+                        BackColor = Color.Transparent,
+                        Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+                    };
+                    var openRelease = ModernButton("Открыть выпуск", 140, 30);
+                    openRelease.Size = new Size(140, 30);
+                    openRelease.Location = new Point(Math.Max(12, card.ClientSize.Width - 152), 112);
+                    openRelease.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+                    openRelease.Enabled = releaseUri is not null;
+                    openRelease.Click += (_, _) =>
+                    {
+                        if (releaseUri is null) return;
+                        try
+                        {
+                            Process.Start(new ProcessStartInfo(releaseUri.AbsoluteUri) { UseShellExecute = true });
+                        }
+                        catch (Exception ex)
+                        {
+                            Fail("Не удалось открыть страницу выпуска", ex);
+                        }
+                    };
+
+                    card.Controls.AddRange(new Control[] { releaseTitle, metadata, descriptionText, openRelease });
+                    card.Resize += (_, _) =>
+                    {
+                        releaseTitle.Width = Math.Max(220, card.ClientSize.Width - 24);
+                        metadata.Width = Math.Max(220, card.ClientSize.Width - 24);
+                        descriptionText.Width = Math.Max(220, card.ClientSize.Width - 24);
+                        openRelease.Location = new Point(Math.Max(12, card.ClientSize.Width - openRelease.Width - 12),
+                            card.ClientSize.Height - openRelease.Height - 8);
+                    };
+                    releaseCards.Controls.Add(card);
+                }
+
+                emptyTitle.Text = visibleReleases.Count == 0
+                    ? "Пока нет опубликованных выпусков"
+                    : "Последние выпуски NovaCraft";
+                emptyDescription.Text = visibleReleases.Count == 0
+                    ? "GitHub ответил успешно, но публичных выпусков пока нет."
+                    : "Релизы загружены из репозитория. Предварительные версии помечены отдельно; ничего не устанавливается без действия пользователя.";
+                sourceStatus.Text = "GitHub Releases · загружено: " + visibleReleases.Count;
+                releasesLoaded = true;
+            }
+            catch (Exception ex)
+            {
+                if (page.IsDisposed)
+                    return;
+                emptyTitle.Text = "Не удалось получить выпуски";
+                emptyDescription.Text = "Проверь подключение к GitHub. Ошибка записана в журнал NovaCraft.";
+                sourceStatus.Text = "GitHub Releases · ошибка загрузки";
+                WriteLog("Не удалось загрузить GitHub Releases: " + ex);
+            }
+            finally
+            {
+                releasesLoading = false;
+                if (!refreshReleases.IsDisposed)
+                    refreshReleases.Enabled = true;
+            }
+        }
+
+        refreshReleases.Click += async (_, _) => await LoadReleasesAsync(true);
+        page.Enter += async (_, _) => await LoadReleasesAsync(false);
 
         root.Controls.Add(heading, 0, 0);
         root.Controls.Add(content, 0, 1);
