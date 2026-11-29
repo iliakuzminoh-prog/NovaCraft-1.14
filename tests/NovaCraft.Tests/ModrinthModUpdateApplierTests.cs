@@ -158,8 +158,8 @@ public sealed class ModrinthModUpdateApplierTests
         Assert.Equal(dependencyBytes, await File.ReadAllBytesAsync(System.IO.Path.Combine(mods, "dependency.jar")));
 
         var manifest = ModrinthModManifestStore.Load(mods, "1.21.1", "fabric");
-        Assert.Equal("root-v2", Assert.Single(manifest.Mods.Where(item => item.ProjectId == "root-project")).VersionId);
-        Assert.Single(manifest.Mods.Where(item => item.ProjectId == "dependency-project"));
+        Assert.Equal("root-v2", Assert.Single(manifest.Mods, item => item.ProjectId == "root-project").VersionId);
+        Assert.Single(manifest.Mods, item => item.ProjectId == "dependency-project");
         Assert.Empty(Directory.GetDirectories(mods));
     }
 
