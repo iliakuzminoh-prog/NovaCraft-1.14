@@ -1045,44 +1045,16 @@ TabPage ModsPage()
                     }
                     else
                     {
-                        var reviewLines = new List<string>();
-                        foreach (var plan in prepared)
+                        using var selectionDialog = new ModrinthUpdateSelectionDialog(
+                            prepared, preparationFailures);
+                        var selectionResult = selectionDialog.ShowDialog(this);
+                        var selectedUpdates = selectionResult == DialogResult.OK
+                            ? selectionDialog.SelectedItems
+                            : Array.Empty<ModrinthSelectedUpdate>();
+
+                        if (selectedUpdates.Count == 0)
                         {
-                            var update = plan.Update;
-                            reviewLines.Add(
-                                "• " + update.ProjectId + ": " +
-                                update.CurrentVersionNumber + " → " + update.NewVersionNumber +
-                                " (" + update.NewFileName + ")");
-
-                            foreach (var dependency in plan.Resolution.RequiredFiles.Where(file => file.InstalledAsDependency))
-                                reviewLines.Add("    + обязательная зависимость: " + dependency.FileName + " · " + dependency.VersionNumber);
-
-                            if (plan.Resolution.OptionalFiles.Count > 0)
-                                reviewLines.Add("    Необязательные зависимости не будут добавлены автоматически: " +
-                                                plan.Resolution.OptionalFiles.Count);
-                        }
-
-                        if (preparationFailures.Count > 0)
-                        {
-                            reviewLines.Add("");
-                            reviewLines.Add("Не подготовлены:");
-                            reviewLines.AddRange(preparationFailures.Select(item => "• " + item));
-                        }
-
-                        var approval = MessageBox.Show(
-                            this,
-                            "Подготовлено обновлений: " + prepared.Count + " из " + check.Updates.Count +
-                            Environment.NewLine + Environment.NewLine +
-                            string.Join(Environment.NewLine, reviewLines) +
-                            Environment.NewLine + Environment.NewLine +
-                            "Файлы будут проверены по SHA-512. Старые JAR сохраняются до записи нового манифеста; при ошибке выполняется откат. Продолжить?",
-                            "Проверка и установка обновлений Modrinth",
-                            MessageBoxButtons.YesNo,
-                            MessageBoxIcon.Warning);
-
-                        if (approval != DialogResult.Yes)
-                        {
-                            status.Text = "Установка обновлений отменена; файлы не изменялись.";
+                            status.Text = "Обновление отменено; файлы не изменялись.";
                         }
                         else
                         {
@@ -1090,13 +1062,14 @@ TabPage ModsPage()
                             var dependencyCount = 0;
                             var applyFailures = new List<string>();
 
-                            foreach (var plan in prepared)
+                            foreach (var selection in selectedUpdates)
                             {
+                                var plan = selection.Plan;
                                 status.Text = "Обновляю " + plan.Update.ProjectId + "…";
                                 try
                                 {
                                     using var progressDialog = new ModrinthModUpdateProgressDialog(
-                                        http, plan, WriteLog);
+                                        http, plan, selection.IncludeOptionalDependencies, WriteLog);
                                     var result = await progressDialog.ShowAndApplyAsync(this);
                                     updatedCount += result.UpdatedFiles;
                                     dependencyCount += result.InstalledDependencies;
@@ -1106,7 +1079,8 @@ TabPage ModsPage()
                                     WriteLog(
                                         "Modrinth обновлён: " + plan.Update.ProjectId +
                                         " " + plan.Update.CurrentVersionNumber + " → " + plan.Update.NewVersionNumber +
-                                        "; обязательных зависимостей добавлено " + result.InstalledDependencies + ".");
+                                        "; зависимостей добавлено " + result.InstalledDependencies +
+                                        (selection.IncludeOptionalDependencies ? " (включая выбранные необязательные)." : "."));
                                 }
                                 catch (OperationCanceledException)
                                 {
@@ -1123,7 +1097,7 @@ TabPage ModsPage()
 
                             var summary =
                                 "Обновлено модов: " + updatedCount +
-                                Environment.NewLine + "Установлено обязательных зависимостей: " + dependencyCount;
+                                Environment.NewLine + "Установлено зависимостей: " + dependencyCount;
                             if (applyFailures.Count > 0)
                                 summary += Environment.NewLine + Environment.NewLine +
                                            "Предупреждения и ошибки:" + Environment.NewLine +
@@ -1136,7 +1110,7 @@ TabPage ModsPage()
                                 MessageBoxButtons.OK,
                                 applyFailures.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                             status.Text = "Обновлено модов: " + updatedCount +
-                                          "; обязательных зависимостей добавлено: " + dependencyCount +
+                                          "; зависимостей добавлено: " + dependencyCount +
                                           (applyFailures.Count == 0 ? "." : "; есть предупреждения.");
                         }
                     }

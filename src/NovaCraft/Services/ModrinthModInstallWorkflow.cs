@@ -280,6 +280,7 @@ internal sealed class ModrinthModUpdateProgressDialog : Form
 {
     private readonly HttpClient http;
     private readonly ModrinthModUpdatePlan plan;
+    private readonly bool includeOptionalDependencies;
     private readonly Action<string>? log;
     private readonly CancellationTokenSource cancellation = new();
     private readonly Label description = new();
@@ -291,10 +292,12 @@ internal sealed class ModrinthModUpdateProgressDialog : Form
     public ModrinthModUpdateProgressDialog(
         HttpClient http,
         ModrinthModUpdatePlan plan,
+        bool includeOptionalDependencies,
         Action<string>? log = null)
     {
         this.http = http ?? throw new ArgumentNullException(nameof(http));
         this.plan = plan ?? throw new ArgumentNullException(nameof(plan));
+        this.includeOptionalDependencies = includeOptionalDependencies;
         this.log = log;
 
         Text = "Обновление Modrinth";
@@ -338,7 +341,7 @@ internal sealed class ModrinthModUpdateProgressDialog : Form
             try
             {
                 result = await ModrinthModUpdateApplier.ApplyAsync(
-                    http, plan, reporter, cancellation.Token);
+                    http, plan, reporter, cancellation.Token, includeOptionalDependencies);
             }
             catch (Exception ex)
             {

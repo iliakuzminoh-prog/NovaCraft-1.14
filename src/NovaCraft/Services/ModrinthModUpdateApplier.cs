@@ -104,7 +104,8 @@ public static class ModrinthModUpdateApplier
         HttpClient http,
         ModrinthModUpdatePlan plan,
         IProgress<ModrinthModInstallProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeOptionalDependencies = false)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(plan);
@@ -144,7 +145,11 @@ public static class ModrinthModUpdateApplier
 
             var installedByProject = manifest.Mods.ToDictionary(
                 item => item.ProjectId, StringComparer.OrdinalIgnoreCase);
-            var files = plan.Resolution.RequiredFiles
+            IEnumerable<ModrinthInstallableFile> plannedFiles = plan.Resolution.RequiredFiles;
+            if (includeOptionalDependencies)
+                plannedFiles = plannedFiles.Concat(plan.Resolution.OptionalFiles);
+
+            var files = plannedFiles
                 .GroupBy(file => file.ProjectId, StringComparer.OrdinalIgnoreCase)
                 .Select(group =>
                 {

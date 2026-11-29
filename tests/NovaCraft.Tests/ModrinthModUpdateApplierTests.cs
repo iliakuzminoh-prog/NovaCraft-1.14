@@ -19,6 +19,11 @@ public sealed class ModrinthModUpdateApplierTests
         }
     }
 
+    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
@@ -262,6 +267,90 @@ public sealed class ModrinthModUpdateApplierTests
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             ModrinthModUpdateApplier.ApplyAsync(http, plan, cancellationToken: cancellation.Token));
+
+        Assert.Equal(oldBytes, await File.ReadAllBytesAsync(System.IO.Path.Combine(mods, "root-old.jar")));
+        Assert.False(File.Exists(System.IO.Path.Combine(mods, "root-new.jar")));
+        Assert.Equal("root-v1", Assert.Single(
+            ModrinthModManifestStore.Load(mods, "1.21.1", "fabric").Mods).VersionId);
+        Assert.Empty(Directory.GetDirectories(mods));
+    }
+
+    [Fact]
+    public async Task ApplyAsync_InstallsOptionalDependenciesOnlyWhenExplicitlySelected()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = System.IO.Path.Combine(temp.Path, "mods");
+        var oldBytes = Payload(35);
+        var newBytes = Payload(45);
+        var optionalBytes = Payload(55);
+        SaveInstalled(mods, "root-old.jar", oldBytes);
+
+        var optional = Version(
+            "dependency-v1", "dependency-project", "1.0.0", "optional.jar", optionalBytes);
+        var root = Version(
+            "root-v2", "root-project", "2.0.0", "root-new.jar", newBytes,
+            new JsonArray(new JsonObject
+            {
+                ["dependency_type"] = "optional",
+                ["project_id"] = "dependency-project",
+                ["version_id"] = "dependency-v1"
+            }));
+
+        using var http = CreateClient(root, newBytes, dependency: optional, dependencyBytes: optionalBytes);
+        var plan = await ModrinthModUpdateApplier.PrepareAsync(
+            http, mods, "1.21.1", "fabric", MakeUpdate("root-old.jar", "root-new.jar", newBytes));
+        Assert.Single(plan.Resolution.OptionalFiles);
+
+        var result = await ModrinthModUpdateApplier.ApplyAsync(
+            http, plan, includeOptionalDependencies: true);
+
+        Assert.Equal(1, result.UpdatedFiles);
+        Assert.Equal(1, result.InstalledDependencies);
+        Assert.True(File.Exists(System.IO.Path.Combine(mods, "optional.jar")));
+        Assert.Equal(optionalBytes, await File.ReadAllBytesAsync(System.IO.Path.Combine(mods, "optional.jar")));
+        Assert.Equal(2, ModrinthModManifestStore.Load(mods, "1.21.1", "fabric").Mods.Count);
+    }
+
+    [Fact]
+    public async Task ApplyAsync_RestoresOldJarWhenManifestCommitFails()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = System.IO.Path.Combine(temp.Path, "mods");
+        var oldBytes = Payload(61);
+        var newBytes = Payload(71);
+        SaveInstalled(mods, "root-old.jar", oldBytes);
+
+        var manifestPath = ModrinthModManifestStore.GetManifestPath(mods);
+        var preservedManifestPath = System.IO.Path.Combine(temp.Path, "original-manifest.json");
+        var root = Version("root-v2", "root-project", "2.0.0", "root-new.jar", newBytes);
+        using var http = CreateClient(root, newBytes);
+        var plan = await ModrinthModUpdateApplier.PrepareAsync(
+            http, mods, "1.21.1", "fabric", MakeUpdate("root-old.jar", "root-new.jar", newBytes));
+
+        var sabotagingProgress = new InlineProgress<ModrinthModInstallProgress>(_ =>
+        {
+            // The final synchronous progress notification is after all downloads, but before
+            // the old JAR is moved. Turning the manifest destination into a directory makes
+            // the atomic commit fail deterministically on the Windows CI runner.
+            if (File.Exists(manifestPath) && !Directory.Exists(manifestPath))
+            {
+                File.Move(manifestPath, preservedManifestPath);
+                Directory.CreateDirectory(manifestPath);
+            }
+        });
+
+        try
+        {
+            await Assert.ThrowsAnyAsync<IOException>(() =>
+                ModrinthModUpdateApplier.ApplyAsync(http, plan, sabotagingProgress));
+        }
+        finally
+        {
+            if (Directory.Exists(manifestPath))
+                Directory.Delete(manifestPath, recursive: true);
+            if (File.Exists(preservedManifestPath))
+                File.Move(preservedManifestPath, manifestPath, overwrite: true);
+        }
 
         Assert.Equal(oldBytes, await File.ReadAllBytesAsync(System.IO.Path.Combine(mods, "root-old.jar")));
         Assert.False(File.Exists(System.IO.Path.Combine(mods, "root-new.jar")));
