@@ -591,13 +591,13 @@ internal static class BuildsPageFactory
 
                     var estimateDetails = estimate.FilesToCopy == 0
                         ? "В выбранных категориях файлов для переноса не найдено."
-                        : "Файлов: " + estimate.FilesToCopy + "\\nОбъём: " + FormatBytes(estimate.BytesToCopy);
+                        : "Файлов: " + estimate.FilesToCopy + "\nОбъём: " + FormatBytes(estimate.BytesToCopy);
                     var confirmationText =
-                        "Новая сборка: " + newCopy.Name + "\\n\\n" +
-                        "Предварительная оценка выбранных данных:\\n" + estimateDetails +
-                        "\\n\\nПроверка свободного места пройдена с резервом. " +
+                        "Новая сборка: " + newCopy.Name + "\n\n" +
+                        "Предварительная оценка выбранных данных:\n" + estimateDetails +
+                        "\n\nПроверка свободного места пройдена с резервом. " +
                         "Перед фактическим копированием содержимое и свободное место будут проверены повторно. " +
-                        "Исходная сборка не изменяется.\\n\\nПродолжить?";
+                        "Исходная сборка не изменяется.\n\nПродолжить?";
                     var owner = p.FindForm();
                     var confirmation = owner is null
                         ? MessageBox.Show(
