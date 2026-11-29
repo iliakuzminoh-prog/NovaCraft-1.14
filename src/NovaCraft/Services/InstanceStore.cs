@@ -176,9 +176,7 @@ public sealed class InstanceStore
         {
             var info = JsonSerializer.Deserialize<InstanceInfo>(File.ReadAllText(file));
             if (info is null || !string.Equals(info.Id, id, StringComparison.Ordinal)) return null;
-            if (!LoaderIds.TryNormalize(info.Loader, out var normalizedLoader))
-                throw new InvalidDataException($"Instance '{id}' contains an unsupported loader: '{info.Loader}'.");
-            info.Loader = normalizedLoader;
+            NormalizeAndValidate(info);
             return info;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
@@ -201,16 +199,64 @@ public sealed class InstanceStore
         return result.OrderBy(x => x.CreatedUtc).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>Writes instance.json atomically (temp file + move).</summary>
+    /// <summary>Writes a validated instance.json atomically (temp file + move).</summary>
     public void Save(InstanceInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
+        NormalizeAndValidate(info);
+
         var dir = InstanceDir(info.Id);
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, "instance.json");
         var temp = file + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(info, JsonOptions));
-        File.Move(temp, file, true);
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(info, JsonOptions));
+            File.Move(temp, file, true);
+        }
+        finally
+        {
+            if (File.Exists(temp))
+                File.Delete(temp);
+        }
+    }
+
+    private static void NormalizeAndValidate(InstanceInfo info)
+    {
+        if (info.SchemaVersion != 1)
+            throw new InvalidDataException($"Unsupported instance schema version: {info.SchemaVersion}.");
+        if (!IsValidId(info.Id))
+            throw new InvalidDataException("Instance ID is not filesystem-safe.");
+
+        var name = info.Name?.Trim() ?? "";
+        var version = info.MinecraftVersion?.Trim() ?? "";
+        var loaderVersion = info.LoaderVersion?.Trim() ?? "";
+
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 80 || name.Any(char.IsControl))
+            throw new InvalidDataException("Instance name must contain 1–80 printable characters.");
+        if (string.IsNullOrWhiteSpace(version) || version.Length > 128 || version.Any(char.IsControl))
+            throw new InvalidDataException("Minecraft version is empty, too long or contains control characters.");
+        if (loaderVersion.Length > 128 || loaderVersion.Any(char.IsControl))
+            throw new InvalidDataException("Loader version is too long or contains control characters.");
+        if (!LoaderIds.TryNormalize(info.Loader, out var normalizedLoader))
+            throw new InvalidDataException($"Unsupported Minecraft loader: '{info.Loader}'.");
+
+        if (!string.IsNullOrWhiteSpace(info.CustomGameDir))
+        {
+            var customGameDir = info.CustomGameDir.Trim();
+            if (!Path.IsPathRooted(customGameDir))
+                throw new InvalidDataException("Custom game directory must be an absolute path.");
+            info.CustomGameDir = Path.GetFullPath(customGameDir);
+        }
+        else
+        {
+            info.CustomGameDir = null;
+        }
+
+        info.Name = name;
+        info.MinecraftVersion = version;
+        info.LoaderVersion = loaderVersion;
+        info.Loader = normalizedLoader;
     }
 
     public void EnsureSaved(InstanceInfo info)
