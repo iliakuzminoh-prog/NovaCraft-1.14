@@ -27,7 +27,7 @@ public sealed record ModrinthModRemovalResult(
 /// </summary>
 public static class ModrinthModManagementService
 {
-    private static readonly SemaphoreSlim OperationGate = new(1, 1);
+    private static readonly SemaphoreSlim OperationGate = ModrinthModFileOperationGate.Gate;
     private const long MaximumModBytes = 250L * 1024 * 1024;
 
     public static async Task<IReadOnlyList<ModrinthManagedModInfo>> InspectAsync(

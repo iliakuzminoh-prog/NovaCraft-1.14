@@ -1010,20 +1010,138 @@ TabPage ModsPage()
                 }
                 else
                 {
-                    var details = string.Join(
-                        Environment.NewLine,
-                        check.Updates.Select(item =>
-                            $"• {item.ProjectId}: {item.CurrentVersionNumber} → {item.NewVersionNumber}"));
-                    MessageBox.Show(
-                        this,
-                        $"Найдены обновления: {check.Updates.Count}.{Environment.NewLine}{Environment.NewLine}" +
-                        details + Environment.NewLine + Environment.NewLine +
-                        "Это только проверка. Файлы не заменялись; установка обновлений будет отдельной операцией после проверки зависимостей.",
-                        "Обновления Modrinth",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Information);
-                    status.Text = $"Найдены обновления Modrinth: {check.Updates.Count}.";
-                    WriteLog($"Проверка Modrinth: проверено {check.CheckedMods}; обновлений {check.Updates.Count}.");
+                    var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
+                    var prepared = new List<ModrinthModUpdatePlan>();
+                    var preparationFailures = new List<string>();
+
+                    foreach (var update in check.Updates)
+                    {
+                        status.Text = "Проверяю зависимости: " + update.ProjectId + "…";
+                        try
+                        {
+                            var plan = await ModrinthModUpdateApplier.PrepareAsync(
+                                http, modsDirectory, selectedGame, selectedLoader, update);
+                            prepared.Add(plan);
+                        }
+                        catch (Exception prepareError)
+                        {
+                            preparationFailures.Add(update.ProjectId + ": " + prepareError.Message);
+                            WriteLog("Не удалось подготовить обновление " + update.ProjectId + ": " + prepareError.Message);
+                        }
+                    }
+
+                    if (prepared.Count == 0)
+                    {
+                        var failures = string.Join(Environment.NewLine, preparationFailures);
+                        MessageBox.Show(
+                            this,
+                            "Найдено обновлений: " + check.Updates.Count +
+                            Environment.NewLine + "Не удалось безопасно подготовить ни одно обновление." +
+                            Environment.NewLine + Environment.NewLine + failures,
+                            "Обновления Modrinth",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+                        status.Text = "Ни одно обновление не прошло проверку зависимостей.";
+                    }
+                    else
+                    {
+                        var reviewLines = new List<string>();
+                        foreach (var plan in prepared)
+                        {
+                            var update = plan.Update;
+                            reviewLines.Add(
+                                "• " + update.ProjectId + ": " +
+                                update.CurrentVersionNumber + " → " + update.NewVersionNumber +
+                                " (" + update.NewFileName + ")");
+
+                            foreach (var dependency in plan.Resolution.RequiredFiles.Where(file => file.InstalledAsDependency))
+                                reviewLines.Add("    + обязательная зависимость: " + dependency.FileName + " · " + dependency.VersionNumber);
+
+                            if (plan.Resolution.OptionalFiles.Count > 0)
+                                reviewLines.Add("    Необязательные зависимости не будут добавлены автоматически: " +
+                                                plan.Resolution.OptionalFiles.Count);
+                        }
+
+                        if (preparationFailures.Count > 0)
+                        {
+                            reviewLines.Add("");
+                            reviewLines.Add("Не подготовлены:");
+                            reviewLines.AddRange(preparationFailures.Select(item => "• " + item));
+                        }
+
+                        var approval = MessageBox.Show(
+                            this,
+                            "Подготовлено обновлений: " + prepared.Count + " из " + check.Updates.Count +
+                            Environment.NewLine + Environment.NewLine +
+                            string.Join(Environment.NewLine, reviewLines) +
+                            Environment.NewLine + Environment.NewLine +
+                            "Файлы будут проверены по SHA-512. Старые JAR сохраняются до записи нового манифеста; при ошибке выполняется откат. Продолжить?",
+                            "Проверка и установка обновлений Modrinth",
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Warning);
+
+                        if (approval != DialogResult.Yes)
+                        {
+                            status.Text = "Установка обновлений отменена; файлы не изменялись.";
+                        }
+                        else
+                        {
+                            var updatedCount = 0;
+                            var dependencyCount = 0;
+                            var applyFailures = new List<string>();
+
+                            foreach (var plan in prepared)
+                            {
+                                status.Text = "Обновляю " + plan.Update.ProjectId + "…";
+                                try
+                                {
+                                    var progress = new Progress<ModrinthModInstallProgress>(item =>
+                                    {
+                                        var percent = item.TotalFiles <= 0
+                                            ? 100
+                                            : (int)Math.Round(
+                                                (item.CompletedFiles + item.FileProgress) * 100d / item.TotalFiles);
+                                        status.Text = "Загрузка " + item.FileName + " · " +
+                                                      Math.Clamp(percent, 0, 100) + "%";
+                                    });
+
+                                    var result = await ModrinthModUpdateApplier.ApplyAsync(http, plan, progress);
+                                    updatedCount += result.UpdatedFiles;
+                                    dependencyCount += result.InstalledDependencies;
+                                    if (!string.IsNullOrWhiteSpace(result.CleanupWarning))
+                                        applyFailures.Add(plan.Update.ProjectId + ": " + result.CleanupWarning);
+
+                                    WriteLog(
+                                        "Modrinth обновлён: " + plan.Update.ProjectId +
+                                        " " + plan.Update.CurrentVersionNumber + " → " + plan.Update.NewVersionNumber +
+                                        "; обязательных зависимостей добавлено " + result.InstalledDependencies + ".");
+                                }
+                                catch (Exception applyError)
+                                {
+                                    applyFailures.Add(plan.Update.ProjectId + ": " + applyError.Message);
+                                    WriteLog("Ошибка обновления Modrinth " + plan.Update.ProjectId + ": " + applyError);
+                                }
+                            }
+
+                            var summary =
+                                "Обновлено модов: " + updatedCount +
+                                Environment.NewLine + "Установлено обязательных зависимостей: " + dependencyCount;
+                            if (applyFailures.Count > 0)
+                                summary += Environment.NewLine + Environment.NewLine +
+                                           "Предупреждения и ошибки:" + Environment.NewLine +
+                                           string.Join(Environment.NewLine, applyFailures);
+
+                            MessageBox.Show(
+                                this,
+                                summary,
+                                "Результат обновления Modrinth",
+                                MessageBoxButtons.OK,
+                                applyFailures.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                            status.Text = "Обновлено модов: " + updatedCount +
+                                          "; обязательных зависимостей добавлено: " + dependencyCount +
+                                          (applyFailures.Count == 0 ? "." : "; есть предупреждения.");
+                        }
+                    }
                 }
             }
             catch (Exception ex)

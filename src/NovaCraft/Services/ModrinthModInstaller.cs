@@ -23,7 +23,7 @@ public sealed record ModrinthModInstallResult(
 public static class ModrinthModInstaller
 {
     private const long MaximumModBytes = 250L * 1024 * 1024;
-    private static readonly SemaphoreSlim InstallGate = new(1, 1);
+    private static readonly SemaphoreSlim InstallGate = ModrinthModFileOperationGate.Gate;
 
     public static async Task<ModrinthModInstallPlan> PrepareAsync(
         HttpClient http,
@@ -42,13 +42,25 @@ public static class ModrinthModInstaller
         ArgumentException.ThrowIfNullOrWhiteSpace(modsDirectory);
 
         var root = Path.GetFullPath(modsDirectory);
-        Directory.CreateDirectory(root);
-        RejectModsDirectory(root);
+        IReadOnlyDictionary<string, string> installedVersions;
+        await InstallGate.WaitAsync(cancellationToken);
+        try
+        {
+            Directory.CreateDirectory(root);
+            RejectModsDirectory(root);
 
-        var manifest = ModrinthModManifestStore.Load(root, minecraftVersion, loader);
-        await ValidateAndPruneInstalledFilesAsync(root, manifest, cancellationToken);
+            var manifest = ModrinthModManifestStore.Load(root, minecraftVersion, loader);
+            await ValidateAndPruneInstalledFilesAsync(root, manifest, cancellationToken);
+            installedVersions = new Dictionary<string, string>(
+                ModrinthModManifestStore.GetInstalledVersions(manifest),
+                StringComparer.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            InstallGate.Release();
+        }
 
-        var installedVersions = ModrinthModManifestStore.GetInstalledVersions(manifest);
+        // Do not hold the file-operation gate while resolving remote dependencies.
         var resolution = await ModrinthDependencyResolver.ResolveAsync(
             http, projectId, selectedVersion, minecraftVersion, loader,
             installedVersions, cancellationToken);
