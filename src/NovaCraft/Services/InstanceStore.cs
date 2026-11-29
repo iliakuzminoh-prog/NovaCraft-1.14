@@ -85,6 +85,7 @@ public sealed class InstanceInfo
 /// </summary>
 public sealed class InstanceStore
 {
+    const string PendingMarkerFileName = ".novacraft-pending";
     static readonly Regex IdPattern = new(@"^[a-z0-9][a-z0-9._-]{0,63}$", RegexOptions.Compiled);
     static readonly Regex ReservedName = new(@"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -192,12 +193,30 @@ public sealed class InstanceStore
         foreach (var dir in Directory.EnumerateDirectories(InstancesDir))
         {
             var id = Path.GetFileName(dir);
-            if (!IsValidId(id)) continue;
+            if (!IsValidId(id) || IsPending(id)) continue;
             var info = Load(id);
             if (info is not null) result.Add(info);
         }
         return result.OrderBy(x => x.CreatedUtc).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    /// <summary>Lists incomplete instances left by an interrupted clone operation.</summary>
+    public IReadOnlyList<InstanceInfo> ListPending()
+    {
+        if (!Directory.Exists(InstancesDir)) return Array.Empty<InstanceInfo>();
+        var result = new List<InstanceInfo>();
+        foreach (var dir in Directory.EnumerateDirectories(InstancesDir))
+        {
+            var id = Path.GetFileName(dir);
+            if (!IsValidId(id) || !IsPending(id)) continue;
+            var info = Load(id);
+            if (info is not null) result.Add(info);
+        }
+        return result.OrderBy(x => x.CreatedUtc).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public bool IsPending(string id) =>
+        IsValidId(id) && File.Exists(Path.Combine(InstanceDir(id), PendingMarkerFileName));
 
     /// <summary>Writes a validated instance.json atomically (temp file + move).</summary>
     public void Save(InstanceInfo info)
@@ -290,6 +309,57 @@ public sealed class InstanceStore
         };
         Save(info);
         return info;
+    }
+
+    /// <summary>
+    /// Creates an instance hidden from normal discovery until CompletePending is called.
+    /// Interrupted copies therefore cannot reappear as usable builds after restart.
+    /// </summary>
+    public InstanceInfo CreatePending(string name, string version, string loader, string? loaderVersion = null)
+    {
+        var cleanName = string.IsNullOrWhiteSpace(name) ? "Экземпляр" : name.Trim();
+        var info = new InstanceInfo
+        {
+            Id = UniqueId(cleanName),
+            Name = cleanName,
+            MinecraftVersion = version,
+            Loader = LoaderIds.NormalizeRequired(loader),
+            LoaderVersion = loaderVersion?.Trim() ?? ""
+        };
+
+        var directory = InstanceDir(info.Id);
+        Directory.CreateDirectory(directory);
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, PendingMarkerFileName), DateTime.UtcNow.ToString("O"));
+            Save(info);
+            return info;
+        }
+        catch (Exception createException)
+        {
+            try
+            {
+                Delete(info.Id);
+            }
+            catch (Exception cleanupException)
+            {
+                throw new AggregateException("Pending instance creation failed and its partial directory could not be removed.",
+                    createException, cleanupException);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Marks a completed pending instance as available to normal instance discovery.</summary>
+    public void CompletePending(string id)
+    {
+        var record = RecordPath(id);
+        var marker = Path.Combine(InstanceDir(id), PendingMarkerFileName);
+        if (!File.Exists(record) || !File.Exists(marker))
+            throw new InvalidOperationException("The instance is not in a pending state.");
+
+        File.Delete(marker);
     }
 
     /// <summary>Removes the instance record and its isolated game folder. An adopted CustomGameDir is never touched.</summary>
