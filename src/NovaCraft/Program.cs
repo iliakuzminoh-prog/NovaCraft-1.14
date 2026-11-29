@@ -422,9 +422,39 @@ internal sealed partial class MainForm : Form
         {
             Name = "HubTabs",
             Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI Semibold", 9.5f),
-            Padding = new Point(14, 5),
-            BackColor = Color.FromArgb(13, 15, 25)
+            Font = new Font("Segoe UI Semibold", 9.2f),
+            Padding = new Point(12, 5),
+            BackColor = Color.FromArgb(13, 15, 25),
+            DrawMode = TabDrawMode.OwnerDrawFixed,
+            SizeMode = TabSizeMode.Normal
+        };
+
+        tabs.DrawItem += (_, e) =>
+        {
+            if (e.Index < 0 || e.Index >= tabs.TabPages.Count)
+                return;
+
+            var selected = e.Index == tabs.SelectedIndex;
+            var bounds = e.Bounds;
+            bounds.Inflate(-3, -3);
+            var back = selected ? Color.FromArgb(43, 39, 73) : Color.FromArgb(19, 25, 40);
+            using var fill = new SolidBrush(back);
+            using var border = new Pen(selected ? Color.FromArgb(117, 94, 224) : Color.FromArgb(42, 54, 78));
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            e.Graphics.FillRectangle(fill, bounds);
+            e.Graphics.DrawRectangle(border, bounds);
+
+            var caption = tabs.TabPages[e.Index].Text;
+            var iconKey = GetHubTabIcon(caption);
+            using var icon = CreateShellIconBitmap(iconKey,
+                selected ? Color.FromArgb(203, 190, 255) : Color.FromArgb(145, 163, 193), 19);
+            e.Graphics.DrawImage(icon, new Rectangle(bounds.X + 10, bounds.Y + (bounds.Height - 19) / 2, 19, 19));
+
+            using var textBrush = new SolidBrush(selected ? Color.White : Color.FromArgb(185, 198, 220));
+            using var textFont = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold);
+            var textRect = new RectangleF(bounds.X + 36, bounds.Y, Math.Max(1, bounds.Width - 40), bounds.Height);
+            using var format = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
+            e.Graphics.DrawString(caption, textFont, textBrush, textRect, format);
         };
 
         foreach (var section in sections)
