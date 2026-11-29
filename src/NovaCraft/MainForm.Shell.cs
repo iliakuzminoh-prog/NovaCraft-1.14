@@ -737,6 +737,26 @@ internal sealed partial class MainForm
                 g.DrawRectangle(pen, 4, 4, 16, 16); g.DrawEllipse(pen, 9, 1, 6, 6); g.DrawEllipse(pen, 9, 17, 6, 6); break;
             case "filter":
                 g.DrawLines(pen, new[] { new PointF(3, 5), new PointF(21, 5), new PointF(14, 12), new PointF(14, 19), new PointF(10, 21), new PointF(10, 12), new PointF(3, 5) }); break;
+            case "fabric":
+                g.DrawLines(pen, new[] { new PointF(5, 4), new PointF(9, 8), new PointF(5, 12), new PointF(9, 16), new PointF(5, 20) });
+                g.DrawLines(pen, new[] { new PointF(12, 3), new PointF(16, 7), new PointF(12, 11), new PointF(16, 15), new PointF(12, 19) });
+                g.DrawLines(pen, new[] { new PointF(19, 4), new PointF(15, 8), new PointF(19, 12), new PointF(15, 16), new PointF(19, 20) }); break;
+            case "forge":
+                g.DrawLines(pen, new[] { new PointF(4, 9), new PointF(9, 9), new PointF(12, 6), new PointF(20, 6), new PointF(20, 10), new PointF(16, 10), new PointF(14, 14), new PointF(7, 14), new PointF(4, 9) });
+                g.DrawLine(pen, 9, 14, 7, 20); g.DrawLine(pen, 7, 20, 17, 20);
+                g.DrawLine(pen, 14, 3, 20, 9); break;
+            case "neoforge":
+                g.DrawLines(pen, new[] { new PointF(3, 10), new PointF(8, 10), new PointF(11, 7), new PointF(18, 7), new PointF(20, 11), new PointF(16, 11), new PointF(14, 15), new PointF(6, 15), new PointF(3, 10) });
+                g.DrawLine(pen, 7, 15, 6, 20); g.DrawLine(pen, 6, 20, 16, 20);
+                g.DrawLine(pen, 18, 2, 18, 7); g.DrawLine(pen, 15.5f, 4.5f, 20.5f, 4.5f); break;
+            case "quilt":
+                g.DrawPolygon(pen, new[] { new PointF(12, 2), new PointF(22, 12), new PointF(12, 22), new PointF(2, 12) });
+                g.DrawLine(pen, 12, 2, 12, 22); g.DrawLine(pen, 2, 12, 22, 12);
+                g.DrawLine(pen, 6, 6, 18, 18); g.DrawLine(pen, 18, 6, 6, 18); break;
+            case "vanilla":
+                g.DrawPolygon(pen, new[] { new PointF(12, 2), new PointF(21, 7), new PointF(21, 17), new PointF(12, 22), new PointF(3, 17), new PointF(3, 7) });
+                g.DrawLine(pen, 12, 2, 12, 12); g.DrawLine(pen, 3, 7, 12, 12); g.DrawLine(pen, 21, 7, 12, 12);
+                g.DrawLine(pen, 12, 12, 12, 22); break;
             default:
                 g.DrawEllipse(pen, 4, 4, 16, 16); g.DrawLine(pen, 8, 12, 16, 12); break;
         }
