@@ -73,6 +73,32 @@ public sealed class ModrinthModManagementServiceTests
     }
 
     [Fact]
+    public async Task InspectAsync_WaitsForFileMutationToFinish()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = Path.Combine(temp.Path, "mods");
+        Directory.CreateDirectory(mods);
+        var payload = Payload(31);
+        File.WriteAllBytes(Path.Combine(mods, "example.jar"), payload);
+        ModrinthModManifestStore.SaveAtomic(mods, CreateManifest("project-a", "example.jar", payload));
+
+        await ModrinthModFileOperationGate.Gate.WaitAsync();
+        Task<IReadOnlyList<ModrinthManagedModInfo>> inspection;
+        try
+        {
+            inspection = ModrinthModManagementService.InspectAsync(mods, "1.21.1", "fabric");
+            Assert.False(inspection.IsCompleted);
+        }
+        finally
+        {
+            ModrinthModFileOperationGate.Gate.Release();
+        }
+
+        var items = await inspection;
+        Assert.Equal(ModrinthManagedFileState.Verified, Assert.Single(items).State);
+    }
+
+    [Fact]
     public async Task RemoveAsync_DeletesOnlyVerifiedFileAndManifestRecord()
     {
         using var temp = new TemporaryDirectory();

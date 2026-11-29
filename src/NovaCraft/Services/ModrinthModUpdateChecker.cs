@@ -53,58 +53,69 @@ public static class ModrinthModUpdateChecker
                 "Для проверки модов выбери Fabric, Forge, NeoForge или Quilt.",
                 nameof(loader));
 
-        var manifest = ModrinthModManifestStore.Load(root, minecraftVersion, normalizedLoader);
-        if (manifest.Mods.Count == 0)
-            return new ModrinthModUpdateCheckResult(
-                0, Array.Empty<ModrinthModUpdate>(), Array.Empty<string>());
-
-        if (!Directory.Exists(root))
-            return new ModrinthModUpdateCheckResult(
-                0, Array.Empty<ModrinthModUpdate>(),
-                manifest.Mods.Select(item => item.FileName).ToArray());
-
-        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
-            throw new UnauthorizedAccessException("Папка mods не может быть ссылкой.");
-
-        var rootPrefix = root.EndsWith(Path.DirectorySeparatorChar)
-            ? root
-            : root + Path.DirectorySeparatorChar;
-        var verified = new List<ModrinthInstalledMod>(manifest.Mods.Count);
+        var verified = new List<ModrinthInstalledMod>();
         var missing = new List<string>();
 
-        foreach (var mod in manifest.Mods)
+        // Snapshot and hash-check local files under the same gate as install/update/remove.
+        // Release it before remote API calls so a slow network cannot block local actions.
+        await ModrinthModFileOperationGate.Gate.WaitAsync(cancellationToken);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var fullPath = Path.GetFullPath(Path.Combine(root, mod.FileName));
-            if (!fullPath.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
-                throw new SecurityException("Путь JAR вышел за пределы папки mods.");
+            var manifest = ModrinthModManifestStore.Load(root, minecraftVersion, normalizedLoader);
+            if (manifest.Mods.Count == 0)
+                return new ModrinthModUpdateCheckResult(
+                    0, Array.Empty<ModrinthModUpdate>(), Array.Empty<string>());
 
-            if (!File.Exists(fullPath))
+            if (!Directory.Exists(root))
+                return new ModrinthModUpdateCheckResult(
+                    0, Array.Empty<ModrinthModUpdate>(),
+                    manifest.Mods.Select(item => item.FileName).ToArray());
+
+            if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
+                throw new UnauthorizedAccessException("Папка mods не может быть ссылкой.");
+
+            var rootPrefix = root.EndsWith(Path.DirectorySeparatorChar)
+                ? root
+                : root + Path.DirectorySeparatorChar;
+
+            foreach (var mod in manifest.Mods)
             {
-                missing.Add(mod.FileName);
-                continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                var fullPath = Path.GetFullPath(Path.Combine(root, mod.FileName));
+                if (!fullPath.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                    throw new SecurityException("Путь JAR вышел за пределы папки mods.");
+
+                if (!File.Exists(fullPath))
+                {
+                    missing.Add(mod.FileName);
+                    continue;
+                }
+
+                var attributes = File.GetAttributes(fullPath);
+                if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+                    throw new UnauthorizedAccessException(
+                        "Файл мода не должен быть ссылкой или папкой: " + mod.FileName);
+
+                var info = new FileInfo(fullPath);
+                if (info.Length <= 0 || info.Length > MaximumModBytes)
+                    throw new InvalidDataException("Размер установленного мода недопустим: " + mod.FileName);
+
+                await using var stream = new FileStream(
+                    fullPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var actualHash = await SHA512.HashDataAsync(stream, cancellationToken);
+                var expectedHash = Convert.FromHexString(mod.Sha512);
+                if (!CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
+                    throw new CryptographicException(
+                        "Файл " + mod.FileName +
+                        " не совпадает с SHA-512 в манифесте. Проверка обновлений остановлена.");
+
+                verified.Add(mod);
             }
-
-            var attributes = File.GetAttributes(fullPath);
-            if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
-                throw new UnauthorizedAccessException(
-                    "Файл мода не должен быть ссылкой или папкой: " + mod.FileName);
-
-            var info = new FileInfo(fullPath);
-            if (info.Length <= 0 || info.Length > MaximumModBytes)
-                throw new InvalidDataException("Размер установленного мода недопустим: " + mod.FileName);
-
-            await using var stream = new FileStream(
-                fullPath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            var actualHash = await SHA512.HashDataAsync(stream, cancellationToken);
-            var expectedHash = Convert.FromHexString(mod.Sha512);
-            if (!CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
-                throw new CryptographicException(
-                    "Файл " + mod.FileName +
-                    " не совпадает с SHA-512 в манифесте. Проверка обновлений остановлена.");
-
-            verified.Add(mod);
+        }
+        finally
+        {
+            ModrinthModFileOperationGate.Gate.Release();
         }
 
         var updates = new List<ModrinthModUpdate>();

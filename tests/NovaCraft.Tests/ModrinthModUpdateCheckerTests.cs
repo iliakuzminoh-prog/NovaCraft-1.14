@@ -80,6 +80,37 @@ public sealed class ModrinthModUpdateCheckerTests
         };
 
     [Fact]
+    public async Task CheckAsync_WaitsForFileMutationBeforeReadingManifest()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = System.IO.Path.Combine(temp.Path, "mods");
+        Directory.CreateDirectory(mods);
+        ModrinthModManifestStore.SaveAtomic(mods, new ModrinthInstalledModManifest
+        {
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric"
+        });
+
+        await ModrinthModFileOperationGate.Gate.WaitAsync();
+        Task<ModrinthModUpdateCheckResult> check;
+        try
+        {
+            using var http = new HttpClient(new StubHandler(_ =>
+                throw new InvalidOperationException("No API call should be made for an empty manifest.")));
+            check = ModrinthModUpdateChecker.CheckAsync(http, mods, "1.21.1", "fabric");
+            Assert.False(check.IsCompleted);
+        }
+        finally
+        {
+            ModrinthModFileOperationGate.Gate.Release();
+        }
+
+        var result = await check;
+        Assert.Equal(0, result.CheckedMods);
+        Assert.Empty(result.Updates);
+    }
+
+    [Fact]
     public async Task CheckAsync_FindsLatestCompatibleVersionUsingSha512Endpoint()
     {
         using var temp = new TemporaryDirectory();

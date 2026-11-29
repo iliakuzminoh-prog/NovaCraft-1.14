@@ -37,67 +37,75 @@ public static class ModrinthModManagementService
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modsDirectory);
-        var root = Path.GetFullPath(modsDirectory);
-        if (!Directory.Exists(root))
-            return Array.Empty<ModrinthManagedModInfo>();
-
-        var manifest = ModrinthModManifestStore.Load(root, minecraftVersion, loader);
-        var result = new List<ModrinthManagedModInfo>(manifest.Mods.Count);
-
-        foreach (var record in manifest.Mods)
+        await OperationGate.WaitAsync(cancellationToken);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var path = SafeCombine(root, record.FileName);
-            FileAttributes attributes;
-            try
+            var root = Path.GetFullPath(modsDirectory);
+            if (!Directory.Exists(root))
+                return Array.Empty<ModrinthManagedModInfo>();
+
+            var manifest = ModrinthModManifestStore.Load(root, minecraftVersion, loader);
+            var result = new List<ModrinthManagedModInfo>(manifest.Mods.Count);
+
+            foreach (var record in manifest.Mods)
             {
-                attributes = File.GetAttributes(path);
-            }
-            catch (FileNotFoundException)
-            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var path = SafeCombine(root, record.FileName);
+                FileAttributes attributes;
+                try
+                {
+                    attributes = File.GetAttributes(path);
+                }
+                catch (FileNotFoundException)
+                {
+                    result.Add(new ModrinthManagedModInfo(
+                        record, ModrinthManagedFileState.Missing, 0, "Файл отсутствует"));
+                    continue;
+                }
+                catch (DirectoryNotFoundException)
+                {
+                    result.Add(new ModrinthManagedModInfo(
+                        record, ModrinthManagedFileState.Missing, 0, "Файл отсутствует"));
+                    continue;
+                }
+
+                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                {
+                    result.Add(new ModrinthManagedModInfo(
+                        record, ModrinthManagedFileState.Modified, 0,
+                        "Путь заменён папкой или ссылкой; автоматическое удаление запрещено"));
+                    continue;
+                }
+
+                var info = new FileInfo(path);
+                if (info.Length <= 0 || info.Length > MaximumModBytes)
+                {
+                    result.Add(new ModrinthManagedModInfo(
+                        record, ModrinthManagedFileState.Modified, info.Length,
+                        "Размер файла отличается от ожидаемого или недопустим"));
+                    continue;
+                }
+
+                await using var stream = new FileStream(
+                    path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var actualHash = await SHA512.HashDataAsync(stream, cancellationToken);
+                var valid = CryptographicOperations.FixedTimeEquals(
+                    actualHash, Convert.FromHexString(record.Sha512));
+
                 result.Add(new ModrinthManagedModInfo(
-                    record, ModrinthManagedFileState.Missing, 0, "Файл отсутствует"));
-                continue;
-            }
-            catch (DirectoryNotFoundException)
-            {
-                result.Add(new ModrinthManagedModInfo(
-                    record, ModrinthManagedFileState.Missing, 0, "Файл отсутствует"));
-                continue;
+                    record,
+                    valid ? ModrinthManagedFileState.Verified : ModrinthManagedFileState.Modified,
+                    info.Length,
+                    valid ? "SHA-512 совпадает с манифестом" : "Файл изменён после установки; SHA-512 не совпадает"));
             }
 
-            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-            {
-                result.Add(new ModrinthManagedModInfo(
-                    record, ModrinthManagedFileState.Modified, 0,
-                    "Путь заменён папкой или ссылкой; автоматическое удаление запрещено"));
-                continue;
-            }
-
-            var info = new FileInfo(path);
-            if (info.Length <= 0 || info.Length > MaximumModBytes)
-            {
-                result.Add(new ModrinthManagedModInfo(
-                    record, ModrinthManagedFileState.Modified, info.Length,
-                    "Размер файла отличается от ожидаемого или недопустим"));
-                continue;
-            }
-
-            await using var stream = new FileStream(
-                path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            var actualHash = await SHA512.HashDataAsync(stream, cancellationToken);
-            var valid = CryptographicOperations.FixedTimeEquals(
-                actualHash, Convert.FromHexString(record.Sha512));
-
-            result.Add(new ModrinthManagedModInfo(
-                record,
-                valid ? ModrinthManagedFileState.Verified : ModrinthManagedFileState.Modified,
-                info.Length,
-                valid ? "SHA-512 совпадает с манифестом" : "Файл изменён после установки; SHA-512 не совпадает"));
+            return result;
         }
-
-        return result;
+        finally
+        {
+            OperationGate.Release();
+        }
     }
 
     public static async Task<ModrinthModRemovalResult?> RemoveAsync(
