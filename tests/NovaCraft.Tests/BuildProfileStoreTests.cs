@@ -221,6 +221,66 @@ public sealed class BuildProfileStoreTests
     }
 
     [Fact]
+    public void Add_NormalizesBuildIdAndAbsoluteGamePath()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var builds = new List<BuildProfile>();
+        var requestedPath = Path.Combine(temp.Path, "game");
+
+        var added = store.Add(builds, new BuildProfile
+        {
+            Id = "MAIN-BUILD",
+            Name = "Main build",
+            MinecraftVersion = "1.21.1",
+            Loader = "vanilla",
+            GameDirectory = requestedPath
+        });
+
+        Assert.Equal("main-build", added.Id);
+        Assert.Equal(Path.GetFullPath(requestedPath), added.GameDirectory);
+    }
+
+    [Fact]
+    public void Save_RejectsRelativeGameDirectory()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+
+        Assert.Throws<ArgumentException>(() => store.Save(new[]
+        {
+            new BuildProfile
+            {
+                Id = "relative-path",
+                Name = "Relative path",
+                MinecraftVersion = "1.21.1",
+                Loader = "vanilla",
+                GameDirectory = "relative-game-folder"
+            }
+        }));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("Invalid\nName")]
+    public void Add_RejectsInvalidBuildNames(string name)
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var builds = new List<BuildProfile>();
+
+        Assert.Throws<ArgumentException>(() => store.Add(builds, new BuildProfile
+        {
+            Id = "invalid-name",
+            Name = name,
+            MinecraftVersion = "1.21.1",
+            Loader = "vanilla"
+        }));
+        Assert.Empty(builds);
+    }
+
+    [Fact]
     public void Load_RejectsDuplicateIdsBeforeTheyCanBeUsed()
     {
         using var temp = new TemporaryDirectory();
