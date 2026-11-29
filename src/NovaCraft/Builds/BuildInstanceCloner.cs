@@ -144,6 +144,7 @@ public static class BuildInstanceCloner
                 ReportProgress(item.RelativePath, force: true);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             ReportProgress("Готово", force: true);
             return new BuildCloneResult(copiedFiles, copiedBytes, copiedItems);
         }
