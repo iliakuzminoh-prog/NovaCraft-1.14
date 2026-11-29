@@ -670,33 +670,46 @@ TabPage ModsPage()
             Font = new Font("Segoe UI", 9.5f)
         });
 
+        var filterRow = new FlowLayoutPanel
+        {
+            Location = new Point(4, 76),
+            Height = 82,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            AutoScroll = false,
+            BackColor = Color.Transparent,
+            Padding = Padding.Empty,
+            Margin = Padding.Empty,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+        };
         var search = new TextBox
         {
             PlaceholderText = "⌕  Найти мод…",
-            Location = new Point(4, 78),
-            Width = 420,
-            Height = 38,
-            BackColor = Color.FromArgb(27, 30, 47),
+            Width = 228,
+            Height = 36,
+            Margin = new Padding(0, 0, 8, 8),
+            BackColor = Color.FromArgb(25, 32, 48),
             ForeColor = Color.White,
             BorderStyle = BorderStyle.FixedSingle
         };
-        var searchButton = ModernButton("Найти", 92, 38);
-        searchButton.Location = new Point(432, 78);
+        var searchButton = ModernButton("Найти", 82, 36);
+        searchButton.Margin = new Padding(0, 0, 8, 8);
 
         modLoader.DropDownStyle = ComboBoxStyle.DropDownList;
         modLoader.Items.Clear();
         modLoader.Items.AddRange(new object[] { "Fabric", "Forge", "NeoForge", "Quilt" });
         modLoader.SelectedItem = settings.ModLoader switch { "forge" => "Forge", "neoforge" => "NeoForge", "quilt" => "Quilt", _ => "Fabric" };
-        modLoader.SetBounds(534, 78, 130, 38);
+        modLoader.SetBounds(0, 0, 118, 36);
+        modLoader.Margin = new Padding(0, 0, 8, 8);
 
         var sort = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             BackColor = Color.FromArgb(27,30,47),
             ForeColor = Color.White,
-            Location = new Point(676,78),
-            Width = 160,
-            Height = 38
+            Width = 126,
+            Height = 36,
+            Margin = new Padding(0, 0, 8, 8)
         };
         sort.Items.AddRange(new object[] { "Популярные", "Новые", "Обновлённые" });
         sort.SelectedIndex = 0;
@@ -706,15 +719,15 @@ TabPage ModsPage()
             DropDownStyle = ComboBoxStyle.DropDownList,
             BackColor = Color.FromArgb(27,30,47),
             ForeColor = Color.White,
-            Location = new Point(844,78),
-            Width = 142,
-            Height = 38
+            Width = 116,
+            Height = 36,
+            Margin = new Padding(0, 0, 8, 8)
         };
         source.Items.AddRange(new object[] { "Modrinth", "CurseForge" });
         source.SelectedIndex = 0;
 
-        var manageInstalled = ModernButton("Установленные моды", 174, 32);
-        manageInstalled.Location = new Point(4, 121);
+        var manageInstalled = ModernButton("Установленные моды", 164, 34);
+        manageInstalled.Margin = new Padding(0, 0, 8, 8);
         manageInstalled.Click += (_, _) =>
         {
             try
@@ -734,7 +747,9 @@ TabPage ModsPage()
         };
         manageInstalled.Enabled = source.SelectedIndex == 0;
 
-        top.Controls.AddRange(new Control[] { search, searchButton, modLoader, sort, source, manageInstalled });
+        filterRow.Controls.AddRange(new Control[] { search, searchButton, modLoader, sort, source, manageInstalled });
+        top.Controls.Add(filterRow);
+        top.Resize += (_, _) => filterRow.Width = Math.Max(1, top.ClientSize.Width - 8);
 
         modCards.Dock = DockStyle.Fill;
         modCards.Padding = new Padding(4, 8, 10, 40);
