@@ -199,7 +199,7 @@ internal sealed partial class MainForm : Form
         BackColor = Color.FromArgb(18, 19, 23); ForeColor = Color.White;
         Font = new Font("Segoe UI", 10); StartPosition = FormStartPosition.CenterScreen;
 
-        BuildUi();
+        BuildPremiumUi();
         RestoreCachedVersionCatalog();
 
         // Лаунчер должен открываться даже при недоступном интернете.
@@ -406,11 +406,6 @@ internal sealed partial class MainForm : Form
     void ShowCatalogBuilds()
     {
         ShowNavigationPage(1);
-        var innerTabs = navigationPages[1].Controls.Find("HubTabs", true)
-            .OfType<TabControl>()
-            .FirstOrDefault();
-        if (innerTabs is not null && innerTabs.TabPages.Count > 1)
-            innerTabs.SelectedIndex = 1;
     }
 
     TabPage CreateTabbedHub(
@@ -490,7 +485,6 @@ internal sealed partial class MainForm : Form
         CreateTabbedHub(
             "Каталог",
             ("Версии", VersionsPage),
-            ("Мои сборки", BuildsPage),
             ("Моды", ModsPage),
             ("Ресурспаки", () => CatalogPage("Ресурспаки Modrinth", "resourcepack")),
             ("Шейдеры", () => CatalogPage("Шейдеры Modrinth", "shader")),
@@ -515,7 +509,7 @@ internal sealed partial class MainForm : Form
 
     TabPage DiagnosticsHubPage() =>
         CreateTabbedHub(
-            "Диагностика",
+            "Инструменты",
             ("Проверка", DiagnosticsPage),
             ("Java runtime", JavaPage),
             ("Журнал", LogPage),
@@ -774,6 +768,13 @@ internal sealed partial class MainForm : Form
             navigationButtons[i].FlatAppearance.MouseOverBackColor = selected
                 ? Color.FromArgb(51, 42, 81)
                 : Color.FromArgb(32, 36, 52);
+        }
+
+        if (index < ShellPageMetadata.Length)
+        {
+            shellPageTitle?.Text = ShellPageMetadata[index].Title;
+            shellPageSubtitle?.Text = ShellPageMetadata[index].Subtitle;
+            Text = "NovaCraft — " + ShellPageMetadata[index].Title;
         }
     }
 

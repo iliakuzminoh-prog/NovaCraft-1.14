@@ -67,6 +67,7 @@ TabPage AccountPage()
             var profile = settings.OfflineProfiles[profileList.SelectedIndex];
             if (profileHeaderButton is { IsDisposed: false })
                 profileHeaderButton.Text = "♙  " + profile.Username;
+            RefreshShellProfileSummary();
             settings.ActiveProfileId = profile.Id;
             settings.Username = profile.Username;
             username.Text = profile.Username;
