@@ -555,12 +555,19 @@ internal static class BuildsPageFactory
                 cancelCloneButton.Enabled = true;
                 duplicate.Enabled = false;
                 pendingCopiesButton.Enabled = false;
+                name.Enabled = false;
+                add.Enabled = false;
+                importPack.Enabled = false;
+                importCurseForgePack.Enabled = false;
+                favoriteOnly.Enabled = false;
+                list.Enabled = false;
                 BuildProfile? copy = null;
                 var profilePersisted = false;
                 var persistedAndReady = false;
                 var cloneProgress = new Progress<BuildCloneProgress>(report =>
                 {
-                    if (p.IsDisposed || !ReferenceEquals(activeCloneCancellation, cancellation))
+                    if (p.IsDisposed || cancellation.IsCancellationRequested ||
+                        !ReferenceEquals(activeCloneCancellation, cancellation))
                         return;
 
                     var current = string.IsNullOrWhiteSpace(report.CurrentItem)
@@ -576,12 +583,17 @@ internal static class BuildsPageFactory
                 {
                     var newCopy = store.DuplicateToNewPendingInstance(builds, build.Id, instanceStore);
                     copy = newCopy;
+                    // Keep the pending profile out of builds.json while data is copied.
+                    if (!store.Remove(builds, newCopy.Id))
+                        throw new InvalidOperationException("Не удалось изолировать временную запись копии.");
+
+                    var sourceGameDirectory = build.GameDirectory;
                     if (!p.IsDisposed)
                         setStatus("Подготовка копии «" + newCopy.Name + "»: проверка файлов и свободного места…");
 
                     var estimate = await Task.Run(
                         () => BuildInstanceCloner.EstimateSelected(
-                            build.GameDirectory,
+                            sourceGameDirectory,
                             newCopy.GameDirectory,
                             options,
                             cancellation.Token),
@@ -622,7 +634,7 @@ internal static class BuildsPageFactory
 
                     var copyResult = await Task.Run(() =>
                         BuildInstanceCloner.CopySelected(
-                            build.GameDirectory,
+                            sourceGameDirectory,
                             newCopy.GameDirectory,
                             options,
                             cancellation.Token,
@@ -630,7 +642,8 @@ internal static class BuildsPageFactory
 
                     cancellation.Token.ThrowIfCancellationRequested();
 
-                    // Persist the finished profile before exposing the instance to legacy discovery.
+                    // Register and persist only after every selected file has copied successfully.
+                    store.Add(builds, newCopy);
                     store.Save(builds);
                     profilePersisted = true;
                     try
@@ -694,13 +707,22 @@ internal static class BuildsPageFactory
                         activeCloneCancellation = null;
                     cancellation.Dispose();
 
+                    if (!p.IsDisposed)
+                    {
+                        name.Enabled = true;
+                        add.Enabled = true;
+                        importPack.Enabled = true;
+                        importCurseForgePack.Enabled = true;
+                        favoriteOnly.Enabled = true;
+                        list.Enabled = true;
+                        if (!pendingCopiesButton.IsDisposed)
+                        {
+                            pendingCopiesButton.Enabled = true;
+                            RefreshPendingCopiesButton();
+                        }
+                    }
                     if (!duplicate.IsDisposed)
                         duplicate.Enabled = true;
-                    if (!pendingCopiesButton.IsDisposed && !p.IsDisposed)
-                    {
-                        pendingCopiesButton.Enabled = true;
-                        RefreshPendingCopiesButton();
-                    }
                     if (!cancelCloneButton.IsDisposed)
                     {
                         cancelCloneButton.Enabled = true;
@@ -1510,6 +1532,8 @@ internal static class BuildsPageFactory
         };
 
         favoriteOnly.CheckedChanged += (_, _) => Refresh();
+        p.Disposed += (_, _) => activeCloneCancellation?.Cancel();
+
         RefreshPendingCopiesButton();
         Refresh();
         return p;
