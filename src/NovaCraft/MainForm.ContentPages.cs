@@ -190,20 +190,18 @@ TabPage HomePage()
             Margin = new Padding(0, 0, 0, 14),
             Padding = new Padding(20)
         };
-        var artwork = new PictureBox
-        {
-            Dock = DockStyle.Fill,
-            Image = LoadHeroArt(),
-            SizeMode = PictureBoxSizeMode.Zoom,
-            BackColor = Color.FromArgb(31, 48, 62)
-        };
-        hero.Controls.Add(artwork);
-
         var shade = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.Transparent,
+            BackgroundImage = LoadHeroArt(),
+            BackgroundImageLayout = ImageLayout.Zoom,
+            BackColor = Color.FromArgb(31, 48, 62),
             Padding = new Padding(24)
+        };
+        shade.Disposed += (_, _) =>
+        {
+            shade.BackgroundImage?.Dispose();
+            shade.BackgroundImage = null;
         };
         shade.Paint += (_, e) =>
         {
