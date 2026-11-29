@@ -209,14 +209,23 @@ public sealed class InstanceStore
         {
             var id = Path.GetFileName(dir);
             if (!IsValidId(id) || !IsPending(id)) continue;
-            var info = Load(id) ?? new InstanceInfo
+            InstanceInfo? info = null;
+            try
+            {
+                info = Load(id);
+            }
+            catch (InvalidDataException)
+            {
+                // Keep malformed pending records discoverable so the user can remove the partial copy.
+            }
+
+            result.Add(info ?? new InstanceInfo
             {
                 Id = id,
                 Name = "Незавершённая копия " + id,
                 MinecraftVersion = "",
                 Loader = "vanilla"
-            };
-            result.Add(info);
+            });
         }
         return result.OrderBy(x => x.CreatedUtc).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
