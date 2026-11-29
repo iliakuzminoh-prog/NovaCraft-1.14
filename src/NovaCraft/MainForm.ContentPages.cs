@@ -265,52 +265,16 @@ TabPage HomePage()
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 270));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var hero = new Panel
+        var hero = new PremiumHeroPanel
         {
             Dock = DockStyle.Fill,
             BackColor = Color.FromArgb(31, 48, 62),
             Margin = new Padding(0, 0, 0, 14),
-            Padding = new Padding(20)
+            Padding = new Padding(24),
+            CornerRadius = 18,
+            BannerImage = LoadHeroArt(),
+            MaskEmbeddedControls = true
         };
-        var shade = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackgroundImage = LoadHeroArt(),
-            BackgroundImageLayout = ImageLayout.Zoom,
-            BackColor = Color.FromArgb(31, 48, 62),
-            Padding = new Padding(24)
-        };
-        shade.Disposed += (_, _) =>
-        {
-            shade.BackgroundImage?.Dispose();
-            shade.BackgroundImage = null;
-        };
-        shade.Paint += (_, e) =>
-        {
-            if (shade.ClientSize.Width <= 0 || shade.ClientSize.Height <= 0)
-                return;
-
-            using var gradient = new System.Drawing.Drawing2D.LinearGradientBrush(
-                shade.ClientRectangle,
-                Color.FromArgb(238, 7, 14, 24),
-                Color.FromArgb(0, 7, 14, 24),
-                System.Drawing.Drawing2D.LinearGradientMode.Horizontal);
-            gradient.InterpolationColors = new System.Drawing.Drawing2D.ColorBlend
-            {
-                Colors = new[]
-                {
-                    Color.FromArgb(255, 7, 14, 24),
-                    Color.FromArgb(255, 7, 14, 24),
-                    Color.FromArgb(196, 7, 14, 24),
-                    Color.FromArgb(78, 7, 14, 24),
-                    Color.FromArgb(0, 7, 14, 24)
-                },
-                Positions = new[] { 0f, 0.42f, 0.58f, 0.78f, 1f }
-            };
-            e.Graphics.FillRectangle(gradient, shade.ClientRectangle);
-        };
-        hero.Controls.Add(shade);
-
         var heroLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -362,7 +326,7 @@ TabPage HomePage()
         heroActions.Controls.Add(openVersions);
         heroActions.Controls.Add(openCatalog);
         heroLayout.Controls.Add(heroActions, 0, 2);
-        shade.Controls.Add(heroLayout);
+        hero.Controls.Add(heroLayout);
 
         var dashboard = new TableLayoutPanel
         {
