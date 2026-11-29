@@ -114,10 +114,6 @@ internal static class BuildsPageFactory
         root.Controls.Add(description, 0, 1);
         root.Controls.Add(toolbar, 0, 2);
         root.Controls.Add(list, 0, 3);
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         p.Controls.Add(root);
 
         void Persist()
