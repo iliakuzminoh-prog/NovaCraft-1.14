@@ -191,12 +191,15 @@ public sealed class InstanceStore
         if (!Exists(info.Id)) Save(info);
     }
 
-    /// <summary>Returns baseId, or baseId-2, baseId-3 ... for the first id without an instance.json.</summary>
+    /// <summary>
+    /// Returns a filesystem-safe ID whose instance directory does not already exist.
+    /// An orphaned directory may contain user data even when instance.json is absent.
+    /// </summary>
     public string UniqueId(string baseId)
     {
         var b = Slug(baseId);
         var id = b;
-        for (var n = 2; Exists(id); n++)
+        for (var n = 2; Directory.Exists(InstanceDir(id)); n++)
             id = b + "-" + n;
         return id;
     }
