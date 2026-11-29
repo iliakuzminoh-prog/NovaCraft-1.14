@@ -20,6 +20,22 @@ public sealed class BuildCloneOptions
         CopyWorlds || CopyScreenshots || CopyClientSettings || CopyServerList;
 }
 
+/// <summary>Preflight estimate of the selected files before copying starts.</summary>
+public sealed record BuildCloneEstimate(int FilesToCopy, long BytesToCopy);
+
+/// <summary>Live progress while copying selected build content.</summary>
+public sealed record BuildCloneProgress(
+    int FilesCopied,
+    int TotalFiles,
+    long BytesCopied,
+    long TotalBytes,
+    string CurrentItem)
+{
+    public int Percent => TotalBytes <= 0
+        ? (TotalFiles == 0 ? 100 : 0)
+        : (int)Math.Clamp(BytesCopied * 100d / TotalBytes, 0d, 100d);
+}
+
 /// <summary>Summary of user files copied into the new instance.</summary>
 public sealed record BuildCloneResult(
     int FilesCopied,
