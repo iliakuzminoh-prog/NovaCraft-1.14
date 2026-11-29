@@ -202,8 +202,31 @@ TabPage HomePage()
         var shade = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(105, 7, 14, 24),
+            BackColor = Color.Transparent,
             Padding = new Padding(24)
+        };
+        shade.Paint += (_, e) =>
+        {
+            if (shade.ClientSize.Width <= 0 || shade.ClientSize.Height <= 0)
+                return;
+
+            using var gradient = new System.Drawing.Drawing2D.LinearGradientBrush(
+                shade.ClientRectangle,
+                Color.FromArgb(238, 7, 14, 24),
+                Color.FromArgb(0, 7, 14, 24),
+                System.Drawing.Drawing2D.LinearGradientMode.Horizontal);
+            gradient.InterpolationColors = new System.Drawing.Drawing2D.ColorBlend
+            {
+                Colors = new[]
+                {
+                    Color.FromArgb(242, 7, 14, 24),
+                    Color.FromArgb(224, 7, 14, 24),
+                    Color.FromArgb(112, 7, 14, 24),
+                    Color.FromArgb(0, 7, 14, 24)
+                },
+                Positions = new[] { 0f, 0.34f, 0.68f, 1f }
+            };
+            e.Graphics.FillRectangle(gradient, shade.ClientRectangle);
         };
         hero.Controls.Add(shade);
 
