@@ -523,10 +523,12 @@ internal static class BuildsPageFactory
                 try
                 {
                     Directory.CreateDirectory(build.GameDirectory);
-                    Process.Start(new ProcessStartInfo("explorer.exe", """ + build.GameDirectory + """)
+                    var explorer = new ProcessStartInfo("explorer.exe")
                     {
                         UseShellExecute = true
-                    });
+                    };
+                    explorer.ArgumentList.Add(Path.GetFullPath(build.GameDirectory));
+                    Process.Start(explorer);
                 }
                 catch (Exception ex)
                 {
