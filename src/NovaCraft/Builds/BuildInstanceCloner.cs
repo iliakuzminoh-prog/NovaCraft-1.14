@@ -17,6 +17,7 @@ public static class BuildInstanceCloner
         BuildCloneOptions options,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(options);
         var (sourceRoot, destinationRoot) = ValidatePaths(
             sourceGameDirectory,
             destinationGameDirectory);
@@ -61,87 +62,107 @@ public static class BuildInstanceCloner
 
         Directory.CreateDirectory(destinationRoot);
 
-        var copiedFiles = 0;
-        long copiedBytes = 0;
-        var copiedItems = new List<string>();
-        var copiedItemSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var buffer = new byte[BufferSize];
-        var lastProgressTimestamp = Stopwatch.GetTimestamp();
-
-        void ReportProgress(string currentItem, bool force = false)
+        try
         {
-            if (progress is null)
-                return;
+            var copiedFiles = 0;
+            long copiedBytes = 0;
+            var copiedItems = new List<string>();
+            var copiedItemSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var buffer = new byte[BufferSize];
+            var lastProgressTimestamp = Stopwatch.GetTimestamp();
 
-            var elapsed = Stopwatch.GetElapsedTime(lastProgressTimestamp);
-            if (!force && elapsed.TotalMilliseconds < 150)
-                return;
-
-            progress.Report(new BuildCloneProgress(
-                copiedFiles,
-                plan.Files.Count,
-                copiedBytes,
-                plan.TotalBytes,
-                currentItem));
-            lastProgressTimestamp = Stopwatch.GetTimestamp();
-        }
-
-        ReportProgress("Подготовка файлов", force: true);
-
-        foreach (var item in plan.Files)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            EnsureNotReparsePoint(item.SourcePath);
-
-            var destination = Path.Combine(destinationRoot, item.RelativePath);
-            var destinationDirectory = Path.GetDirectoryName(destination);
-            if (string.IsNullOrEmpty(destinationDirectory))
-                throw new InvalidDataException("The destination file path is invalid: " + item.RelativePath);
-
-            Directory.CreateDirectory(destinationDirectory);
-
-            using (var source = new FileStream(
-                       item.SourcePath,
-                       FileMode.Open,
-                       FileAccess.Read,
-                       FileShare.Read,
-                       BufferSize,
-                       FileOptions.SequentialScan))
-            using (var target = new FileStream(
-                       destination,
-                       FileMode.CreateNew,
-                       FileAccess.Write,
-                       FileShare.None,
-                       BufferSize,
-                       FileOptions.SequentialScan))
+            void ReportProgress(string currentItem, bool force = false)
             {
-                while (true)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var read = source.Read(buffer, 0, buffer.Length);
-                    if (read == 0)
-                        break;
+                if (progress is null)
+                    return;
 
-                    target.Write(buffer, 0, read);
-                    copiedBytes = checked(copiedBytes + read);
-                    ReportProgress(item.RelativePath);
-                }
+                var elapsed = Stopwatch.GetElapsedTime(lastProgressTimestamp);
+                if (!force && elapsed.TotalMilliseconds < 150)
+                    return;
 
-                target.Flush();
+                progress.Report(new BuildCloneProgress(
+                    copiedFiles,
+                    plan.Files.Count,
+                    copiedBytes,
+                    plan.TotalBytes,
+                    currentItem));
+                lastProgressTimestamp = Stopwatch.GetTimestamp();
             }
 
-            File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(item.SourcePath));
-            copiedFiles++;
+            ReportProgress("Подготовка файлов", force: true);
 
-            var topLevelItem = GetTopLevelItem(item.RelativePath);
-            if (copiedItemSet.Add(topLevelItem))
-                copiedItems.Add(topLevelItem);
+            foreach (var item in plan.Files)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                EnsureNotReparsePoint(item.SourcePath);
 
-            ReportProgress(item.RelativePath, force: true);
+                var destination = Path.Combine(destinationRoot, item.RelativePath);
+                var destinationDirectory = Path.GetDirectoryName(destination);
+                if (string.IsNullOrEmpty(destinationDirectory))
+                    throw new InvalidDataException("The destination file path is invalid: " + item.RelativePath);
+
+                Directory.CreateDirectory(destinationDirectory);
+
+                using (var source = new FileStream(
+                           item.SourcePath,
+                           FileMode.Open,
+                           FileAccess.Read,
+                           FileShare.Read,
+                           BufferSize,
+                           FileOptions.SequentialScan))
+                using (var target = new FileStream(
+                           destination,
+                           FileMode.CreateNew,
+                           FileAccess.Write,
+                           FileShare.None,
+                           BufferSize,
+                           FileOptions.SequentialScan))
+                {
+                    while (true)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var read = source.Read(buffer, 0, buffer.Length);
+                        if (read == 0)
+                            break;
+
+                        target.Write(buffer, 0, read);
+                        copiedBytes = checked(copiedBytes + read);
+                        ReportProgress(item.RelativePath);
+                    }
+
+                    target.Flush();
+                }
+
+                File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(item.SourcePath));
+                copiedFiles++;
+
+                var topLevelItem = GetTopLevelItem(item.RelativePath);
+                if (copiedItemSet.Add(topLevelItem))
+                    copiedItems.Add(topLevelItem);
+
+                ReportProgress(item.RelativePath, force: true);
+            }
+
+            ReportProgress("Готово", force: true);
+            return new BuildCloneResult(copiedFiles, copiedBytes, copiedItems);
         }
+        catch (Exception copyError)
+        {
+            try
+            {
+                if (Directory.Exists(destinationRoot))
+                    Directory.Delete(destinationRoot, recursive: true);
+            }
+            catch (Exception cleanupError)
+            {
+                throw new AggregateException(
+                    "The copy failed and the partial destination could not be removed.",
+                    copyError,
+                    cleanupError);
+            }
 
-        ReportProgress("Готово", force: true);
-        return new BuildCloneResult(copiedFiles, copiedBytes, copiedItems);
+            throw;
+        }
     }
 
     private static (string SourceRoot, string DestinationRoot) ValidatePaths(
