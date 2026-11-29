@@ -869,24 +869,52 @@ TabPage VersionsPage()
 
 TabPage ModsPage()
     {
-        var p = new TabPage("Моды") { BackColor = Color.FromArgb(12, 14, 23), Padding = new Padding(20) };
+        var p = new TabPage("Моды") { BackColor = Color.FromArgb(11, 15, 25), Padding = new Padding(20) };
 
-        var top = new Panel { Dock = DockStyle.Top, Height = 190, BackColor = Color.FromArgb(12, 14, 23) };
+        var top = new PremiumSurfacePanel
+        {
+            Dock = DockStyle.Top,
+            Height = 190,
+            BackColor = Color.FromArgb(20, 27, 43),
+            TopColor = Color.FromArgb(31, 42, 65),
+            BottomColor = Color.FromArgb(18, 25, 41),
+            OutlineColor = Color.FromArgb(54, 70, 101),
+            CornerRadius = 17,
+            Padding = new Padding(12, 9, 12, 10),
+            Margin = new Padding(0, 0, 0, 12)
+        };
+        var sectionIcon = new PictureBox
+        {
+            Location = new Point(7, 7),
+            Size = new Size(30, 30),
+            SizeMode = PictureBoxSizeMode.CenterImage,
+            BackColor = Color.Transparent,
+            Image = CreateShellIconBitmap("mods", Color.FromArgb(171, 151, 255), 26),
+            AccessibleName = "Каталог модов"
+        };
+        sectionIcon.Disposed += (_, _) =>
+        {
+            sectionIcon.Image?.Dispose();
+            sectionIcon.Image = null;
+        };
+        top.Controls.Add(sectionIcon);
         top.Controls.Add(new Label
         {
             Text = "Моды",
             AutoSize = true,
             ForeColor = Color.White,
             Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold),
-            Location = new Point(4, 2)
+            Location = new Point(45, 2),
+            BackColor = Color.Transparent
         });
         top.Controls.Add(new Label
         {
-            Text = "Тысячи проектов из Modrinth — с настоящими иконками, авторами, рейтингом и загрузкой",
+            Text = "Тысячи проектов из Modrinth и CurseForge — настоящие иконки, авторы, версии и загрузка",
             AutoSize = true,
-            ForeColor = Color.FromArgb(153, 163, 184),
-            Location = new Point(7, 43),
-            Font = new Font("Segoe UI", 9.5f)
+            ForeColor = Color.FromArgb(183, 197, 220),
+            Location = new Point(48, 45),
+            Font = new Font("Segoe UI", 9.5f),
+            BackColor = Color.Transparent
         });
 
         var filterRow = new FlowLayoutPanel
@@ -1107,24 +1135,60 @@ TabPage ModsPage()
 
 TabPage CatalogPage(string title, string projectType)
     {
-        var p = new TabPage(title) { BackColor = Color.FromArgb(12,14,23), Padding = new Padding(20) };
-        var toolbar = new Panel { Dock = DockStyle.Top, Height = 164, BackColor = Color.FromArgb(12, 14, 23) };
+        var p = new TabPage(title) { BackColor = Color.FromArgb(11, 15, 25), Padding = new Padding(20) };
+        var toolbar = new PremiumSurfacePanel
+        {
+            Dock = DockStyle.Top,
+            Height = 164,
+            BackColor = Color.FromArgb(20, 27, 43),
+            TopColor = Color.FromArgb(31, 42, 65),
+            BottomColor = Color.FromArgb(18, 25, 41),
+            OutlineColor = Color.FromArgb(54, 70, 101),
+            CornerRadius = 17,
+            Padding = new Padding(12, 9, 12, 10),
+            Margin = new Padding(0, 0, 0, 12)
+        };
 
+        var iconKey = projectType switch
+        {
+            "resourcepack" => "resourcepack",
+            "shader" => "shader",
+            "datapack" => "datapack",
+            "modpack" => "builds",
+            _ => "catalog"
+        };
+        var sectionIcon = new PictureBox
+        {
+            Location = new Point(7, 6),
+            Size = new Size(30, 30),
+            SizeMode = PictureBoxSizeMode.CenterImage,
+            BackColor = Color.Transparent,
+            Image = CreateShellIconBitmap(iconKey, Color.FromArgb(171, 151, 255), 26),
+            AccessibleName = "Раздел " + title
+        };
+        sectionIcon.Disposed += (_, _) =>
+        {
+            sectionIcon.Image?.Dispose();
+            sectionIcon.Image = null;
+        };
         var heading = new Label
         {
             Text = title.Replace(" Modrinth", ""),
             AutoSize = true,
             ForeColor = Color.White,
             Font = new Font("Segoe UI Semibold", 24, FontStyle.Bold),
-            Location = new Point(4, 2)
+            Location = new Point(45, 2),
+            BackColor = Color.Transparent
         };
         var description = new Label
         {
-            Text = "Живая лента Modrinth · иконки, авторы, описания и новые страницы подгружаются автоматически",
+            Text = "Живая лента Modrinth · настоящие иконки, авторы, описания и новые публикации подгружаются автоматически",
             AutoSize = true,
-            ForeColor = Color.FromArgb(145,155,178),
-            Location = new Point(7, 40)
+            ForeColor = Color.FromArgb(183, 197, 220),
+            Location = new Point(48, 42),
+            BackColor = Color.Transparent
         };
+        toolbar.Controls.Add(sectionIcon);
         var search = new TextBox
         {
             PlaceholderText = "⌕  Найти проект…",
