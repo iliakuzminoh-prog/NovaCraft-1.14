@@ -7,6 +7,28 @@ namespace NovaCraft.Services;
 /// <summary>Loader identifiers used in settings and instance.json (lower-case) and their UI names.</summary>
 public static class LoaderIds
 {
+    public static bool TryNormalize(string? id, out string normalized)
+    {
+        normalized = id?.Trim().ToLowerInvariant() switch
+        {
+            "vanilla" => "vanilla",
+            "fabric" => "fabric",
+            "forge" => "forge",
+            "neoforge" => "neoforge",
+            "quilt" => "quilt",
+            _ => ""
+        };
+        return normalized.Length > 0;
+    }
+
+    public static string NormalizeRequired(string? id)
+    {
+        if (TryNormalize(id, out var normalized))
+            return normalized;
+
+        throw new ArgumentException($"Unsupported Minecraft loader: '{id}'.", nameof(id));
+    }
+
     public static string FromDisplay(string? display) => display switch
     {
         "Forge" => "forge",
@@ -25,7 +47,10 @@ public static class LoaderIds
         _ => "Fabric"
     };
 
-    public static string Normalize(string? id) => FromDisplay(ToDisplay(id));
+    // Legacy settings retain their historical Fabric fallback. Persistent instance data
+    // and new instance creation use NormalizeRequired instead of silently coercing values.
+    public static string Normalize(string? id) =>
+        TryNormalize(id, out var normalized) ? normalized : "fabric";
 }
 
 /// <summary>Persistent description of one isolated game instance (instance.json).</summary>
@@ -95,7 +120,7 @@ public sealed class InstanceStore
     }
 
     /// <summary>Deterministic id for the automatic instance of a version/loader pair.</summary>
-    public static string MakeId(string loader, string version) => Slug(LoaderIds.Normalize(loader) + "-" + version);
+    public static string MakeId(string loader, string version) => Slug(LoaderIds.NormalizeRequired(loader) + "-" + version);
 
     public string InstanceDir(string id)
     {
@@ -151,7 +176,9 @@ public sealed class InstanceStore
         {
             var info = JsonSerializer.Deserialize<InstanceInfo>(File.ReadAllText(file));
             if (info is null || !string.Equals(info.Id, id, StringComparison.Ordinal)) return null;
-            info.Loader = LoaderIds.Normalize(info.Loader);
+            if (!LoaderIds.TryNormalize(info.Loader, out var normalizedLoader))
+                throw new InvalidDataException($"Instance '{id}' contains an unsupported loader: '{info.Loader}'.");
+            info.Loader = normalizedLoader;
             return info;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
@@ -212,7 +239,7 @@ public sealed class InstanceStore
             Id = UniqueId(cleanName),
             Name = cleanName,
             MinecraftVersion = version,
-            Loader = LoaderIds.Normalize(loader),
+            Loader = LoaderIds.NormalizeRequired(loader),
             LoaderVersion = loaderVersion?.Trim() ?? ""
         };
         Save(info);
@@ -242,9 +269,16 @@ public sealed class InstanceStore
 
     // ---------- selection ----------
 
-    public static bool Matches(InstanceInfo info, string version, string loader) =>
-        string.Equals(info.MinecraftVersion, version, StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(LoaderIds.Normalize(info.Loader), LoaderIds.Normalize(loader), StringComparison.Ordinal);
+    public static bool Matches(InstanceInfo info, string version, string loader)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        if (!LoaderIds.TryNormalize(info.Loader, out var instanceLoader) ||
+            !LoaderIds.TryNormalize(loader, out var requestedLoader))
+            return false;
+
+        return string.Equals(info.MinecraftVersion, version, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(instanceLoader, requestedLoader, StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// Picks the instance for a version/loader pair so that mods of different loaders or versions never share a folder:
@@ -259,7 +293,7 @@ public sealed class InstanceStore
         var existing = all.FirstOrDefault(x => Matches(x, version, loader));
         if (existing is not null) return existing;
 
-        var normalized = LoaderIds.Normalize(loader);
+        var normalized = LoaderIds.NormalizeRequired(loader);
         return new InstanceInfo
         {
             Id = UniqueId(MakeId(normalized, version)),
@@ -294,7 +328,7 @@ public sealed class InstanceStore
             Id = UniqueId("main"),
             Name = "Основной",
             MinecraftVersion = version,
-            Loader = LoaderIds.Normalize(loader),
+            Loader = LoaderIds.NormalizeRequired(loader),
             UsesSharedStorage = false,
             CustomGameDir = full
         };
