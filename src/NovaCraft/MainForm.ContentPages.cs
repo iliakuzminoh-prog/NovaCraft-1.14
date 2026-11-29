@@ -1422,6 +1422,48 @@ TabPage NewsPage()
 
         content.Controls.Add(feed, 0, 0);
         content.Controls.Add(sources, 1, 0);
+
+        void LayoutNewsColumns()
+        {
+            var stack = content.ClientSize.Width < 820;
+            content.SuspendLayout();
+            try
+            {
+                content.ColumnStyles.Clear();
+                content.RowStyles.Clear();
+
+                if (stack)
+                {
+                    content.ColumnCount = 1;
+                    content.RowCount = 2;
+                    content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                    content.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
+                    content.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
+                    content.SetCellPosition(feed, new TableLayoutPanelCellPosition(0, 0));
+                    content.SetCellPosition(sources, new TableLayoutPanelCellPosition(0, 1));
+                    feed.Margin = new Padding(0, 0, 0, 12);
+                }
+                else
+                {
+                    content.ColumnCount = 2;
+                    content.RowCount = 1;
+                    content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68));
+                    content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32));
+                    content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+                    content.SetCellPosition(feed, new TableLayoutPanelCellPosition(0, 0));
+                    content.SetCellPosition(sources, new TableLayoutPanelCellPosition(1, 0));
+                    feed.Margin = new Padding(0, 0, 12, 0);
+                }
+            }
+            finally
+            {
+                content.ResumeLayout(true);
+            }
+        }
+
+        content.Resize += (_, _) => LayoutNewsColumns();
+        LayoutNewsColumns();
+
         root.Controls.Add(heading, 0, 0);
         root.Controls.Add(content, 0, 1);
         page.Controls.Add(root);
