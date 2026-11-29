@@ -261,8 +261,18 @@ TabPage AccountPage()
         bridge.Click += async (_, _) => await InstallCustomSkinLoaderAsync(skinStatus);
         openFolder.Click += (_, _) =>
         {
-            try { Directory.CreateDirectory(Path.Combine(settings.GameDirectory, "CustomSkinLoader", "LocalSkin", "skins")); Process.Start(new ProcessStartInfo("explorer.exe", Path.Combine(settings.GameDirectory, "CustomSkinLoader", "LocalSkin", "skins")) { UseShellExecute = true }); }
-            catch (Exception ex) { Fail("Не удалось открыть папку скинов", ex); }
+            try
+            {
+                var skinDirectory = Path.Combine(settings.GameDirectory, "CustomSkinLoader", "LocalSkin", "skins");
+                Directory.CreateDirectory(skinDirectory);
+                var explorer = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
+                explorer.ArgumentList.Add(Path.GetFullPath(skinDirectory));
+                Process.Start(explorer);
+            }
+            catch (Exception ex)
+            {
+                Fail("Не удалось открыть папку скинов", ex);
+            }
         };
 
         profileList.SelectedIndexChanged += (_, _) =>
