@@ -1374,8 +1374,28 @@ internal static class BuildsPageFactory
             {
                 var imported = await importMrpackAsync();
                 if (imported is null) return;
-                store.Add(builds, imported);
-                Persist();
+                var added = store.Add(builds, imported);
+                try
+                {
+                    store.Save(builds);
+                }
+                catch
+                {
+                    store.Remove(builds, added.Id);
+                    throw;
+                }
+
+                try
+                {
+                    saveSettings();
+                }
+                catch (Exception settingsError)
+                {
+                    Refresh();
+                    setStatus("MRPack импортирован и сохранён, но общие настройки не удалось записать: " + settingsError.Message);
+                    return;
+                }
+
                 Refresh();
                 setStatus("Импортирована сборка: " + imported.Name);
             }
@@ -1391,8 +1411,28 @@ internal static class BuildsPageFactory
             {
                 var imported = await importCurseForgePackAsync();
                 if (imported is null) return;
-                store.Add(builds, imported);
-                Persist();
+                var added = store.Add(builds, imported);
+                try
+                {
+                    store.Save(builds);
+                }
+                catch
+                {
+                    store.Remove(builds, added.Id);
+                    throw;
+                }
+
+                try
+                {
+                    saveSettings();
+                }
+                catch (Exception settingsError)
+                {
+                    Refresh();
+                    setStatus("CurseForge-сборка импортирована и сохранена, но общие настройки не удалось записать: " + settingsError.Message);
+                    return;
+                }
+
                 Refresh();
                 setStatus("Импортирована CurseForge-сборка: " + imported.Name);
             }
