@@ -223,6 +223,20 @@ public sealed class InstanceStore
         if (Directory.Exists(dir)) Directory.Delete(dir, true);
     }
 
+    /// <summary>
+    /// Unregisters an instance without touching its game directory or user files.
+    /// The instance will no longer be rediscovered by the build-profile migration.
+    /// </summary>
+    public bool Forget(string id)
+    {
+        var record = RecordPath(id);
+        if (!File.Exists(record))
+            return false;
+
+        File.Delete(record);
+        return true;
+    }
+
     // ---------- selection ----------
 
     public static bool Matches(InstanceInfo info, string version, string loader) =>
