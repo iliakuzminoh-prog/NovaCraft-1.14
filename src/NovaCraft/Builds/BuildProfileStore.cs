@@ -271,7 +271,7 @@ public sealed class BuildProfileStore
     {
         ArgumentNullException.ThrowIfNull(source);
 
-        var id = source.Id?.Trim() ?? "";
+        var id = source.Id?.Trim().ToLowerInvariant() ?? "";
         var name = source.Name?.Trim() ?? "";
         var version = source.MinecraftVersion?.Trim() ?? "";
         var loader = source.Loader?.Trim().ToLowerInvariant() ?? "";
@@ -279,12 +279,20 @@ public sealed class BuildProfileStore
 
         if (!InstanceStore.IsValidId(id))
             throw new ArgumentException("Build ID must be a safe, filesystem-compatible instance ID.", nameof(source.Id));
-        if (string.IsNullOrWhiteSpace(name))
-            throw new ArgumentException("Build name cannot be empty.", nameof(source));
-        if (string.IsNullOrWhiteSpace(version) || version.Length > 128)
-            throw new ArgumentException("Minecraft version is empty or too long.", nameof(source));
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 80 || name.Any(char.IsControl))
+            throw new ArgumentException("Build name must contain 1–80 printable characters.", nameof(source.Name));
+        if (string.IsNullOrWhiteSpace(version) || version.Length > 128 || version.Any(char.IsControl))
+            throw new ArgumentException("Minecraft version is empty, too long or contains control characters.", nameof(source.MinecraftVersion));
         if (gameDirectory.Length > 2048)
             throw new ArgumentException("Game directory path is too long.", nameof(source.GameDirectory));
+        if (gameDirectory.Length > 0)
+        {
+            if (!Path.IsPathRooted(gameDirectory))
+                throw new ArgumentException("Game directory must be an absolute path.", nameof(source.GameDirectory));
+            gameDirectory = Path.GetFullPath(gameDirectory);
+            if (gameDirectory.Length > 2048)
+                throw new ArgumentException("Normalized game directory path is too long.", nameof(source.GameDirectory));
+        }
 
         var allowedLoaders = new[] { "vanilla", "fabric", "forge", "quilt", "neoforge" };
         if (!allowedLoaders.Contains(loader, StringComparer.Ordinal))
