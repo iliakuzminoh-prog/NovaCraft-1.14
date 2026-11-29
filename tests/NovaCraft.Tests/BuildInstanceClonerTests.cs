@@ -213,6 +213,49 @@ public sealed class BuildInstanceClonerTests : IDisposable
     }
 
     [Fact]
+    public void CopySelected_RemovesPartialDestinationWhenCancelledMidCopy()
+    {
+        var data = Enumerable.Repeat((byte)0x2A, 2 * 1024 * 1024).ToArray();
+        var sourceFile = Path.Combine(source, "mods", "large.jar");
+        Directory.CreateDirectory(Path.GetDirectoryName(sourceFile)!);
+        File.WriteAllBytes(sourceFile, data);
+        using var cancellation = new CancellationTokenSource();
+        var progress = new CancellingProgress(cancellation);
+
+        Assert.Throws<OperationCanceledException>(() =>
+            BuildInstanceCloner.CopySelected(
+                source,
+                destination,
+                new BuildCloneOptions(),
+                cancellation.Token,
+                progress));
+
+        Assert.False(Directory.Exists(destination));
+        Assert.True(File.Exists(sourceFile));
+        Assert.Equal(data, File.ReadAllBytes(sourceFile));
+    }
+
+    [Fact]
+    public void CopySelected_ZeroByteFilesStillReachOneHundredPercent()
+    {
+        var sourceFile = Path.Combine(source, "mods", "empty.jar");
+        Directory.CreateDirectory(Path.GetDirectoryName(sourceFile)!);
+        File.WriteAllBytes(sourceFile, Array.Empty<byte>());
+        var progress = new RecordingProgress();
+
+        var result = BuildInstanceCloner.CopySelected(
+            source,
+            destination,
+            new BuildCloneOptions(),
+            CancellationToken.None,
+            progress);
+
+        Assert.Equal(1, result.FilesCopied);
+        Assert.Equal(0L, result.BytesCopied);
+        Assert.Equal(100, progress.Reports[^1].Percent);
+    }
+
+    [Fact]
     public void CopySelected_RejectsExpectedFolderWhenAFileOccupiesItsPath()
     {
         var modsPath = Path.Combine(source, "mods");
@@ -246,6 +289,12 @@ public sealed class BuildInstanceClonerTests : IDisposable
 
         public void Report(BuildCloneProgress value) => Reports.Add(value);
     }
+
+    private sealed class CancellingProgress(CancellationTokenSource cancellation) : IProgress<BuildCloneProgress>
+    {
+        public void Report(BuildCloneProgress value) => cancellation.Cancel();
+    }
+
 
     void Write(string relativePath, string content)
     {
