@@ -194,9 +194,20 @@ public sealed class InstanceStore
         {
             var id = Path.GetFileName(dir);
             if (!IsValidId(id) || IsPending(id)) continue;
-            var info = Load(id);
-            if (info is not null) result.Add(info);
+
+            try
+            {
+                var info = Load(id);
+                if (info is not null)
+                    result.Add(info);
+            }
+            catch (InvalidDataException)
+            {
+                // One damaged instance record must not prevent the remaining builds from loading.
+                // The original metadata is left untouched for a later explicit recovery action.
+            }
         }
+
         return result.OrderBy(x => x.CreatedUtc).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
