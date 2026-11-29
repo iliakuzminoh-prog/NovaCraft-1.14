@@ -1585,6 +1585,28 @@ internal sealed partial class MainForm : Form
         }
     }
 
+    void LayoutProjectCards(FlowLayoutPanel container)
+    {
+        if (container.IsDisposed || container.ClientSize.Width <= 1)
+            return;
+
+        const int spacing = 14;
+        const int outerMargin = 16;
+        var availableWidth = Math.Max(360,
+            container.ClientSize.Width - container.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 4);
+        var columns = Math.Clamp((availableWidth + spacing) / (450 + spacing), 1, 3);
+        var cardWidth = (availableWidth - spacing * (columns - 1)) / columns - outerMargin;
+        cardWidth = columns == 1
+            ? Math.Clamp(cardWidth, 380, 720)
+            : Math.Clamp(cardWidth, 420, 560);
+
+        foreach (Control child in container.Controls)
+        {
+            if (child is PremiumSurfacePanel card && card.Width != cardWidth)
+                card.Width = cardWidth;
+        }
+    }
+
     static Bitmap CreateProjectPlaceholder(string title, string projectType, string projectId)
     {
         var bitmap = new Bitmap(70, 70);
@@ -1699,6 +1721,7 @@ internal sealed partial class MainForm : Form
         };
         var type = new Label
         {
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
             Text = projectType.ToUpperInvariant(),
             AutoSize = true,
             Location = new Point(321, 16),
@@ -1710,6 +1733,7 @@ internal sealed partial class MainForm : Form
         var name = new Label
         {
             Text = title,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Location = new Point(106, 40),
             Size = new Size(292, 29),
             ForeColor = Color.FromArgb(246, 248, 253),
@@ -1719,6 +1743,7 @@ internal sealed partial class MainForm : Form
         var by = new Label
         {
             Text = "Автор  ·  " + author,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Location = new Point(107, 70),
             Size = new Size(290, 19),
             ForeColor = Color.FromArgb(157, 173, 199),
@@ -1727,6 +1752,7 @@ internal sealed partial class MainForm : Form
         };
         var divider = new Panel
         {
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Location = new Point(17, 105),
             Size = new Size(386, 1),
             BackColor = Color.FromArgb(48, 63, 91)
@@ -1734,6 +1760,7 @@ internal sealed partial class MainForm : Form
         var desc = new Label
         {
             Text = description,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Location = new Point(18, 118),
             Size = new Size(384, 43),
             ForeColor = Color.FromArgb(207, 216, 232),
@@ -1753,6 +1780,7 @@ internal sealed partial class MainForm : Form
         var action = new PremiumActionButton
         {
             Text = projectType == "modpack" ? "Установить сборку" : canInstallHere ? "Установить" : "Открыть",
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
             Location = new Point(264, 176),
             Size = new Size(138, 39),
             Tag = projectId,
@@ -1837,6 +1865,7 @@ internal sealed partial class MainForm : Form
         };
         var type = new Label
         {
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
             Text = modpack ? "MODPACK" : "MOD",
             AutoSize = true,
             Location = new Point(333, 16),
@@ -1848,6 +1877,7 @@ internal sealed partial class MainForm : Form
         var name = new Label
         {
             Text = title,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Location = new Point(106, 40),
             Size = new Size(292, 29),
             ForeColor = Color.FromArgb(246, 248, 253),
@@ -1857,6 +1887,7 @@ internal sealed partial class MainForm : Form
         var by = new Label
         {
             Text = "Автор  ·  " + author,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Location = new Point(107, 70),
             Size = new Size(290, 19),
             ForeColor = Color.FromArgb(167, 169, 185),
@@ -1865,6 +1896,7 @@ internal sealed partial class MainForm : Form
         };
         var divider = new Panel
         {
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Location = new Point(17, 105),
             Size = new Size(386, 1),
             BackColor = Color.FromArgb(62, 57, 61)
@@ -1872,6 +1904,7 @@ internal sealed partial class MainForm : Form
         var desc = new Label
         {
             Text = description,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Location = new Point(18, 118),
             Size = new Size(384, 43),
             ForeColor = Color.FromArgb(211, 214, 224),
@@ -1889,6 +1922,7 @@ internal sealed partial class MainForm : Form
         var action = new PremiumActionButton
         {
             Text = modpack ? "Установить сборку" : "Установить мод",
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
             Location = new Point(264, 176),
             Size = new Size(138, 39),
             Tag = modId,
