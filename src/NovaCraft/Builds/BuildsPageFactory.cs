@@ -241,9 +241,74 @@ internal static class BuildsPageFactory
             header.Controls.Add(title, 0, 0);
             header.Controls.Add(star, 1, 0);
 
+            var loaderId = build.Loader.Trim().ToLowerInvariant();
+            var loaderIconKey = loaderId switch
+            {
+                "neoforge" => "neoforge",
+                "forge" => "forge",
+                "quilt" => "quilt",
+                "vanilla" => "vanilla",
+                _ => "fabric"
+            };
+            var loaderAccent = loaderId switch
+            {
+                "fabric" => Color.FromArgb(119, 207, 160),
+                "forge" => Color.FromArgb(230, 170, 119),
+                "neoforge" => Color.FromArgb(232, 139, 157),
+                "quilt" => Color.FromArgb(190, 162, 244),
+                _ => Color.FromArgb(171, 194, 224)
+            };
+
+            var loaderRow = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 34,
+                BackColor = Color.Transparent,
+                Margin = Padding.Empty
+            };
+            var loaderBadge = new PremiumSurfacePanel
+            {
+                Location = new Point(0, 1),
+                Size = new Size(138, 27),
+                BackColor = Color.FromArgb(26, 34, 52),
+                TopColor = Color.FromArgb(42, loaderAccent),
+                BottomColor = Color.FromArgb(20, loaderAccent),
+                OutlineColor = Color.FromArgb(100, loaderAccent),
+                CornerRadius = 8,
+                Padding = new Padding(7, 3, 8, 3),
+                Margin = Padding.Empty
+            };
+            var loaderIcon = new PictureBox
+            {
+                Image = MainForm.CreateShellIconBitmap(loaderIconKey, loaderAccent, 18),
+                Size = new Size(18, 18),
+                Location = new Point(7, 4),
+                SizeMode = PictureBoxSizeMode.CenterImage,
+                BackColor = Color.Transparent
+            };
+            loaderIcon.Disposed += (_, _) =>
+            {
+                loaderIcon.Image?.Dispose();
+                loaderIcon.Image = null;
+            };
+            var loaderName = new Label
+            {
+                Text = build.DisplayLoader.ToUpperInvariant(),
+                Location = new Point(31, 2),
+                Size = new Size(100, 22),
+                ForeColor = loaderAccent,
+                Font = new Font("Segoe UI Semibold", 8.1f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleLeft,
+                BackColor = Color.Transparent,
+                AutoEllipsis = true
+            };
+            loaderBadge.Controls.Add(loaderIcon);
+            loaderBadge.Controls.Add(loaderName);
+            loaderRow.Controls.Add(loaderBadge);
+
             var info = new Label
             {
-                Text = $"Minecraft {build.MinecraftVersion}  •  {build.DisplayLoader}\nОЗУ: {build.MaximumRamMb} МБ  •  FPS Boost: {(build.FpsBoost ? "вкл." : "выкл.")}\n{build.GameDirectory}",
+                Text = $"Minecraft {build.MinecraftVersion}\nОЗУ: {build.MaximumRamMb} МБ  •  FPS Boost: {(build.FpsBoost ? "вкл." : "выкл.")}\n{build.GameDirectory}",
                 Dock = DockStyle.Top,
                 Height = 68,
                 ForeColor = Color.FromArgb(166, 176, 198),
@@ -344,6 +409,7 @@ internal static class BuildsPageFactory
             actions.Controls.AddRange(new Control[] { launch, edit, folder, duplicate, remove, exportPack });
             card.Controls.Add(actions);
             card.Controls.Add(info);
+            card.Controls.Add(loaderRow);
             card.Controls.Add(header);
             return card;
         }
