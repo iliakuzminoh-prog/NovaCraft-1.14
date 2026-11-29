@@ -487,17 +487,19 @@ TabPage VersionsPage()
         {
             using var background = new SolidBrush(Color.FromArgb(26, 35, 53));
             using var border = new Pen(Color.FromArgb(49, 64, 91));
+            using var font = new Font("Segoe UI Semibold", 8.2f, FontStyle.Bold);
             e.Graphics.FillRectangle(background, e.Bounds);
             e.Graphics.DrawLine(border, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
             var textBounds = Rectangle.Inflate(e.Bounds, -12, 0);
-            TextRenderer.DrawText(e.Graphics, e.Header.Text, new Font("Segoe UI Semibold", 8.2f, FontStyle.Bold),
-                textBounds, Color.FromArgb(166, 184, 211),
+            var headerText = e.Header?.Text ?? string.Empty;
+            TextRenderer.DrawText(e.Graphics, headerText, font, textBounds,
+                Color.FromArgb(166, 184, 211),
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         };
         list.DrawItem += (_, e) => e.DrawDefault = false;
         list.DrawSubItem += (_, e) =>
         {
-            var selected = e.Item.Selected;
+            var selected = e.Item?.Selected == true;
             var alternate = e.ItemIndex % 2 != 0;
             var backgroundColor = selected
                 ? Color.FromArgb(56, 49, 91)
@@ -516,7 +518,8 @@ TabPage VersionsPage()
                 ? Color.FromArgb(230, 237, 249)
                 : Color.FromArgb(166, 183, 207);
             var textBounds = Rectangle.Inflate(e.Bounds, -12, 0);
-            TextRenderer.DrawText(e.Graphics, e.SubItem.Text, list.Font, textBounds, textColor,
+            var subItemText = e.SubItem?.Text ?? string.Empty;
+            TextRenderer.DrawText(e.Graphics, subItemText, list.Font, textBounds, textColor,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         };
 
