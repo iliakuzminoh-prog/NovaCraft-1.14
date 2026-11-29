@@ -360,12 +360,20 @@ internal static class BuildsPageFactory
             {
                 try
                 {
-                    var copy = store.Duplicate(builds, build.Id);
-                    var copyInstance = instanceStore.Create(copy.Name, copy.MinecraftVersion, copy.Loader);
-                    copy.Id = copyInstance.Id;
-                    copy.GameDirectory = instanceStore.GameDir(copyInstance);
-                    Persist();
+                    var copy = store.DuplicateToNewInstance(builds, build.Id, instanceStore);
+                    try
+                    {
+                        store.Save(builds);
+                    }
+                    catch
+                    {
+                        store.Remove(builds, copy.Id);
+                        instanceStore.Delete(copy.Id);
+                        throw;
+                    }
+
                     Refresh();
+                    setStatus("Создана независимая копия «" + copy.Name + "».");
                 }
                 catch (Exception ex)
                 {
