@@ -85,6 +85,36 @@ public sealed class BuildProfileStoreTests
     }
 
     [Fact]
+    public void DuplicateToNewPendingInstance_RemainsHiddenUntilExplicitlyCompleted()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var instanceStore = new InstanceStore(Path.Combine(temp.Path, "NovaCraftData"));
+        var originalInstance = instanceStore.Create("Original", "1.21.1", "fabric");
+        var original = new BuildProfile
+        {
+            Id = originalInstance.Id,
+            Name = "Original",
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric",
+            GameDirectory = instanceStore.GameDir(originalInstance)
+        };
+        var builds = new List<BuildProfile> { original };
+
+        var copy = store.DuplicateToNewPendingInstance(builds, original.Id, instanceStore);
+
+        Assert.Equal(2, builds.Count);
+        Assert.True(instanceStore.IsPending(copy.Id));
+        Assert.DoesNotContain(instanceStore.List(), item => item.Id == copy.Id);
+        Assert.Contains(instanceStore.ListPending(), item => item.Id == copy.Id);
+        Assert.NotEqual(original.GameDirectory, copy.GameDirectory);
+
+        instanceStore.CompletePending(copy.Id);
+
+        Assert.Contains(instanceStore.List(), item => item.Id == copy.Id);
+    }
+
+    [Fact]
     public void DuplicateToNewInstance_TruncatesGeneratedCopyNameToSupportedLimit()
     {
         using var temp = new TemporaryDirectory();
