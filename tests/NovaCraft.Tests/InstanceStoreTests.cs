@@ -52,6 +52,27 @@ public sealed class InstanceStoreTests : IDisposable
     }
 
     [Fact]
+    public void List_SkipsDamagedInstanceAndKeepsOtherInstancesAvailable()
+    {
+        var store = new InstanceStore(root);
+        var healthy = store.Create("Healthy", "1.21.1", "fabric");
+        var damaged = store.Create("Damaged", "1.21.1", "forge");
+        var damagedRecord = store.RecordPath(damaged.Id);
+        var originalBytes = File.ReadAllBytes(damagedRecord);
+        var json = File.ReadAllText(damagedRecord).Replace(
+            "\"Loader\": \"forge\"",
+            "\"Loader\": \"invalid-loader\"");
+        File.WriteAllText(damagedRecord, json);
+
+        var listed = store.List();
+
+        Assert.Contains(listed, item => item.Id == healthy.Id);
+        Assert.DoesNotContain(listed, item => item.Id == damaged.Id);
+        Assert.True(File.Exists(damagedRecord));
+        Assert.NotEqual(originalBytes, File.ReadAllBytes(damagedRecord));
+    }
+
+    [Fact]
     public void Load_RejectsUnknownLoaderInPersistentInstanceRecord()
     {
         var store = new InstanceStore(root);
