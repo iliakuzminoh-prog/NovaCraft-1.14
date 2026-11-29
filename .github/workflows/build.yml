@@ -2,9 +2,9 @@ name: Build NovaCraft
 on:
   workflow_dispatch:
   push:
-    branches: [ main, 'integration/**' ]
+    branches: [ main, 'integration/**', 'feature/**' ]
   pull_request:
-    branches: [ main, 'integration/**' ]
+    branches: [ main, 'integration/**', 'feature/**' ]
 permissions:
   contents: read
 jobs:
