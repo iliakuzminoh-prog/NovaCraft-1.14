@@ -131,6 +131,39 @@ public sealed class ModrinthModUpdateApplierTests
         }));
 
     [Fact]
+    public async Task PrepareAsync_WaitsForModMutationBeforeReadingInstalledJar()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = System.IO.Path.Combine(temp.Path, "mods");
+        var oldBytes = Payload(15);
+        var newBytes = Payload(35);
+        SaveInstalled(mods, "root-old.jar", oldBytes);
+        var rootVersion = Version("root-v2", "root-project", "2.0.0", "root-new.jar", newBytes);
+        using var http = CreateClient(rootVersion, newBytes);
+
+        await ModrinthModFileOperationGate.Gate.WaitAsync();
+        Task<ModrinthModUpdatePlan> preparation;
+        try
+        {
+            preparation = ModrinthModUpdateApplier.PrepareAsync(
+                http,
+                mods,
+                "1.21.1",
+                "fabric",
+                MakeUpdate("root-old.jar", "root-new.jar", newBytes));
+            Assert.False(preparation.IsCompleted);
+        }
+        finally
+        {
+            ModrinthModFileOperationGate.Gate.Release();
+        }
+
+        var plan = await preparation;
+        Assert.Equal("root-v2", plan.Update.NewVersionId);
+        Assert.Equal(newBytes.LongLength, plan.Update.Size);
+    }
+
+    [Fact]
     public async Task ApplyAsync_ReplacesOldJarAndInstallsRequiredDependency()
     {
         using var temp = new TemporaryDirectory();

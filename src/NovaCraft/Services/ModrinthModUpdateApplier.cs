@@ -37,16 +37,36 @@ public static class ModrinthModUpdateApplier
         ArgumentException.ThrowIfNullOrWhiteSpace(loader);
         ArgumentNullException.ThrowIfNull(update);
 
-        var root = Path.GetFullPath(modsDirectory);
-        if (!Directory.Exists(root))
-            throw new DirectoryNotFoundException("Папка mods не найдена: " + root);
-        RejectDirectory(root);
+        string root;
+        string normalizedLoader;
+        Dictionary<string, string> installedVersions;
 
-        var normalizedLoader = loader.Trim().ToLowerInvariant();
-        var manifest = ModrinthModManifestStore.Load(root, minecraftVersion, normalizedLoader);
-        var installedRecord = FindRecord(manifest, update.ProjectId);
-        ValidateExpectedRecord(installedRecord, update);
-        await VerifyFileAsync(SafeCombine(root, installedRecord.FileName), installedRecord.Sha512, cancellationToken);
+        // Snapshot the installed manifest and verify the current JAR while holding
+        // the same gate as install, update and removal. Release before network I/O.
+        await ModrinthModFileOperationGate.Gate.WaitAsync(cancellationToken);
+        try
+        {
+            root = Path.GetFullPath(modsDirectory);
+            if (!Directory.Exists(root))
+                throw new DirectoryNotFoundException("Папка mods не найдена: " + root);
+            RejectDirectory(root);
+
+            normalizedLoader = loader.Trim().ToLowerInvariant();
+            var manifest = ModrinthModManifestStore.Load(root, minecraftVersion, normalizedLoader);
+            var installedRecord = FindRecord(manifest, update.ProjectId);
+            ValidateExpectedRecord(installedRecord, update);
+            await VerifyFileAsync(
+                SafeCombine(root, installedRecord.FileName),
+                installedRecord.Sha512,
+                cancellationToken);
+
+            installedVersions = ModrinthModManifestStore.GetInstalledVersions(manifest)
+                .ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            ModrinthModFileOperationGate.Gate.Release();
+        }
 
         var versionUri = new Uri(ApiRoot, "version/" + Uri.EscapeDataString(update.NewVersionId));
         using var request = new HttpRequestMessage(HttpMethod.Get, versionUri);
@@ -66,8 +86,6 @@ public static class ModrinthModUpdateApplier
             !string.Equals(RequiredString(version, "version_number"), update.NewVersionNumber, StringComparison.Ordinal))
             throw new InvalidDataException("Ответ Modrinth не совпадает с найденным обновлением. Повтори проверку.");
 
-        var installedVersions = ModrinthModManifestStore.GetInstalledVersions(manifest)
-            .ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase);
         installedVersions.Remove(update.ProjectId);
 
         var resolution = await ModrinthDependencyResolver.ResolveAsync(
