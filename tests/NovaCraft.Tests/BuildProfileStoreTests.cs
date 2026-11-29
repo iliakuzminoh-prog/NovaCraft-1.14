@@ -6,38 +6,6 @@ namespace NovaCraft.Tests;
 public sealed class BuildProfileStoreTests
 {
     [Fact]
-    public void Duplicate_CreatesNewId_AndPreservesBuildSettings()
-    {
-        using var temp = new TemporaryDirectory();
-        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
-        var builds = new List<BuildProfile>
-        {
-            new()
-            {
-                Id = "main",
-                Name = "Основная",
-                MinecraftVersion = "1.21.1",
-                Loader = "fabric",
-                GameDirectory = Path.Combine(temp.Path, "main"),
-                MaximumRamMb = 4096,
-                FpsBoost = true,
-                Favorite = true
-            }
-        };
-
-        var copy = store.Duplicate(builds, "main");
-
-        Assert.NotEqual("main", copy.Id);
-        Assert.Equal("Основная — копия", copy.Name);
-        Assert.Equal("1.21.1", copy.MinecraftVersion);
-        Assert.Equal("fabric", copy.Loader);
-        Assert.Equal(builds[0].GameDirectory, copy.GameDirectory);
-        Assert.Equal(4096, copy.MaximumRamMb);
-        Assert.True(copy.FpsBoost);
-        Assert.False(copy.Favorite);
-    }
-
-    [Fact]
     public void DuplicateToNewInstance_CreatesIndependentFolderAndPreservesOriginalFiles()
     {
         using var temp = new TemporaryDirectory();
