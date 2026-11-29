@@ -26,8 +26,13 @@ TabPage AccountPage()
     {
         var p = new TabPage("Скины") { BackColor = Color.FromArgb(13, 15, 25), Padding = new Padding(24), AutoScroll = true };
 
-        p.Controls.Add(new Label { Text = "ПРОФИЛИ И СКИНЫ", Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold), AutoSize = true, ForeColor = Color.White, Location = new Point(24, 20) });
-        p.Controls.Add(new Label { Text = "Офлайн-профили с постоянным UUID и локальными скинами. Никакой Microsoft-авторизации.", AutoSize = true, ForeColor = Color.FromArgb(151, 161, 183), Location = new Point(27, 61) });
+        var pageHeader = CreatePremiumPageHeader(
+            "Профили и скины",
+            "Офлайн-профили с постоянным UUID и локальными скинами.",
+            "profile");
+        pageHeader.Location = new Point(24, 8);
+        pageHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        p.Controls.Add(pageHeader);
 
         var profileCard = ModernCard(860, 205, "ОФЛАЙН-ПРОФИЛИ", Color.FromArgb(22, 25, 39));
         profileCard.Location = new Point(24, 98);
@@ -334,21 +339,13 @@ TabPage ServersPage()
             Padding = new Padding(24),
             AutoScroll = true
         };
-        p.Controls.Add(new Label
-        {
-            Text = "СЕРВЕРА",
-            AutoSize = true,
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold),
-            Location = new Point(24, 18)
-        });
-        p.Controls.Add(new Label
-        {
-            Text = "Избранное, проверка доступности и быстрый запуск.",
-            AutoSize = true,
-            ForeColor = Color.FromArgb(151, 161, 183),
-            Location = new Point(27, 62)
-        });
+        var pageHeader = CreatePremiumPageHeader(
+            "Сервера",
+            "Избранное, проверка доступности и быстрый запуск Minecraft.",
+            "server");
+        pageHeader.Location = new Point(24, 8);
+        pageHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        p.Controls.Add(pageHeader);
 
         var serverCard = ModernCard(900, 490, "ИЗБРАННЫЕ СЕРВЕРЫ", Color.FromArgb(22, 27, 42));
         serverCard.Location = new Point(24, 102);
@@ -524,22 +521,13 @@ TabPage DiagnosticsPage()
             Padding = new Padding(24),
             AutoScroll = true
         };
-        p.Controls.Add(new Label
-        {
-            Text = "ПРОВЕРКА И АВТОИСПРАВЛЕНИЕ",
-            Font = new Font("Segoe UI Semibold", 24, FontStyle.Bold),
-            AutoSize = true,
-            ForeColor = Color.White,
-            Location = new Point(24, 18)
-        });
-        p.Controls.Add(new Label
-        {
-            Text = "Проверяются папка игры, доступ на запись, память, Java и файлы выбранной версии. Ошибки не замалчиваются: подробности попадают в журнал NovaCraft.",
-            AutoSize = false,
-            Size = new Size(890, 58),
-            ForeColor = Color.FromArgb(160, 172, 193),
-            Location = new Point(27, 62)
-        });
+        var pageHeader = CreatePremiumPageHeader(
+            "Проверка и автоисправление",
+            "Папка игры, доступ на запись, память, Java и целостность файлов Minecraft.",
+            "diagnostics");
+        pageHeader.Location = new Point(24, 8);
+        pageHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        p.Controls.Add(pageHeader);
 
         var diagnosticsCard = ModernCard(900, 310, "СОСТОЯНИЕ ПРОВЕРКИ", Color.FromArgb(22, 27, 42));
         diagnosticsCard.Location = new Point(24, 140);
