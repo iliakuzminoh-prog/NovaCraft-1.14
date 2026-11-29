@@ -327,21 +327,27 @@ public sealed class ModrinthModUpdateApplierTests
         var plan = await ModrinthModUpdateApplier.PrepareAsync(
             http, mods, "1.21.1", "fabric", MakeUpdate("root-old.jar", "root-new.jar", newBytes));
 
-        var sabotagingProgress = new InlineProgress<ModrinthModInstallProgress>(_ =>
+        var sabotageTriggered = false;
+        var sabotagingProgress = new InlineProgress<ModrinthModInstallProgress>(value =>
         {
-            // The final synchronous progress notification is after all downloads, but before
-            // the old JAR is moved. Turning the manifest destination into a directory makes
-            // the atomic commit fail deterministically on the Windows CI runner.
-            if (File.Exists(manifestPath) && !Directory.Exists(manifestPath))
+            // Trigger only after every replacement file has been downloaded and verified,
+            // immediately before the applier begins moving the old JAR.
+            if (!sabotageTriggered &&
+                value.TotalFiles > 0 &&
+                value.CompletedFiles == value.TotalFiles &&
+                File.Exists(manifestPath) &&
+                !Directory.Exists(manifestPath))
             {
                 File.Move(manifestPath, preservedManifestPath);
                 Directory.CreateDirectory(manifestPath);
+                sabotageTriggered = true;
             }
         });
 
+        Exception? commitError = null;
         try
         {
-            await Assert.ThrowsAnyAsync<IOException>(() =>
+            commitError = await Record.ExceptionAsync(() =>
                 ModrinthModUpdateApplier.ApplyAsync(http, plan, sabotagingProgress));
         }
         finally
@@ -351,6 +357,12 @@ public sealed class ModrinthModUpdateApplierTests
             if (File.Exists(preservedManifestPath))
                 File.Move(preservedManifestPath, manifestPath, overwrite: true);
         }
+
+        Assert.True(sabotageTriggered, "The manifest commit failure was not injected.");
+        Assert.NotNull(commitError);
+        Assert.True(
+            commitError is IOException or UnauthorizedAccessException,
+            "Unexpected manifest commit exception: " + commitError.GetType().FullName);
 
         Assert.Equal(oldBytes, await File.ReadAllBytesAsync(System.IO.Path.Combine(mods, "root-old.jar")));
         Assert.False(File.Exists(System.IO.Path.Combine(mods, "root-new.jar")));
