@@ -83,12 +83,15 @@ internal static class BuildsPageFactory
             ForeColor = Color.Gainsboro,
             Margin = new Padding(8, 8, 0, 0)
         };
+        var pendingCopiesButton = MakeButton("Незавершённые копии", SystemIcons.Warning, 178);
+        pendingCopiesButton.Visible = false;
 
         toolbar.Controls.Add(name);
         toolbar.Controls.Add(add);
         toolbar.Controls.Add(importPack);
         toolbar.Controls.Add(importCurseForgePack);
         toolbar.Controls.Add(favoriteOnly);
+        toolbar.Controls.Add(pendingCopiesButton);
 
         var list = new FlowLayoutPanel
         {
@@ -104,6 +107,13 @@ internal static class BuildsPageFactory
         root.Controls.Add(toolbar, 0, 1);
         root.Controls.Add(list, 0, 2);
         p.Controls.Add(root);
+
+        void RefreshPendingCopiesButton()
+        {
+            var pendingCount = instanceStore.ListPending().Count;
+            pendingCopiesButton.Text = "Незавершённые копии (" + pendingCount + ")";
+            pendingCopiesButton.Visible = pendingCount > 0;
+        }
 
         void Persist()
         {
@@ -551,6 +561,7 @@ internal static class BuildsPageFactory
                     }
 
                     persistedAndReady = true;
+                    RefreshPendingCopiesButton();
                     if (!p.IsDisposed)
                     {
                         Refresh();
@@ -569,6 +580,7 @@ internal static class BuildsPageFactory
                         try
                         {
                             instanceStore.Delete(copy.Id);
+                            RefreshPendingCopiesButton();
                         }
                         catch (Exception cleanupError)
                         {
@@ -1300,7 +1312,63 @@ internal static class BuildsPageFactory
             }
         };
 
+        pendingCopiesButton.Click += (_, _) =>
+        {
+            var pending = instanceStore.ListPending();
+            if (pending.Count == 0)
+            {
+                RefreshPendingCopiesButton();
+                setStatus("Незавершённых копий нет.");
+                return;
+            }
+
+            var details = string.Join(
+                Environment.NewLine + Environment.NewLine,
+                pending.Take(6).Select(item =>
+                    "• " + item.Name + Environment.NewLine + instanceStore.InstanceDir(item.Id)));
+            if (pending.Count > 6)
+                details += Environment.NewLine + "…и ещё " + (pending.Count - 6) + ".";
+
+            const string prompt =
+                "Найдены незавершённые копии. Они не отображаются среди рабочих сборок и не затрагивают исходные папки.\n\n" +
+                "Да — удалить только эти частичные экземпляры.\n" +
+                "Нет — оставить файлы на диске.\n\n";
+            var message = prompt + details;
+            var owner = p.FindForm();
+            var choice = owner is null
+                ? MessageBox.Show(message, "Восстановление копий", MessageBoxButtons.YesNo, MessageBoxIcon.Warning)
+                : MessageBox.Show(owner, message, "Восстановление копий", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+
+            if (choice == DialogResult.Yes)
+            {
+                var removed = 0;
+                var failures = new List<string>();
+                foreach (var item in pending)
+                {
+                    try
+                    {
+                        instanceStore.Delete(item.Id);
+                        removed++;
+                    }
+                    catch (Exception ex)
+                    {
+                        failures.Add(item.Name + ": " + ex.Message);
+                    }
+                }
+
+                RefreshPendingCopiesButton();
+                setStatus(failures.Count == 0
+                    ? "Удалены незавершённые копии: " + removed + ". Исходные сборки и их данные не затронуты."
+                    : "Удалено " + removed + " незавершённых копий. Ошибки: " + string.Join(" | ", failures));
+            }
+            else
+            {
+                setStatus("Незавершённые копии оставлены на диске без изменений.");
+            }
+        };
+
         favoriteOnly.CheckedChanged += (_, _) => Refresh();
+        RefreshPendingCopiesButton();
         Refresh();
         return p;
     }
@@ -1329,6 +1397,7 @@ internal static class BuildsPageFactory
             lower.Contains("настроить") ? "settings" :
             lower.Contains("папка") ? "folder" :
             lower.Contains("копия") ? "copy" :
+            lower.Contains("незаверш") ? "diagnostics" :
             lower.Contains("экспорт") ? "download" :
             lower.Contains("удалить") ? "trash" :
             lower.Contains("★") || lower.Contains("☆") ? "star" :
