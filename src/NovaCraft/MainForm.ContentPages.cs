@@ -39,31 +39,14 @@ TabPage LogPage()
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 94));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var heading = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = Color.Transparent,
-            Margin = Padding.Empty
-        };
-        heading.Controls.Add(new Label
-        {
-            Text = "ЖУРНАЛ NOVACRAFT",
-            AutoSize = true,
-            Location = new Point(2, 1),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 21, FontStyle.Bold)
-        });
-        heading.Controls.Add(new Label
-        {
-            Text = "События запуска, загрузок и диагностики в реальном времени.",
-            AutoSize = true,
-            Location = new Point(4, 42),
-            ForeColor = Color.FromArgb(151, 165, 190),
-            Font = new Font("Segoe UI", 9.2f)
-        });
+        var heading = CreatePremiumPageHeader(
+            "Журнал NovaCraft",
+            "События запуска, загрузок и диагностики в реальном времени.",
+            "log");
+        heading.Dock = DockStyle.Fill;
 
         var surface = new PremiumSurfacePanel
         {
