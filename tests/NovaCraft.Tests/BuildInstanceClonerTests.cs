@@ -260,6 +260,26 @@ public sealed class BuildInstanceClonerTests : IDisposable
     }
 
     [Fact]
+    public void CopySelected_AbortsAndCleansDestinationWhenSourceChangesAfterPreflight()
+    {
+        var sourceFile = Path.Combine(source, "mods", "changing.jar");
+        Directory.CreateDirectory(Path.GetDirectoryName(sourceFile)!);
+        File.WriteAllText(sourceFile, "small");
+        var progress = new MutatingProgress(() => File.WriteAllText(sourceFile, "source-grew-after-preflight"));
+
+        Assert.Throws<IOException>(() =>
+            BuildInstanceCloner.CopySelected(
+                source,
+                destination,
+                new BuildCloneOptions(),
+                CancellationToken.None,
+                progress));
+
+        Assert.False(Directory.Exists(destination));
+        Assert.Equal("source-grew-after-preflight", File.ReadAllText(sourceFile));
+    }
+
+    [Fact]
     public void CopySelected_RejectsExpectedFolderWhenAFileOccupiesItsPath()
     {
         var modsPath = Path.Combine(source, "mods");
@@ -293,6 +313,21 @@ public sealed class BuildInstanceClonerTests : IDisposable
 
         public void Report(BuildCloneProgress value) => Reports.Add(value);
     }
+
+    private sealed class MutatingProgress(Action mutate) : IProgress<BuildCloneProgress>
+    {
+        private bool mutated;
+
+        public void Report(BuildCloneProgress value)
+        {
+            if (mutated || value.CurrentItem != "Подготовка файлов")
+                return;
+
+            mutated = true;
+            mutate();
+        }
+    }
+
 
     private sealed class CancellingProgress(CancellationTokenSource cancellation) : IProgress<BuildCloneProgress>
     {
