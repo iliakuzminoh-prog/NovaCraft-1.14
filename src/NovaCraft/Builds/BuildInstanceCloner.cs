@@ -42,6 +42,7 @@ public static class BuildInstanceCloner
         CancellationToken cancellationToken = default,
         IProgress<BuildCloneProgress>? progress = null)
     {
+        ArgumentNullException.ThrowIfNull(options);
         var (sourceRoot, destinationRoot) = ValidatePaths(
             sourceGameDirectory,
             destinationGameDirectory);
