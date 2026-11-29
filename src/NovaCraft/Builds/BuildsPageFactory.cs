@@ -577,6 +577,47 @@ internal static class BuildsPageFactory
                     if (!p.IsDisposed)
                         setStatus("Подготовка копии «" + newCopy.Name + "»: проверка файлов и свободного места…");
 
+                    var estimate = await Task.Run(
+                        () => BuildInstanceCloner.EstimateSelected(
+                            build.GameDirectory,
+                            newCopy.GameDirectory,
+                            options,
+                            cancellation.Token),
+                        cancellation.Token);
+
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    if (p.IsDisposed)
+                        throw new OperationCanceledException(cancellation.Token);
+
+                    var estimateDetails = estimate.FilesToCopy == 0
+                        ? "В выбранных категориях файлов для переноса не найдено."
+                        : "Файлов: " + estimate.FilesToCopy + "\\nОбъём: " + FormatBytes(estimate.BytesToCopy);
+                    var confirmationText =
+                        "Новая сборка: " + newCopy.Name + "\\n\\n" +
+                        "Предварительная оценка выбранных данных:\\n" + estimateDetails +
+                        "\\n\\nПроверка свободного места пройдена с резервом. " +
+                        "Перед фактическим копированием содержимое и свободное место будут проверены повторно. " +
+                        "Исходная сборка не изменяется.\\n\\nПродолжить?";
+                    var owner = p.FindForm();
+                    var confirmation = owner is null
+                        ? MessageBox.Show(
+                            confirmationText,
+                            "Проверка копирования · NovaCraft",
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Information)
+                        : MessageBox.Show(
+                            owner,
+                            confirmationText,
+                            "Проверка копирования · NovaCraft",
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Information);
+
+                    if (confirmation != DialogResult.Yes)
+                    {
+                        cancellation.Cancel();
+                        cancellation.Token.ThrowIfCancellationRequested();
+                    }
+
                     var copyResult = await Task.Run(() =>
                         BuildInstanceCloner.CopySelected(
                             build.GameDirectory,
