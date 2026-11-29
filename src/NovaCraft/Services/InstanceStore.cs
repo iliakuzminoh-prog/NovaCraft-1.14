@@ -209,8 +209,14 @@ public sealed class InstanceStore
         {
             var id = Path.GetFileName(dir);
             if (!IsValidId(id) || !IsPending(id)) continue;
-            var info = Load(id);
-            if (info is not null) result.Add(info);
+            var info = Load(id) ?? new InstanceInfo
+            {
+                Id = id,
+                Name = "Незавершённая копия " + id,
+                MinecraftVersion = "",
+                Loader = "vanilla"
+            };
+            result.Add(info);
         }
         return result.OrderBy(x => x.CreatedUtc).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -356,10 +362,12 @@ public sealed class InstanceStore
     {
         var record = RecordPath(id);
         var marker = Path.Combine(InstanceDir(id), PendingMarkerFileName);
-        if (!File.Exists(record) || !File.Exists(marker))
-            throw new InvalidOperationException("The instance is not in a pending state.");
+        if (!File.Exists(record))
+            throw new InvalidOperationException("The instance record does not exist.");
 
-        File.Delete(marker);
+        // Idempotent: a crash or retry after marker removal must not turn a ready instance into an error.
+        if (File.Exists(marker))
+            File.Delete(marker);
     }
 
     /// <summary>Removes the instance record and its isolated game folder. An adopted CustomGameDir is never touched.</summary>
