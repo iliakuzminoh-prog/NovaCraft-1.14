@@ -43,6 +43,43 @@ public sealed class InstanceStoreTests : IDisposable
     }
 
     [Fact]
+    public void Create_RejectsUnknownLoaderInsteadOfDefaultingToFabric()
+    {
+        var store = new InstanceStore(root);
+
+        Assert.Throws<ArgumentException>(() => store.Create("Invalid", "1.21.1", "unknown-loader"));
+        Assert.Empty(store.List());
+    }
+
+    [Fact]
+    public void Load_RejectsUnknownLoaderInPersistentInstanceRecord()
+    {
+        var store = new InstanceStore(root);
+        var instance = store.Create("Known", "1.21.1", "fabric");
+        var recordPath = store.RecordPath(instance.Id);
+        var json = File.ReadAllText(recordPath).Replace(
+            "\"Loader\": \"fabric\"",
+            "\"Loader\": \"unknown-loader\"");
+        File.WriteAllText(recordPath, json);
+
+        Assert.Throws<InvalidDataException>(() => store.Load(instance.Id));
+    }
+
+    [Fact]
+    public void Matches_ReturnsFalseForUnknownLoaderInsteadOfTreatingItAsFabric()
+    {
+        var info = new InstanceInfo
+        {
+            Id = "bad-loader",
+            Name = "Bad",
+            MinecraftVersion = "1.21.1",
+            Loader = "unknown-loader"
+        };
+
+        Assert.False(InstanceStore.Matches(info, "1.21.1", "fabric"));
+    }
+
+    [Fact]
     public void DifferentLoadersGetDifferentGameFolders()
     {
         var store = new InstanceStore(root);
