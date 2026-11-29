@@ -299,12 +299,13 @@ TabPage HomePage()
             {
                 Colors = new[]
                 {
-                    Color.FromArgb(242, 7, 14, 24),
-                    Color.FromArgb(224, 7, 14, 24),
-                    Color.FromArgb(112, 7, 14, 24),
+                    Color.FromArgb(255, 7, 14, 24),
+                    Color.FromArgb(255, 7, 14, 24),
+                    Color.FromArgb(196, 7, 14, 24),
+                    Color.FromArgb(78, 7, 14, 24),
                     Color.FromArgb(0, 7, 14, 24)
                 },
-                Positions = new[] { 0f, 0.34f, 0.68f, 1f }
+                Positions = new[] { 0f, 0.42f, 0.58f, 0.78f, 1f }
             };
             e.Graphics.FillRectangle(gradient, shade.ClientRectangle);
         };
