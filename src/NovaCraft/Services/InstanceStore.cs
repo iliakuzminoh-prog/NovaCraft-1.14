@@ -380,12 +380,13 @@ public sealed class InstanceStore
     /// <summary>Marks a completed pending instance as available to normal instance discovery.</summary>
     public void CompletePending(string id)
     {
-        var record = RecordPath(id);
         var marker = Path.Combine(InstanceDir(id), PendingMarkerFileName);
-        if (!File.Exists(record))
-            throw new InvalidOperationException("The instance record does not exist.");
+        var info = Load(id);
+        if (info is null)
+            throw new InvalidDataException("The pending instance record is missing or invalid.");
 
-        // Idempotent: a crash or retry after marker removal must not turn a ready instance into an error.
+        // Validate the persisted record before exposing the instance to normal discovery.
+        // Idempotent: retrying after a successful marker removal is safe.
         if (File.Exists(marker))
             File.Delete(marker);
     }
