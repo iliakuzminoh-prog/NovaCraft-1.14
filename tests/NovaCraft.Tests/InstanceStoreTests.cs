@@ -9,6 +9,24 @@ public sealed class InstanceStoreTests : IDisposable
     public InstanceStoreTests() => Directory.CreateDirectory(root);
 
     [Fact]
+    public void Create_SkipsExistingUnregisteredDirectoryAndPreservesItsFiles()
+    {
+        var store = new InstanceStore(root);
+        var orphanedDirectory = store.InstanceDir("preserved");
+        Directory.CreateDirectory(orphanedDirectory);
+        var marker = Path.Combine(orphanedDirectory, "user-note.txt");
+        File.WriteAllText(marker, "do-not-overwrite");
+
+        var created = store.Create("Preserved", "1.21.1", "fabric");
+
+        Assert.Equal("preserved-2", created.Id);
+        Assert.NotEqual(orphanedDirectory, store.InstanceDir(created.Id));
+        Assert.True(File.Exists(marker));
+        Assert.Equal("do-not-overwrite", File.ReadAllText(marker));
+        Assert.True(store.Exists(created.Id));
+    }
+
+    [Fact]
     public void DifferentLoadersGetDifferentGameFolders()
     {
         var store = new InstanceStore(root);
