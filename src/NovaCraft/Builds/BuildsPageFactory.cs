@@ -784,9 +784,17 @@ internal static class BuildsPageFactory
 
             ok.Click += (_, _) =>
             {
-                if (string.IsNullOrWhiteSpace(buildName.Text))
+                var validatedBuildName = buildName.Text.Trim();
+                if (string.IsNullOrWhiteSpace(validatedBuildName) ||
+                    validatedBuildName.Length > 128 ||
+                    validatedBuildName.Any(char.IsControl))
                 {
-                    MessageBox.Show(dialog, "Название не может быть пустым.", "NovaCraft", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(
+                        dialog,
+                        "Название должно содержать от 1 до 128 печатных символов.",
+                        "Некорректное название",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
                     return;
                 }
                 if (versionChoice.SelectedItem is null || loaderChoice.SelectedItem is null)
@@ -827,7 +835,7 @@ internal static class BuildsPageFactory
                             selectedVersion,
                             selectedLoader,
                             instanceStore,
-                            buildName.Text.Trim());
+                            validatedBuildName);
 
                         if (string.Equals(settings.ActiveBuildId, previousId, StringComparison.OrdinalIgnoreCase))
                         {
@@ -852,7 +860,7 @@ internal static class BuildsPageFactory
                     }
                     else
                     {
-                        build.Name = buildName.Text.Trim();
+                        build.Name = validatedBuildName;
                     }
 
                     build.MaximumRamMb = (int)ramInput.Value;
