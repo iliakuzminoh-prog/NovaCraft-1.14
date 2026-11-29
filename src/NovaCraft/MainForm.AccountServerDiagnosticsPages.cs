@@ -306,6 +306,7 @@ TabPage AccountPage()
         void LayoutAccountCards()
         {
             var width = Math.Max(620, p.ClientSize.Width - 48);
+            pageHeader.Width = width;
             profileCard.Width = width;
             skinCard.Width = width;
 
@@ -491,6 +492,7 @@ TabPage ServersPage()
         void LayoutServers()
         {
             var width = Math.Max(620, p.ClientSize.Width - 48);
+            pageHeader.Width = width;
             serverCard.Width = width;
             var innerWidth = Math.Max(300, serverCard.ClientSize.Width - 36);
             address.Width = Math.Max(180, innerWidth - add.Width - 12);
@@ -587,6 +589,7 @@ TabPage DiagnosticsPage()
         void LayoutDiagnostics()
         {
             var width = Math.Max(620, p.ClientSize.Width - 48);
+            pageHeader.Width = width;
             diagnosticsCard.Width = width;
             resultSurface.Width = Math.Max(300, diagnosticsCard.ClientSize.Width - 36);
         }
