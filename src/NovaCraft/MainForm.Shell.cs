@@ -576,6 +576,26 @@ internal sealed partial class MainForm
             profileHeaderButton.Text = "Профиль · " + profileName;
     }
 
+    private static string GetHubTabIcon(string caption)
+    {
+        var name = caption.Trim().ToLowerInvariant();
+        if (name.Contains("верс")) return "version";
+        if (name.Contains("мод")) return "mods";
+        if (name.Contains("ресурс")) return "resourcepack";
+        if (name.Contains("шейдер")) return "shader";
+        if (name.Contains("датапак")) return "datapack";
+        if (name.Contains("сбор")) return "builds";
+        if (name.Contains("java")) return "java";
+        if (name.Contains("производ")) return "performance";
+        if (name.Contains("сервер")) return "server";
+        if (name.Contains("музык")) return "music";
+        if (name.Contains("новост")) return "news";
+        if (name.Contains("журнал")) return "log";
+        if (name.Contains("провер") || name.Contains("диагност")) return "diagnostics";
+        if (name.Contains("настрой")) return "settings";
+        return "catalog";
+    }
+
     private void RefreshShellProviderSummary()
     {
         var cfReady = curseForgeApiKeyStore.HasKey;
