@@ -53,6 +53,9 @@ public static class ModrinthModUpdateChecker
                 "Для проверки модов выбери Fabric, Forge, NeoForge или Quilt.",
                 nameof(loader));
 
+        await ModrinthModUpdateRecoveryService.RecoverAsync(
+            root, minecraftVersion, normalizedLoader, cancellationToken);
+
         var verified = new List<ModrinthInstalledMod>();
         var missing = new List<string>();
 

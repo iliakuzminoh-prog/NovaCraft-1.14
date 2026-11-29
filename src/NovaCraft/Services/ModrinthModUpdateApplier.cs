@@ -37,8 +37,11 @@ public static class ModrinthModUpdateApplier
         ArgumentException.ThrowIfNullOrWhiteSpace(loader);
         ArgumentNullException.ThrowIfNull(update);
 
-        string root;
-        string normalizedLoader;
+        var root = Path.GetFullPath(modsDirectory);
+        var normalizedLoader = loader.Trim().ToLowerInvariant();
+        await ModrinthModUpdateRecoveryService.RecoverAsync(
+            root, minecraftVersion, normalizedLoader, cancellationToken);
+
         Dictionary<string, string> installedVersions;
 
         // Snapshot the installed manifest and verify the current JAR while holding
@@ -46,12 +49,10 @@ public static class ModrinthModUpdateApplier
         await ModrinthModFileOperationGate.Gate.WaitAsync(cancellationToken);
         try
         {
-            root = Path.GetFullPath(modsDirectory);
             if (!Directory.Exists(root))
                 throw new DirectoryNotFoundException("Папка mods не найдена: " + root);
             RejectDirectory(root);
 
-            normalizedLoader = loader.Trim().ToLowerInvariant();
             var manifest = ModrinthModManifestStore.Load(root, minecraftVersion, normalizedLoader);
             var installedRecord = FindRecord(manifest, update.ProjectId);
             ValidateExpectedRecord(installedRecord, update);
@@ -132,6 +133,9 @@ public static class ModrinthModUpdateApplier
         if (plan.Resolution.UnresolvedRequired.Count > 0 ||
             plan.Resolution.IncompatibleDependencies.Count > 0)
             throw new InvalidOperationException("План обновления содержит неразрешённые или несовместимые зависимости.");
+
+        await ModrinthModUpdateRecoveryService.RecoverAsync(
+            plan.ModsDirectory, plan.MinecraftVersion, plan.Loader, cancellationToken);
 
         await ModrinthModFileOperationGate.Gate.WaitAsync(cancellationToken);
         string? stagingDirectory = null;
@@ -276,7 +280,29 @@ public static class ModrinthModUpdateApplier
 
             cancellationToken.ThrowIfCancellationRequested();
             await VerifyFileAsync(oldPath, oldRecord.Sha512, CancellationToken.None);
-            var backupPath = SafeCombine(backupDirectory, Guid.NewGuid().ToString("N") + ".bak");
+
+            var journal = new ModrinthUpdateTransactionJournal
+            {
+                MinecraftVersion = plan.MinecraftVersion,
+                Loader = plan.Loader,
+                ProjectId = update.ProjectId,
+                OldVersionId = oldRecord.VersionId,
+                OldVersionNumber = oldRecord.VersionNumber,
+                OldFileName = oldRecord.FileName,
+                OldSha512 = oldRecord.Sha512,
+                NewVersionId = rootFile.VersionId,
+                NewFiles = filesToDownload.Select(file => new ModrinthUpdateJournalFile(
+                    file.ProjectId,
+                    file.VersionId,
+                    file.VersionNumber,
+                    file.FileName,
+                    file.Sha512,
+                    file.InstalledAsDependency)).ToList()
+            };
+
+            // Durable recovery metadata is written before the first change in mods/.
+            ModrinthModUpdateRecoveryService.WriteJournal(stagingDirectory, journal);
+            var backupPath = SafeCombine(backupDirectory, journal.BackupFileName);
             File.Move(oldPath, backupPath, overwrite: false);
             backups.Add((oldPath, backupPath, oldRecord.Sha512));
             await VerifyFileAsync(backupPath, oldRecord.Sha512, CancellationToken.None);

@@ -37,6 +37,14 @@ public static class ModrinthModManagementService
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modsDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(minecraftVersion);
+        ArgumentException.ThrowIfNullOrWhiteSpace(loader);
+        var recoveryRoot = Path.GetFullPath(modsDirectory);
+        if (!Directory.Exists(recoveryRoot))
+            return Array.Empty<ModrinthManagedModInfo>();
+        await ModrinthModUpdateRecoveryService.RecoverAsync(
+            recoveryRoot, minecraftVersion, loader, cancellationToken);
+
         await OperationGate.WaitAsync(cancellationToken);
         try
         {
@@ -118,6 +126,14 @@ public static class ModrinthModManagementService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modsDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(minecraftVersion);
+        ArgumentException.ThrowIfNullOrWhiteSpace(loader);
+        var recoveryRoot = Path.GetFullPath(modsDirectory);
+        if (!Directory.Exists(recoveryRoot))
+            return null;
+        await ModrinthModUpdateRecoveryService.RecoverAsync(
+            recoveryRoot, minecraftVersion, loader, cancellationToken);
 
         await OperationGate.WaitAsync(cancellationToken);
         try

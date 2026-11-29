@@ -273,6 +273,17 @@ async Task LaunchAsync()
             }
 
             var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
+            var recovery = await ModrinthModUpdateRecoveryService.RecoverAsync(
+                modsDirectory, v, settings.ModLoader);
+            foreach (var recoveryMessage in recovery.Messages)
+                WriteLog("Восстановление Modrinth перед запуском: " + recoveryMessage);
+            if (recovery.RecoveredTransactions > 0 || recovery.FinalizedTransactions > 0)
+            {
+                status.Text =
+                    "Восстановлено транзакций: " + recovery.RecoveredTransactions +
+                    "; завершено: " + recovery.FinalizedTransactions + ".";
+            }
+
             var rendererMods = HardwareDiagnosticsService.FindModernRendererMods(modsDirectory);
             if (rendererMods.Count > 0)
             {

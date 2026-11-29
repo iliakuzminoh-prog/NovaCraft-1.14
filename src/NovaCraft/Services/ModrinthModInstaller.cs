@@ -42,6 +42,8 @@ public static class ModrinthModInstaller
         ArgumentException.ThrowIfNullOrWhiteSpace(modsDirectory);
 
         var root = Path.GetFullPath(modsDirectory);
+        await ModrinthModUpdateRecoveryService.RecoverAsync(
+            root, minecraftVersion, loader, cancellationToken);
         IReadOnlyDictionary<string, string> installedVersions;
         await InstallGate.WaitAsync(cancellationToken);
         try
@@ -89,6 +91,9 @@ public static class ModrinthModInstaller
             throw new InvalidOperationException(
                 "Не удалось разрешить обязательные зависимости:" + Environment.NewLine + details);
         }
+
+        await ModrinthModUpdateRecoveryService.RecoverAsync(
+            plan.ModsDirectory, plan.MinecraftVersion, plan.Loader, cancellationToken);
 
         await InstallGate.WaitAsync(cancellationToken);
         string? stagingDirectory = null;

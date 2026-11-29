@@ -987,6 +987,18 @@ TabPage ModsPage()
                 };
 
                 SetBusy(true, "Проверяю установленные моды Modrinth…");
+                var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
+                var recovery = await ModrinthModUpdateRecoveryService.RecoverAsync(
+                    modsDirectory, selectedGame, selectedLoader);
+                foreach (var recoveryMessage in recovery.Messages)
+                    WriteLog("Восстановление Modrinth: " + recoveryMessage);
+                if (recovery.RecoveredTransactions > 0 || recovery.FinalizedTransactions > 0)
+                {
+                    status.Text =
+                        "Восстановлено: " + recovery.RecoveredTransactions +
+                        "; завершено транзакций: " + recovery.FinalizedTransactions + ".";
+                }
+
                 var check = await ModrinthModUpdateChecker.CheckAsync(
                     http,
                     Path.Combine(settings.GameDirectory, "mods"),
@@ -1010,7 +1022,6 @@ TabPage ModsPage()
                 }
                 else
                 {
-                    var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
                     var prepared = new List<ModrinthModUpdatePlan>();
                     var preparationFailures = new List<string>();
 
