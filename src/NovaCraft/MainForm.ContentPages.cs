@@ -2010,15 +2010,15 @@ TabPage MusicPage()
             Location = new Point(16, 80),
             Height = 34,
             Width = 390,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left,
             ReadOnly = true
         };
         var browse = ModernButton("Выбрать OGG", 136, 40);
         browse.Location = new Point(416, 77);
-        browse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        browse.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         var installPack = ModernButton("Создать ресурс-пак", 190, 40);
         installPack.Location = new Point(562, 77);
-        installPack.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        installPack.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         var packResult = new Label
         {
             Text = "Пакет будет создан в папке resourcepacks выбранной игры.",
@@ -2089,6 +2089,24 @@ TabPage MusicPage()
         };
 
         oggCard.Controls.AddRange(new Control[] { customMusicPath, browse, installPack, packResult });
+
+        void LayoutCustomMusicControls()
+        {
+            var available = Math.Max(520, oggCard.ClientSize.Width);
+            installPack.Location = new Point(Math.Max(310, available - installPack.Width - 16), 77);
+            browse.Location = new Point(Math.Max(166, installPack.Left - browse.Width - 10), 77);
+            customMusicPath.SetBounds(16, 80, Math.Max(150, browse.Left - 28), 34);
+            packResult.Width = Math.Max(300, available - 32);
+
+            var description = oggCard.Controls
+                .OfType<Label>()
+                .FirstOrDefault(label => label.Text.StartsWith("Отдельный ресурс-пак", StringComparison.Ordinal));
+            if (description is not null)
+                description.Width = Math.Max(300, available - 32);
+        }
+
+        oggCard.Resize += (_, _) => LayoutCustomMusicControls();
+        LayoutCustomMusicControls();
 
         root.Controls.Add(heading, 0, 0);
         root.Controls.Add(main, 0, 1);
