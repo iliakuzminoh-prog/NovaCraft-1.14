@@ -86,7 +86,22 @@ public sealed class BuildProfileStore
         ICollection<BuildProfile> builds,
         string sourceId,
         InstanceStore instanceStore,
-        string? requestedName = null)
+        string? requestedName = null) =>
+        DuplicateToNewInstanceCore(builds, sourceId, instanceStore, requestedName, pending: false);
+
+    public BuildProfile DuplicateToNewPendingInstance(
+        ICollection<BuildProfile> builds,
+        string sourceId,
+        InstanceStore instanceStore,
+        string? requestedName = null) =>
+        DuplicateToNewInstanceCore(builds, sourceId, instanceStore, requestedName, pending: true);
+
+    private BuildProfile DuplicateToNewInstanceCore(
+        ICollection<BuildProfile> builds,
+        string sourceId,
+        InstanceStore instanceStore,
+        string? requestedName,
+        bool pending)
     {
         ArgumentNullException.ThrowIfNull(builds);
         ArgumentNullException.ThrowIfNull(instanceStore);
@@ -115,11 +130,9 @@ public sealed class BuildProfileStore
             copyName = baseName[..Math.Min(baseName.Length, prefixLength)].TrimEnd() + suffixText;
         }
 
-        var instance = instanceStore.Create(
-            copyName,
-            source.MinecraftVersion,
-            source.Loader,
-            source.LoaderVersion);
+        var instance = pending
+            ? instanceStore.CreatePending(copyName, source.MinecraftVersion, source.Loader, source.LoaderVersion)
+            : instanceStore.Create(copyName, source.MinecraftVersion, source.Loader, source.LoaderVersion);
 
         try
         {
