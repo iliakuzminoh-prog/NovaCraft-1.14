@@ -174,13 +174,37 @@ TabPage AccountPage()
         model.Items.AddRange(new object[] { "Classic · 4px", "Slim · 3px" }); model.SelectedIndex = 0;
         var openFolder = ModernButton("Открыть папку скинов", 190, 38); openFolder.Location = new Point(260, 240);
 
+        void ClearPreview()
+        {
+            var old = preview.Image;
+            preview.Image = null;
+            old?.Dispose();
+        }
+
         void LoadPreview(string path)
         {
-            using var stream = File.OpenRead(path);
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length is < 1 or > 8_000_000)
+                throw new InvalidDataException("Файл скина отсутствует или превышает 8 МБ.");
+
+            using var stream = new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var image = Image.FromStream(stream, false, true);
+            if (!((image.Width == 64 && image.Height == 64) ||
+                  (image.Width == 64 && image.Height == 32)))
+                throw new InvalidDataException("Сохранённый скин имеет неверный размер. Нужен PNG 64×64 или 64×32.");
+
             var copy = new Bitmap(image);
-            var old = preview.Image; preview.Image = copy; old?.Dispose();
+            var old = preview.Image;
+            preview.Image = copy;
+            old?.Dispose();
         }
+
+        preview.Disposed += (_, _) =>
+        {
+            preview.Image?.Dispose();
+            preview.Image = null;
+        };
 
         string GetSkinDestination(OfflineProfile profile)
         {
@@ -243,9 +267,24 @@ TabPage AccountPage()
             model.SelectedIndex = profile.Slim ? 1 : 0;
             if (!string.IsNullOrWhiteSpace(profile.SkinPath) && File.Exists(profile.SkinPath))
             {
-                try { LoadPreview(profile.SkinPath); } catch { }
+                try
+                {
+                    LoadPreview(profile.SkinPath);
+                    skinStatus.Text = "Локальный скин загружен для «" + profile.Username + "».";
+                }
+                catch (Exception ex)
+                {
+                    ClearPreview();
+                    skinStatus.Text = "Не удалось открыть сохранённый скин: " + ex.Message;
+                }
             }
-            else skinStatus.Text = "Для этого профиля локальный скин ещё не выбран.";
+            else
+            {
+                ClearPreview();
+                skinStatus.Text = string.IsNullOrWhiteSpace(profile.SkinPath)
+                    ? "Для этого профиля локальный скин ещё не выбран."
+                    : "Файл скина не найден. Выбери PNG заново.";
+            }
         };
 
         p.Controls.Add(skinCard);
