@@ -313,6 +313,7 @@ TabPage ServersPage()
 
         var serverCard = ModernCard(900, 490, "ИЗБРАННЫЕ СЕРВЕРЫ", Color.FromArgb(22, 27, 42));
         serverCard.Location = new Point(24, 102);
+        serverCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
         var address = new TextBox
         {
@@ -450,7 +451,29 @@ TabPage ServersPage()
         };
 
         serverCard.Controls.AddRange(new Control[] { address, add, list, statusLabel, ping, launch, remove });
+
+        void LayoutServers()
+        {
+            var width = Math.Max(620, p.ClientSize.Width - 48);
+            serverCard.Width = width;
+            var innerWidth = Math.Max(300, serverCard.ClientSize.Width - 36);
+            address.Width = Math.Max(180, innerWidth - add.Width - 12);
+            add.Location = new Point(serverCard.ClientSize.Width - add.Width - 18, 48);
+            list.SetBounds(18, 100, innerWidth, 250);
+            statusLabel.SetBounds(18, 358, innerWidth, 40);
+
+            var compact = innerWidth < 650;
+            ping.Width = compact ? 145 : 175;
+            launch.Width = compact ? 165 : 205;
+            remove.Width = compact ? 150 : 185;
+            ping.Location = new Point(18, 420);
+            launch.Location = new Point(ping.Right + 10, 420);
+            remove.Location = new Point(Math.Max(18, serverCard.ClientSize.Width - remove.Width - 18), 420);
+        }
+
         p.Controls.Add(serverCard);
+        p.Resize += (_, _) => LayoutServers();
+        LayoutServers();
         return p;
     }
 
@@ -481,6 +504,7 @@ TabPage DiagnosticsPage()
 
         var diagnosticsCard = ModernCard(900, 310, "СОСТОЯНИЕ ПРОВЕРКИ", Color.FromArgb(22, 27, 42));
         diagnosticsCard.Location = new Point(24, 140);
+        diagnosticsCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
         var resultSurface = new PremiumSurfacePanel
         {
@@ -504,24 +528,47 @@ TabPage DiagnosticsPage()
         resultSurface.Controls.Add(result);
 
         var repair = ModernButton("Проверить и исправить", 220, 44);
-        repair.Location = new Point(18, 202);
         repair.Click += async (_, _) => await RunAutoRepairAsync(result);
 
         var java = ModernButton("Проверить Java", 160, 44);
-        java.Location = new Point(252, 202);
         java.Click += async (_, _) => result.Text = await CheckJavaAsync();
 
         var copy = ModernButton("Скопировать отчёт", 190, 44);
         copy.BackColor = Color.FromArgb(42, 46, 62);
-        copy.Location = new Point(426, 202);
         copy.Click += (_, _) =>
         {
             if (!string.IsNullOrWhiteSpace(log.Text)) Clipboard.SetText(log.Text);
             status.Text = "Технический отчёт скопирован";
         };
 
-        diagnosticsCard.Controls.AddRange(new Control[] { resultSurface, repair, java, copy });
+        var actions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 112,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            AutoScroll = false,
+            Padding = new Padding(18, 8, 8, 2),
+            Margin = Padding.Empty,
+            BackColor = Color.Transparent
+        };
+        repair.Margin = new Padding(0, 0, 10, 8);
+        java.Margin = new Padding(0, 0, 10, 8);
+        copy.Margin = new Padding(0, 0, 10, 8);
+        actions.Controls.AddRange(new Control[] { repair, java, copy });
+
+        void LayoutDiagnostics()
+        {
+            var width = Math.Max(620, p.ClientSize.Width - 48);
+            diagnosticsCard.Width = width;
+            resultSurface.Width = Math.Max(300, diagnosticsCard.ClientSize.Width - 36);
+        }
+
+        diagnosticsCard.Controls.Add(resultSurface);
+        diagnosticsCard.Controls.Add(actions);
         p.Controls.Add(diagnosticsCard);
+        p.Resize += (_, _) => LayoutDiagnostics();
+        LayoutDiagnostics();
         return p;
     }
 }
