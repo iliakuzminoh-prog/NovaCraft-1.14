@@ -524,27 +524,4 @@ TabPage DiagnosticsPage()
         p.Controls.Add(diagnosticsCard);
         return p;
     }
-
-};
-        p.Controls.Add(new Label { Text = "ПРОВЕРКА И АВТОИСПРАВЛЕНИЕ", Font = new Font("Segoe UI Semibold", 19, FontStyle.Bold), AutoSize = true, ForeColor = Color.White, Location = new Point(24, 22) });
-        p.Controls.Add(new Label { Text = "Проверяются папка игры, доступ на запись, память, Java и файлы выбранной версии. Ошибки не замалчиваются: подробности попадают в журнал NovaCraft.", AutoSize = false, Size = new Size(820, 70), ForeColor = Color.Silver, Location = new Point(26, 70) });
-        var result = new Label { Text = "Проверка ещё не запускалась.", AutoSize = false, Size = new Size(760, 90), ForeColor = Color.FromArgb(190, 205, 220), Location = new Point(26, 155), Padding = new Padding(10), BackColor = Color.FromArgb(27, 31, 39) };
-        var repair = ModernButton("Проверить и исправить", 220, 44);
-        repair.Location = new Point(26, 265);
-        repair.Click += async (_, _) => await RunAutoRepairAsync(result);
-
-        var java = ModernButton("Проверить Java", 160, 44);
-        java.Location = new Point(260, 265);
-        java.Click += async (_, _) => result.Text = await CheckJavaAsync();
-
-        var copy = ModernButton("Скопировать отчёт", 190, 44);
-        copy.Location = new Point(438, 265);
-        copy.Click += (_, _) =>
-        {
-            if (!string.IsNullOrWhiteSpace(log.Text)) Clipboard.SetText(log.Text);
-            status.Text = "Технический отчёт скопирован";
-        };
-        p.Controls.AddRange(new Control[] { result, repair, java, copy });
-        return p;
-    }
 }
