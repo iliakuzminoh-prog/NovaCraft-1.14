@@ -260,7 +260,7 @@ public sealed class ModrinthModUpdateApplierTests
 
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             ModrinthModUpdateApplier.ApplyAsync(http, plan, cancellationToken: cancellation.Token));
 
         Assert.Equal(oldBytes, await File.ReadAllBytesAsync(System.IO.Path.Combine(mods, "root-old.jar")));
