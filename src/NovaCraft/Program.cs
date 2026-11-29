@@ -121,7 +121,7 @@ internal sealed partial class MainForm : Form
     string? selectedModTitle;
     string? selectedDatapackWorldDirectory;
     string modFeedQuery = "";
-    string modFeedSort = "downloads";
+    string modFeedSort = "newest";
     int modFeedOffset;
     bool modFeedLoading;
     bool modFeedHasMore = true;

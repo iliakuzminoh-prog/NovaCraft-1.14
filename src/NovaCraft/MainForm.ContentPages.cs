@@ -931,7 +931,7 @@ TabPage ModsPage()
             Margin = new Padding(0, 0, 8, 8)
         };
         sort.Items.AddRange(new object[] { "Популярные", "Новые", "Обновлённые" });
-        sort.SelectedIndex = 0;
+        sort.SelectedIndex = 1;
 
         var source = new ComboBox
         {
@@ -1082,7 +1082,7 @@ TabPage ModsPage()
             if (modCards.Controls.Count == 0)
             {
                 modFeedQuery = "";
-                modFeedSort = "downloads";
+                modFeedSort = "newest";
                 modFeedOffset = 0;
                 curseForgeModFeedOffset = 0;
                 if (source.SelectedIndex == 1)
