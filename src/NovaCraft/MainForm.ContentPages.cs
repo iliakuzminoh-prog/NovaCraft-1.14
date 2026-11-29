@@ -1098,10 +1098,14 @@ TabPage NewsPage()
         main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
         main.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var playlistCard = new Panel
+        var playlistCard = new PremiumSurfacePanel
         {
             Dock = DockStyle.Fill,
             BackColor = Color.FromArgb(23, 29, 44),
+            TopColor = Color.FromArgb(31, 40, 62),
+            BottomColor = Color.FromArgb(20, 27, 43),
+            OutlineColor = Color.FromArgb(50, 66, 96),
+            CornerRadius = 16,
             Padding = new Padding(14),
             Margin = new Padding(0, 0, 10, 0)
         };
@@ -1155,10 +1159,14 @@ TabPage NewsPage()
         playlistLayout.Controls.Add(playlistActions, 0, 2);
         playlistCard.Controls.Add(playlistLayout);
 
-        var playerCard = new Panel
+        var playerCard = new PremiumSurfacePanel
         {
             Dock = DockStyle.Fill,
             BackColor = Color.FromArgb(23, 29, 44),
+            TopColor = Color.FromArgb(31, 40, 62),
+            BottomColor = Color.FromArgb(20, 27, 43),
+            OutlineColor = Color.FromArgb(50, 66, 96),
+            CornerRadius = 16,
             Padding = new Padding(16),
             Margin = new Padding(0, 0, 0, 0)
         };
@@ -1278,10 +1286,14 @@ TabPage NewsPage()
         main.Controls.Add(playlistCard, 0, 0);
         main.Controls.Add(playerCard, 1, 0);
 
-        var oggCard = new Panel
+        var oggCard = new PremiumSurfacePanel
         {
             Dock = DockStyle.Fill,
             BackColor = Color.FromArgb(23, 29, 44),
+            TopColor = Color.FromArgb(31, 40, 62),
+            BottomColor = Color.FromArgb(20, 27, 43),
+            OutlineColor = Color.FromArgb(50, 66, 96),
+            CornerRadius = 16,
             Padding = new Padding(14),
             Margin = new Padding(0, 10, 0, 0)
         };

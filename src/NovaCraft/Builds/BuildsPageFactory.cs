@@ -775,22 +775,54 @@ internal static class BuildsPageFactory
         return p;
     }
 
-    static Button MakeButton(string text, Icon? icon, int width)
+    static Button MakeButton(string text, Icon? _, int width)
     {
+        var lower = text.ToLowerInvariant();
+        var iconKey =
+            lower.Contains("создать") ? "plus" :
+            lower.Contains("импорт") ? "import" :
+            lower.Contains("запустить") ? "play" :
+            lower.Contains("настроить") ? "settings" :
+            lower.Contains("папка") ? "folder" :
+            lower.Contains("копия") ? "copy" :
+            lower.Contains("экспорт") ? "download" :
+            lower.Contains("удалить") ? "trash" :
+            lower.Contains("★") || lower.Contains("☆") ? "star" :
+            "plugin";
+        var isDanger = lower.Contains("удалить");
+        var back = isDanger ? Color.FromArgb(48, 42, 54) : Color.FromArgb(34, 43, 63);
         var button = new Button
         {
             Text = text,
             Width = width,
-            Height = 34,
+            Height = 36,
             FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(38, 42, 57),
-            ForeColor = Color.White,
+            BackColor = back,
+            ForeColor = Color.FromArgb(237, 242, 251),
+            Font = new Font("Segoe UI Semibold", 8.7f, FontStyle.Bold),
             Cursor = Cursors.Hand,
-            Margin = new Padding(0, 0, 6, 0),
+            Margin = new Padding(0, 0, 7, 7),
             TextImageRelation = TextImageRelation.ImageBeforeText,
             ImageAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(7, 0, 7, 0)
+            Image = MainForm.CreateShellIconBitmap(iconKey, Color.FromArgb(185, 199, 225), 17),
+            Padding = new Padding(8, 0, 7, 0),
+            UseVisualStyleBackColor = false
         };
+        button.FlatAppearance.BorderSize = 1;
+        button.FlatAppearance.BorderColor = Color.FromArgb(57, 73, 101);
+        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(
+            Math.Min(255, back.R + 12),
+            Math.Min(255, back.G + 13),
+            Math.Min(255, back.B + 16));
+        button.Disposed += (_, _) =>
+        {
+            button.Image?.Dispose();
+            button.Image = null;
+        };
+        return button;
+    }
+
+};
         button.FlatAppearance.BorderSize = 0;
         if (icon is not null)
             button.Image = icon.ToBitmap();

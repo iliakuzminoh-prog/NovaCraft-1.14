@@ -261,19 +261,72 @@ TabPage AccountPage()
 
 TabPage ServersPage()
     {
-        var p = new TabPage("Сервера") { BackColor = Color.FromArgb(13,15,25), Padding = new Padding(24), AutoScroll = true };
-        p.Controls.Add(new Label { Text = "СЕРВЕРА", AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold), Location = new Point(24,18) });
-        p.Controls.Add(new Label { Text = "Избранное, проверка доступности и быстрый запуск.", AutoSize = true, ForeColor = Color.FromArgb(151,161,183), Location = new Point(27,62) });
+        var p = new TabPage("Сервера")
+        {
+            BackColor = Color.FromArgb(13, 15, 25),
+            Padding = new Padding(24),
+            AutoScroll = true
+        };
+        p.Controls.Add(new Label
+        {
+            Text = "СЕРВЕРА",
+            AutoSize = true,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 25, FontStyle.Bold),
+            Location = new Point(24, 18)
+        });
+        p.Controls.Add(new Label
+        {
+            Text = "Избранное, проверка доступности и быстрый запуск.",
+            AutoSize = true,
+            ForeColor = Color.FromArgb(151, 161, 183),
+            Location = new Point(27, 62)
+        });
 
-        var address = new TextBox { PlaceholderText = "play.example.net:25565", Location = new Point(27,105), Width = 390, Height = 38 };
-        var add = ModernButton("+ Добавить", 120, 38); add.Location = new Point(427,105);
-        var list = new ListBox { Location = new Point(27,160), Size = new Size(600,280), BackColor = Color.FromArgb(22,25,39), ForeColor = Color.White, BorderStyle = BorderStyle.None };
+        var serverCard = ModernCard(900, 490, "ИЗБРАННЫЕ СЕРВЕРЫ", Color.FromArgb(22, 27, 42));
+        serverCard.Location = new Point(24, 102);
+
+        var address = new TextBox
+        {
+            PlaceholderText = "play.example.net:25565",
+            Location = new Point(18, 48),
+            Width = 620,
+            Height = 38
+        };
+        var add = ModernButton("+ Добавить", 150, 38);
+        add.Location = new Point(650, 48);
+        var list = new ListBox
+        {
+            Location = new Point(18, 100),
+            Size = new Size(864, 250),
+            BackColor = Color.FromArgb(16, 21, 33),
+            ForeColor = Color.White,
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Segoe UI", 10),
+            IntegralHeight = false
+        };
         foreach (var server in settings.FavoriteServers) list.Items.Add(server);
 
-        var statusLabel = new Label { Text = "Выбери сервер и нажми «Проверить».", AutoSize = false, Size = new Size(600, 55), Location = new Point(27,455), ForeColor = Color.FromArgb(165,177,199) };
-        var ping = ModernButton("Проверить сервер", 170, 38); ping.Location = new Point(27,520);
-        var launch = ModernButton("▶  Запустить Minecraft", 205, 38); launch.Location = new Point(207,520);
-        var remove = ModernButton("Удалить выбранный", 170, 38); remove.Location = new Point(422,520); remove.BackColor = Color.FromArgb(42,46,62);
+        var statusLabel = new Label
+        {
+            Text = "Выбери сервер и нажми «Проверить».",
+            AutoSize = false,
+            Size = new Size(864, 40),
+            Location = new Point(18, 358),
+            ForeColor = Color.FromArgb(165, 177, 199),
+            Font = new Font("Segoe UI", 9)
+        };
+        var ping = ModernButton("Проверить сервер", 175, 40);
+        ping.Location = new Point(18, 420);
+        var launch = ModernButton("Запустить Minecraft", 205, 40);
+        launch.Image = CreateShellIconBitmap("play", Color.White, 18);
+        launch.ImageAlign = ContentAlignment.MiddleLeft;
+        launch.TextImageRelation = TextImageRelation.ImageBeforeText;
+        launch.Padding = new Padding(12, 0, 8, 0);
+        launch.Location = new Point(205, 420);
+        var remove = ModernButton("Удалить выбранный", 185, 40);
+        remove.BackColor = Color.FromArgb(42, 46, 62);
+        remove.Location = new Point(423, 420);
 
         void SaveServers()
         {
@@ -297,19 +350,23 @@ TabPage ServersPage()
             return (host, port);
         }
 
-        add.Click += (_,_) =>
+        add.Click += (_, _) =>
         {
             try
             {
                 var value = address.Text.Trim();
                 _ = ParseAddress(value);
                 if (!list.Items.Cast<string>().Contains(value, StringComparer.OrdinalIgnoreCase)) list.Items.Add(value);
-                address.Clear(); SaveServers();
+                address.Clear();
+                SaveServers();
             }
-            catch (Exception ex) { MessageBox.Show(ex.Message, "Адрес сервера", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Адрес сервера", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         };
 
-        ping.Click += async (_,_) =>
+        ping.Click += async (_, _) =>
         {
             if (list.SelectedItem is not string value) return;
             try
@@ -319,17 +376,21 @@ TabPage ServersPage()
                 var result = await QueryMinecraftServerAsync(host, port);
                 statusLabel.Text = result;
             }
-            catch (Exception ex) { statusLabel.Text = "Сервер недоступен: " + ex.Message; }
+            catch (Exception ex)
+            {
+                statusLabel.Text = "Сервер недоступен: " + ex.Message;
+            }
         };
 
-        launch.Click += async (_,_) =>
+        launch.Click += async (_, _) =>
         {
             if (list.SelectedItem is not string value) return;
             try
             {
                 var (host, port) = ParseAddress(value);
                 var selectedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
-                if (string.IsNullOrWhiteSpace(selectedVersion)) throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+                if (string.IsNullOrWhiteSpace(selectedVersion))
+                    throw new InvalidOperationException("Сначала выбери версию Minecraft.");
                 SaveSettings();
                 SetBusy(true, "Подготавливаю подключение к " + host + ":" + port + "…");
                 await InstallSelectedLoaderAsync(selectedVersion);
@@ -340,18 +401,103 @@ TabPage ServersPage()
                 process.Start();
                 status.Text = "Minecraft запущен";
             }
-            catch (Exception ex) { Fail("Не удалось запустить сервер", ex); }
-            finally { SetBusy(false); }
+            catch (Exception ex)
+            {
+                Fail("Не удалось запустить сервер", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
         };
 
-        remove.Click += (_,_) => { if (list.SelectedIndex >= 0) { list.Items.RemoveAt(list.SelectedIndex); SaveServers(); statusLabel.Text = "Сервер удалён из избранного."; } };
-        p.Controls.AddRange(new Control[] { address, add, list, statusLabel, ping, launch, remove });
+        remove.Click += (_, _) =>
+        {
+            if (list.SelectedIndex >= 0)
+            {
+                list.Items.RemoveAt(list.SelectedIndex);
+                SaveServers();
+                statusLabel.Text = "Сервер удалён из избранного.";
+            }
+        };
+
+        serverCard.Controls.AddRange(new Control[] { address, add, list, statusLabel, ping, launch, remove });
+        p.Controls.Add(serverCard);
         return p;
     }
 
 TabPage DiagnosticsPage()
     {
-        var p = new TabPage("Исправление") { BackColor = Color.FromArgb(18, 19, 23), Padding = new Padding(24) };
+        var p = new TabPage("Исправление")
+        {
+            BackColor = Color.FromArgb(13, 15, 25),
+            Padding = new Padding(24),
+            AutoScroll = true
+        };
+        p.Controls.Add(new Label
+        {
+            Text = "ПРОВЕРКА И АВТОИСПРАВЛЕНИЕ",
+            Font = new Font("Segoe UI Semibold", 24, FontStyle.Bold),
+            AutoSize = true,
+            ForeColor = Color.White,
+            Location = new Point(24, 18)
+        });
+        p.Controls.Add(new Label
+        {
+            Text = "Проверяются папка игры, доступ на запись, память, Java и файлы выбранной версии. Ошибки не замалчиваются: подробности попадают в журнал NovaCraft.",
+            AutoSize = false,
+            Size = new Size(890, 58),
+            ForeColor = Color.FromArgb(160, 172, 193),
+            Location = new Point(27, 62)
+        });
+
+        var diagnosticsCard = ModernCard(900, 310, "СОСТОЯНИЕ ПРОВЕРКИ", Color.FromArgb(22, 27, 42));
+        diagnosticsCard.Location = new Point(24, 140);
+
+        var resultSurface = new PremiumSurfacePanel
+        {
+            Location = new Point(18, 48),
+            Size = new Size(864, 125),
+            BackColor = Color.FromArgb(16, 21, 33),
+            TopColor = Color.FromArgb(19, 26, 42),
+            BottomColor = Color.FromArgb(16, 21, 33),
+            OutlineColor = Color.FromArgb(48, 63, 91),
+            CornerRadius = 12,
+            Padding = new Padding(12)
+        };
+        var result = new Label
+        {
+            Text = "Проверка ещё не запускалась.",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(202, 213, 232),
+            Font = new Font("Segoe UI", 9.2f),
+            AutoEllipsis = true
+        };
+        resultSurface.Controls.Add(result);
+
+        var repair = ModernButton("Проверить и исправить", 220, 44);
+        repair.Location = new Point(18, 202);
+        repair.Click += async (_, _) => await RunAutoRepairAsync(result);
+
+        var java = ModernButton("Проверить Java", 160, 44);
+        java.Location = new Point(252, 202);
+        java.Click += async (_, _) => result.Text = await CheckJavaAsync();
+
+        var copy = ModernButton("Скопировать отчёт", 190, 44);
+        copy.BackColor = Color.FromArgb(42, 46, 62);
+        copy.Location = new Point(426, 202);
+        copy.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(log.Text)) Clipboard.SetText(log.Text);
+            status.Text = "Технический отчёт скопирован";
+        };
+
+        diagnosticsCard.Controls.AddRange(new Control[] { resultSurface, repair, java, copy });
+        p.Controls.Add(diagnosticsCard);
+        return p;
+    }
+
+};
         p.Controls.Add(new Label { Text = "ПРОВЕРКА И АВТОИСПРАВЛЕНИЕ", Font = new Font("Segoe UI Semibold", 19, FontStyle.Bold), AutoSize = true, ForeColor = Color.White, Location = new Point(24, 22) });
         p.Controls.Add(new Label { Text = "Проверяются папка игры, доступ на запись, память, Java и файлы выбранной версии. Ошибки не замалчиваются: подробности попадают в журнал NovaCraft.", AutoSize = false, Size = new Size(820, 70), ForeColor = Color.Silver, Location = new Point(26, 70) });
         var result = new Label { Text = "Проверка ещё не запускалась.", AutoSize = false, Size = new Size(760, 90), ForeColor = Color.FromArgb(190, 205, 220), Location = new Point(26, 155), Padding = new Padding(10), BackColor = Color.FromArgb(27, 31, 39) };

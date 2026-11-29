@@ -632,7 +632,7 @@ internal sealed partial class MainForm
         return button;
     }
 
-    private static Bitmap CreateShellIconBitmap(string key, Color color, int size = 24)
+    internal static Bitmap CreateShellIconBitmap(string key, Color color, int size = 24)
     {
         var bitmap = new Bitmap(size, size);
         using var graphics = Graphics.FromImage(bitmap);
@@ -702,6 +702,18 @@ internal sealed partial class MainForm
                 g.DrawLine(pen, 12, 3, 12, 15); g.DrawLines(pen, new[] { new PointF(7, 11), new PointF(12, 16), new PointF(17, 11) }); g.DrawLine(pen, 4, 20, 20, 20); break;
             case "play":
                 g.FillPolygon(fill, new[] { new PointF(6, 3), new PointF(20, 12), new PointF(6, 21) }); break;
+            case "plus":
+                g.DrawLine(pen, 12, 4, 12, 20); g.DrawLine(pen, 4, 12, 20, 12); break;
+            case "import":
+                g.DrawLine(pen, 12, 3, 12, 15); g.DrawLines(pen, new[] { new PointF(7, 10), new PointF(12, 15), new PointF(17, 10) });
+                g.DrawLines(pen, new[] { new PointF(4, 17), new PointF(4, 21), new PointF(20, 21), new PointF(20, 17) }); break;
+            case "copy":
+                g.DrawRectangle(pen, 7, 4, 13, 15); g.DrawLines(pen, new[] { new PointF(4, 8), new PointF(4, 20), new PointF(16, 20) }); break;
+            case "trash":
+                g.DrawLine(pen, 4, 6, 20, 6); g.DrawLine(pen, 9, 3, 15, 3); g.DrawLines(pen, new[] { new PointF(6, 7), new PointF(7, 21), new PointF(17, 21), new PointF(18, 7) });
+                g.DrawLine(pen, 10, 10, 10, 18); g.DrawLine(pen, 14, 10, 14, 18); break;
+            case "star":
+                g.DrawPolygon(pen, new[] { new PointF(12, 2), new PointF(15, 9), new PointF(22, 9), new PointF(17, 14), new PointF(19, 21), new PointF(12, 17), new PointF(5, 21), new PointF(7, 14), new PointF(2, 9), new PointF(9, 9) }); break;
             case "folder":
                 g.DrawLines(pen, new[] { new PointF(3, 7), new PointF(10, 7), new PointF(12, 10), new PointF(21, 10), new PointF(19, 19), new PointF(3, 19), new PointF(3, 7) }); break;
             case "skin":
