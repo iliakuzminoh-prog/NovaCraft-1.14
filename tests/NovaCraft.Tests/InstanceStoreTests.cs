@@ -145,13 +145,31 @@ public sealed class InstanceStoreTests : IDisposable
     }
 
     [Fact]
-    public void CompletePending_RejectsAnAlreadyReadyInstance()
+    public void CompletePending_IsIdempotentForAnAlreadyReadyInstance()
     {
         var store = new InstanceStore(root);
         var ready = store.Create("Ready", "1.21.1", "fabric");
 
-        Assert.Throws<InvalidOperationException>(() => store.CompletePending(ready.Id));
+        store.CompletePending(ready.Id);
+        store.CompletePending(ready.Id);
+
         Assert.Contains(store.List(), item => item.Id == ready.Id);
+    }
+
+    [Fact]
+    public void ListPending_IncludesMarkerEvenWhenInstanceRecordWasNotWritten()
+    {
+        var store = new InstanceStore(root);
+        var id = "interrupted-copy";
+        var directory = store.InstanceDir(id);
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, ".novacraft-pending"), "interrupted");
+
+        var pending = Assert.Single(store.ListPending());
+
+        Assert.Equal(id, pending.Id);
+        Assert.True(store.IsPending(id));
+        Assert.Empty(store.List());
     }
 
     [Fact]
