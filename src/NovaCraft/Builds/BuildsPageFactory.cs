@@ -183,6 +183,7 @@ internal static class BuildsPageFactory
             list.SuspendLayout();
 
             var visible = builds
+                .Where(x => !instanceStore.IsPending(x.Id))
                 .OrderByDescending(x => x.Favorite)
                 .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Where(x => !favoriteOnly.Checked || x.Favorite)
@@ -1479,6 +1480,8 @@ internal static class BuildsPageFactory
             if (incomplete.Count == 0)
             {
                 RefreshPendingCopiesButton();
+                if (promoted > 0)
+                    Refresh();
                 setStatus(promotionFailures.Count == 0
                     ? "Восстановлены полностью скопированные экземпляры: " + promoted + "."
                     : "Восстановлено " + promoted + " экземпляров. Не удалось завершить: " + string.Join(" | ", promotionFailures));
@@ -1520,6 +1523,8 @@ internal static class BuildsPageFactory
                 }
 
                 RefreshPendingCopiesButton();
+                if (promoted > 0)
+                    Refresh();
                 setStatus(failures.Count == 0
                     ? "Удалены незавершённые копии: " + removed + ". Исходные сборки и их данные не затронуты."
                     : "Удалено " + removed + " незавершённых копий. Ошибки: " + string.Join(" | ", failures));
