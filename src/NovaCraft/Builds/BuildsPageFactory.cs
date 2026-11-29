@@ -129,6 +129,22 @@ internal static class BuildsPageFactory
             pendingCopiesButton.Visible = pendingCount > 0;
         }
 
+        void RestoreComboSelection(ComboBox combo, string? selected)
+        {
+            if (combo.IsDisposed)
+                return;
+
+            if (string.IsNullOrWhiteSpace(selected))
+            {
+                combo.SelectedIndex = -1;
+                return;
+            }
+
+            if (!combo.Items.Contains(selected))
+                combo.Items.Add(selected);
+            combo.SelectedItem = selected;
+        }
+
         void Persist()
         {
             store.Save(builds);
@@ -511,11 +527,118 @@ internal static class BuildsPageFactory
             var edit = MakeButton("Настроить", SystemIcons.Information, 96);
             edit.Click += (_, _) =>
             {
-                if (EditBuild(build))
+                var beforeBuilds = builds.Select(item => new BuildProfile
                 {
-                    Persist();
-                    Refresh();
+                    Id = item.Id,
+                    Name = item.Name,
+                    MinecraftVersion = item.MinecraftVersion,
+                    Loader = item.Loader,
+                    LoaderVersion = item.LoaderVersion,
+                    GameDirectory = item.GameDirectory,
+                    MaximumRamMb = item.MaximumRamMb,
+                    FpsBoost = item.FpsBoost,
+                    Favorite = item.Favorite
+                }).ToList();
+                var previousIds = beforeBuilds
+                    .Select(item => item.Id)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                var previousSettings = new
+                {
+                    settings.ActiveBuildId,
+                    settings.ActiveInstanceId,
+                    settings.LastVersion,
+                    settings.ModLoader,
+                    settings.GameDirectory,
+                    settings.MaximumRamMb,
+                    settings.FpsBoost
+                };
+                var previousVersion = version.SelectedItem?.ToString();
+                var previousLoader = gameLoader.SelectedItem?.ToString();
+                var previousHomeVersion = homeQuickVersion is { IsDisposed: false }
+                    ? homeQuickVersion.SelectedItem?.ToString()
+                    : null;
+                var previousHomeLoader = homeQuickLoader is { IsDisposed: false }
+                    ? homeQuickLoader.SelectedItem?.ToString()
+                    : null;
+
+                if (!EditBuild(build))
+                    return;
+
+                try
+                {
+                    store.Save(builds);
                 }
+                catch (Exception saveError)
+                {
+                    var newlyCreatedIds = builds
+                        .Select(item => item.Id)
+                        .Where(id => !previousIds.Contains(id))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+
+                    builds.Clear();
+                    builds.AddRange(beforeBuilds);
+
+                    var cleanupFailures = new List<string>();
+                    foreach (var id in newlyCreatedIds)
+                    {
+                        try
+                        {
+                            instanceStore.Delete(id);
+                        }
+                        catch (Exception deleteError)
+                        {
+                            try
+                            {
+                                instanceStore.Forget(id);
+                                cleanupFailures.Add(id + " (папка осталась на диске): " + deleteError.Message);
+                            }
+                            catch (Exception forgetError)
+                            {
+                                cleanupFailures.Add(id + " (ошибка очистки): " +
+                                                    new AggregateException(deleteError, forgetError).Message);
+                            }
+                        }
+                    }
+
+                    settings.ActiveBuildId = previousSettings.ActiveBuildId;
+                    settings.ActiveInstanceId = previousSettings.ActiveInstanceId;
+                    settings.LastVersion = previousSettings.LastVersion;
+                    settings.ModLoader = previousSettings.ModLoader;
+                    settings.GameDirectory = previousSettings.GameDirectory;
+                    settings.MaximumRamMb = previousSettings.MaximumRamMb;
+                    settings.FpsBoost = previousSettings.FpsBoost;
+
+                    RestoreComboSelection(version, previousVersion);
+                    RestoreComboSelection(gameLoader, previousLoader);
+                    if (homeQuickVersion is { IsDisposed: false })
+                        RestoreComboSelection(homeQuickVersion, previousHomeVersion);
+                    if (homeQuickLoader is { IsDisposed: false })
+                        RestoreComboSelection(homeQuickLoader, previousHomeLoader);
+
+                    gameDir.Text = settings.GameDirectory;
+                    ram.Value = Math.Clamp((decimal)settings.MaximumRamMb, ram.Minimum, ram.Maximum);
+                    boost.Checked = settings.FpsBoost;
+                    Refresh();
+
+                    setStatus(cleanupFailures.Count == 0
+                        ? "Изменения не сохранены; предыдущая сборка восстановлена: " + saveError.Message
+                        : "Изменения не сохранены, предыдущая сборка восстановлена. " +
+                          "Новые пустые экземпляры требуют проверки: " + string.Join(" | ", cleanupFailures));
+                    return;
+                }
+
+                try
+                {
+                    saveSettings();
+                }
+                catch (Exception settingsError)
+                {
+                    setStatus("Профиль сборки сохранён, но общие настройки не удалось записать: " + settingsError.Message);
+                }
+
+                Refresh();
             };
 
             var folder = MakeButton("Папка", SystemIcons.WinLogo, 76);
@@ -1189,7 +1312,9 @@ internal static class BuildsPageFactory
                             instanceStore,
                             validatedBuildName);
 
-                        if (string.Equals(settings.ActiveBuildId, previousId, StringComparison.OrdinalIgnoreCase))
+                        var wasActive = string.Equals(settings.ActiveBuildId, previousId, StringComparison.OrdinalIgnoreCase) ||
+                                        string.Equals(settings.ActiveInstanceId, previousId, StringComparison.OrdinalIgnoreCase);
+                        if (wasActive)
                         {
                             if (!version.Items.Contains(build.MinecraftVersion))
                                 version.Items.Add(build.MinecraftVersion);
@@ -1207,7 +1332,6 @@ internal static class BuildsPageFactory
                             if (homeQuickLoader is { IsDisposed: false } && homeQuickLoader.Items.Contains(loaderDisplay))
                                 homeQuickLoader.SelectedItem = loaderDisplay;
                             gameDir.Text = build.GameDirectory;
-                            BuildProfileLaunch.Apply(settings, build);
                         }
                     }
                     else
@@ -1217,6 +1341,20 @@ internal static class BuildsPageFactory
 
                     build.MaximumRamMb = (int)ramInput.Value;
                     build.FpsBoost = fps.Checked;
+
+                    var isActiveAfterEdit =
+                        string.Equals(settings.ActiveBuildId, previousId, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(settings.ActiveInstanceId, previousId, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(settings.ActiveBuildId, build.Id, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(settings.ActiveInstanceId, build.Id, StringComparison.OrdinalIgnoreCase);
+                    if (isActiveAfterEdit)
+                    {
+                        BuildProfileLaunch.Apply(settings, build);
+                        gameDir.Text = build.GameDirectory;
+                        ram.Value = Math.Clamp((decimal)build.MaximumRamMb, ram.Minimum, ram.Maximum);
+                        boost.Checked = build.FpsBoost;
+                    }
+
                     dialog.DialogResult = DialogResult.OK;
                     dialog.Close();
                 }
