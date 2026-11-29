@@ -188,8 +188,18 @@ internal sealed partial class MainForm
             p.Controls.Add(new Label { Text = "Готовые профили без опасных твиков Windows и без фоновых программ.", AutoSize = true, ForeColor = Color.FromArgb(151,161,183), Location = new Point(27,62) });
             var active = new Label { Text = "Текущий профиль: " + (settings.FpsBoost ? "FPS BOOST" : "Сбалансированный"), AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold), Location = new Point(28,105) };
             p.Controls.Add(active);
-            var balanced = ModernCard(410, 180, "СБАЛАНСИРОВАННЫЙ", Color.FromArgb(23,27,42)); balanced.Location = new Point(24,145);
-            balanced.Controls.Add(new Label { Text = "Для обычной игры и слабых ПК.\nДо 2 ГБ; лимит зависит от свободной ОЗУ.\nFPS Boost: выключен", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
+            var balanced = ModernCard(410, 180, "СБАЛАНСИРОВАННЫЙ", Color.FromArgb(23, 27, 42));
+            balanced.Location = new Point(24, 145);
+            balanced.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            var balancedDescription = new Label
+            {
+                Text = "Для обычной игры и слабых ПК.\nДо 2 ГБ; лимит зависит от свободной ОЗУ.\nFPS Boost: выключен",
+                AutoSize = false,
+                ForeColor = Color.FromArgb(190, 198, 215),
+                Location = new Point(18, 50),
+                Size = new Size(374, 64)
+            };
+            balanced.Controls.Add(balancedDescription);
             var b1 = ModernButton("Применить", 130, 38); b1.Location = new Point(18,125);
             b1.Click += (_,_) =>
             {
@@ -206,8 +216,18 @@ internal sealed partial class MainForm
                 status.Text = "Профиль применён";
             };
             balanced.Controls.Add(b1);
-            var boostCard = ModernCard(410, 180, "FPS BOOST", Color.FromArgb(27,25,45)); boostCard.Location = new Point(455,145);
-            boostCard.Controls.Add(new Label { Text = "Параметры JVM для совместимых сборок.\nДо 3 ГБ; лимит зависит от свободной ОЗУ.\nЭто не устанавливает FPS-мод.", AutoSize = true, ForeColor = Color.FromArgb(190,198,215), Location = new Point(18,50) });
+            var boostCard = ModernCard(410, 180, "FPS BOOST", Color.FromArgb(27, 25, 45));
+            boostCard.Location = new Point(455, 145);
+            boostCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            var boostDescription = new Label
+            {
+                Text = "Параметры JVM для совместимых сборок.\nДо 3 ГБ; лимит зависит от свободной ОЗУ.\nЭто не устанавливает FPS-мод.",
+                AutoSize = false,
+                ForeColor = Color.FromArgb(190, 198, 215),
+                Location = new Point(18, 50),
+                Size = new Size(374, 64)
+            };
+            boostCard.Controls.Add(boostDescription);
             var b2 = ModernButton("Включить", 130, 38); b2.Location = new Point(18,125);
             b2.Click += (_,_) =>
             {
@@ -224,15 +244,26 @@ internal sealed partial class MainForm
                 status.Text = "FPS Boost включён";
             };
             boostCard.Controls.Add(b2);
-            var safe = ModernCard(841, 175, "БЕЗОПАСНОСТЬ", Color.FromArgb(22,25,39)); safe.Location = new Point(24,345);
-            safe.Controls.Add(new Label { Text = "JVM-профиль меняет только параметры запуска. Кнопка ниже отдельно устанавливает оптимизационный мод из Modrinth с проверкой SHA-512.", AutoSize = false, Size = new Size(800, 44), ForeColor = Color.FromArgb(181,190,207), Location = new Point(18,48) });
+            var safe = ModernCard(841, 175, "БЕЗОПАСНОСТЬ", Color.FromArgb(22, 25, 39));
+            safe.Location = new Point(24, 345);
+            safe.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            var safeDescription = new Label
+            {
+                Text = "JVM-профиль меняет только параметры запуска. Кнопка ниже отдельно устанавливает оптимизационный мод из Modrinth с проверкой SHA-512.",
+                AutoSize = false,
+                Size = new Size(800, 44),
+                ForeColor = Color.FromArgb(181, 190, 207),
+                Location = new Point(18, 48)
+            };
+            safe.Controls.Add(safeDescription);
             var installMod = ModernButton("Установить FPS-мод", 190, 38);
             installMod.Location = new Point(18, 112);
             installMod.Click += async (_, _) => await InstallPerformanceModAsync();
             safe.Controls.Add(installMod);
     
-            var hardwareCard = ModernCard(841, 172, "ОБОРУДОВАНИЕ И ДРАЙВЕР", Color.FromArgb(22,25,39));
+            var hardwareCard = ModernCard(841, 172, "ОБОРУДОВАНИЕ И ДРАЙВЕР", Color.FromArgb(22, 25, 39));
             hardwareCard.Location = new Point(24, 540);
+            hardwareCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             var hardwareDetails = new Label
             {
                 Text = "Оборудование ещё не проверено. Проверка не меняет драйверы и настройки Windows.",
@@ -269,7 +300,35 @@ internal sealed partial class MainForm
             hardwareCard.Controls.Add(hardwareDetails);
             hardwareCard.Controls.Add(inspectHardware);
     
-            p.Controls.AddRange(new Control[] { balanced, boostCard, safe, hardwareCard }); return p;
+            void LayoutPerformanceCards()
+            {
+                var width = Math.Max(620, p.ClientSize.Width - 48);
+                var stack = width < 820;
+                var firstWidth = stack ? width : (width - 20) / 2;
+                var secondX = stack ? 24 : 24 + firstWidth + 20;
+
+                balanced.Width = firstWidth;
+                balanced.Location = new Point(24, 145);
+                boostCard.Width = firstWidth;
+                boostCard.Location = new Point(secondX, stack ? 340 : 145);
+
+                balancedDescription.Width = Math.Max(220, balanced.ClientSize.Width - 36);
+                boostDescription.Width = Math.Max(220, boostCard.ClientSize.Width - 36);
+
+                safe.Width = width;
+                safe.Location = new Point(24, stack ? 535 : 345);
+                safeDescription.Width = Math.Max(300, safe.ClientSize.Width - 36);
+
+                hardwareCard.Width = width;
+                hardwareCard.Location = new Point(24, stack ? 730 : 540);
+                hardwareDetails.Width = Math.Max(260, hardwareCard.ClientSize.Width - 190);
+                inspectHardware.Location = new Point(hardwareCard.ClientSize.Width - 146, 104);
+            }
+
+            p.Controls.AddRange(new Control[] { balanced, boostCard, safe, hardwareCard });
+            p.Resize += (_, _) => LayoutPerformanceCards();
+            LayoutPerformanceCards();
+            return p;
         }
 
     TabPage SettingsPage()
