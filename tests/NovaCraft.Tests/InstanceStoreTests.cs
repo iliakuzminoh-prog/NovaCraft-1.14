@@ -158,6 +158,28 @@ public sealed class InstanceStoreTests : IDisposable
     }
 
     [Fact]
+    public void Forget_UnregistersInstanceButPreservesGameDirectoryAndFiles()
+    {
+        var store = new InstanceStore(root);
+        var instance = store.Create("Keep files", "1.21.1", "fabric");
+        var gameDirectory = store.GameDir(instance);
+        var modsDirectory = Path.Combine(gameDirectory, "mods");
+        Directory.CreateDirectory(modsDirectory);
+        var modFile = Path.Combine(modsDirectory, "preserve.jar");
+        File.WriteAllText(modFile, "user-data");
+
+        Assert.True(store.Forget(instance.Id));
+
+        Assert.False(store.Exists(instance.Id));
+        Assert.Null(store.Load(instance.Id));
+        Assert.DoesNotContain(store.List(), item => item.Id == instance.Id);
+        Assert.True(Directory.Exists(gameDirectory));
+        Assert.True(File.Exists(modFile));
+        Assert.Equal("user-data", File.ReadAllText(modFile));
+        Assert.False(store.Forget(instance.Id));
+    }
+
+    [Fact]
     public void CustomGameDirectoryMustBeAbsoluteAndIsUsedVerbatim()
     {
         var store = new InstanceStore(root);
