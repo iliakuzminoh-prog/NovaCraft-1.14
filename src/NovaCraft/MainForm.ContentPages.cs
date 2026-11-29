@@ -342,7 +342,7 @@ TabPage HomePage()
             Margin = new Padding(0, 3, 0, 8),
             Font = new Font("Segoe UI", 9.5f)
         };
-        quickLoader.Items.AddRange(new object[] { "Fabric", "Forge", "Quilt", "Vanilla" });
+        quickLoader.Items.AddRange(new object[] { "Fabric", "Forge", "NeoForge", "Quilt", "Vanilla" });
         quickLoader.SelectedItem = gameLoader.SelectedItem?.ToString() ?? "Fabric";
         homeQuickLoader = quickLoader;
 
@@ -375,6 +375,7 @@ TabPage HomePage()
                 settings.ModLoader = loader switch
                 {
                     "Forge" => "forge",
+                    "NeoForge" => "neoforge",
                     "Quilt" => "quilt",
                     "Vanilla" => "vanilla",
                     _ => "fabric"
