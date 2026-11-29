@@ -174,6 +174,26 @@ public sealed class BuildInstanceClonerTests : IDisposable
         Assert.Equal(data, File.ReadAllBytes(Path.Combine(destination, "mods", "large.jar")));
     }
 
+    [Theory]
+    [InlineData(0, 0, 100)]
+    [InlineData(0, 2, 0)]
+    [InlineData(1, 2, 50)]
+    [InlineData(2, 2, 100)]
+    public void ProgressPercent_HandlesZeroByteFilesAndCompletedFileCounts(
+        int filesCopied,
+        int totalFiles,
+        int expectedPercent)
+    {
+        var progress = new BuildCloneProgress(
+            filesCopied,
+            totalFiles,
+            0,
+            0,
+            "test");
+
+        Assert.Equal(expectedPercent, progress.Percent);
+    }
+
     [Fact]
     public void CopySelected_CancellationBeforeCopyDoesNotCreateDestination()
     {
