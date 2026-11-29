@@ -104,6 +104,24 @@ TabPage LogPage()
             Font = new Font("Segoe UI Semibold", 8.3f, FontStyle.Bold)
         });
 
+        var searchIndex = -1;
+        var searchInput = new TextBox
+        {
+            PlaceholderText = "Найти в журнале…",
+            Location = new Point(140, 4),
+            Width = 220,
+            Height = 34,
+            BackColor = Color.FromArgb(25, 32, 48),
+            ForeColor = Color.FromArgb(239, 243, 251),
+            BorderStyle = BorderStyle.FixedSingle
+        };
+        var previousMatch = ModernButton("‹", 34, 34);
+        previousMatch.Location = new Point(368, 3);
+        previousMatch.AccessibleName = "Предыдущее совпадение";
+        var nextMatch = ModernButton("›", 34, 34);
+        nextMatch.Location = new Point(408, 3);
+        nextMatch.AccessibleName = "Следующее совпадение";
+
         var copy = ModernButton("Скопировать журнал", 184, 36);
         copy.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         copy.Location = new Point(Math.Max(0, toolbar.ClientSize.Width - copy.Width), 2);
@@ -125,7 +143,7 @@ TabPage LogPage()
                 status.Text = "Журнал скопирован";
             }
         };
-        toolbar.Controls.Add(copy);
+        toolbar.Controls.AddRange(new Control[] { searchInput, previousMatch, nextMatch, copy });
 
         var view = new RichTextBox
         {
@@ -143,11 +161,75 @@ TabPage LogPage()
             Margin = Padding.Empty
         };
 
+        void FindLogMatch(bool reverse)
+        {
+            var query = searchInput.Text.Trim();
+            var textContent = view.Text;
+            if (query.Length == 0 || textContent.Length == 0)
+            {
+                status.Text = "Введи текст для поиска по журналу";
+                return;
+            }
+
+            int found;
+            if (reverse)
+            {
+                var start = searchIndex < 0
+                    ? textContent.Length - 1
+                    : Math.Min(searchIndex - 1, textContent.Length - 1);
+                found = start >= 0
+                    ? textContent.LastIndexOf(query, start, StringComparison.OrdinalIgnoreCase)
+                    : -1;
+                if (found < 0)
+                    found = textContent.LastIndexOf(query, StringComparison.OrdinalIgnoreCase);
+            }
+            else
+            {
+                var start = searchIndex < 0 ? 0 : searchIndex + query.Length;
+                found = start < textContent.Length
+                    ? textContent.IndexOf(query, start, StringComparison.OrdinalIgnoreCase)
+                    : -1;
+                if (found < 0)
+                    found = textContent.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (found < 0)
+            {
+                searchIndex = -1;
+                status.Text = "Совпадений в журнале не найдено";
+                return;
+            }
+
+            searchIndex = found;
+            view.Select(found, query.Length);
+            view.Focus();
+            view.ScrollToCaret();
+            status.Text = reverse ? "Предыдущее совпадение найдено" : "Совпадение найдено";
+        }
+
+        searchInput.TextChanged += (_, _) => searchIndex = -1;
+        searchInput.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter)
+                return;
+            FindLogMatch(e.Shift);
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+        };
+        previousMatch.Click += (_, _) => FindLogMatch(true);
+        nextMatch.Click += (_, _) => FindLogMatch(false);
+
+        var logToolTip = new ToolTip();
+        logToolTip.SetToolTip(previousMatch, "Предыдущее совпадение");
+        logToolTip.SetToolTip(nextMatch, "Следующее совпадение");
+        page.Disposed += (_, _) => logToolTip.Dispose();
+
         log.TextChanged += (_, _) =>
         {
             if (view.IsDisposed)
                 return;
 
+            searchIndex = -1;
             view.Text = log.Text;
             view.SelectionStart = view.TextLength;
             view.ScrollToCaret();
