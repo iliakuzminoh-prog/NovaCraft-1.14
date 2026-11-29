@@ -192,4 +192,74 @@ public sealed class ModrinthModUpdateRecoveryServiceTests
         Assert.True(Directory.Exists(stage));
         Assert.False(File.Exists(System.IO.Path.Combine(mods, "root-old.jar")));
     }
+    [Fact]
+    public async Task RecoverAsync_PreservesUnexpectedTopLevelFileInJournaledStage()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = System.IO.Path.Combine(temp.Path, "mods");
+        var oldBytes = Payload(131);
+        var newBytes = Payload(137);
+        SaveManifest(mods, "root-v1", "1.0.0", "root-old.jar", oldBytes);
+
+        var stage = CreateStage(mods);
+        ModrinthModUpdateRecoveryService.WriteJournal(
+            stage, CreateJournal("root-old.jar", oldBytes, "root-new.jar", newBytes));
+        var unknown = System.IO.Path.Combine(stage, "keep-me.txt");
+        await File.WriteAllTextAsync(unknown, "user data");
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            ModrinthModUpdateRecoveryService.RecoverAsync(mods, "1.21.1", "fabric"));
+
+        Assert.True(File.Exists(unknown));
+        Assert.True(Directory.Exists(stage));
+        Assert.Equal(oldBytes, await File.ReadAllBytesAsync(System.IO.Path.Combine(mods, "root-old.jar")));
+    }
+
+    [Fact]
+    public async Task RecoverAsync_PreservesUnknownFileInsideBackupDirectory()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = System.IO.Path.Combine(temp.Path, "mods");
+        var oldBytes = Payload(139);
+        var newBytes = Payload(149);
+        SaveManifest(mods, "root-v1", "1.0.0", "root-old.jar", oldBytes);
+
+        var stage = CreateStage(mods);
+        ModrinthModUpdateRecoveryService.WriteJournal(
+            stage, CreateJournal("root-old.jar", oldBytes, "root-new.jar", newBytes));
+        var unknown = System.IO.Path.Combine(stage, "backups", "do-not-delete.txt");
+        await File.WriteAllTextAsync(unknown, "preserve");
+        var backup = System.IO.Path.Combine(
+            stage, "backups", ModrinthModUpdateRecoveryService.DefaultBackupFileName);
+        File.Move(System.IO.Path.Combine(mods, "root-old.jar"), backup);
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            ModrinthModUpdateRecoveryService.RecoverAsync(mods, "1.21.1", "fabric"));
+
+        Assert.True(File.Exists(unknown));
+        Assert.True(File.Exists(backup));
+        Assert.True(Directory.Exists(stage));
+        Assert.False(File.Exists(System.IO.Path.Combine(mods, "root-old.jar")));
+    }
+
+    [Fact]
+    public async Task RecoverAsync_PreservesUnknownFileInsideUnjournaledDownloads()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = System.IO.Path.Combine(temp.Path, "mods");
+        var oldBytes = Payload(157);
+        SaveManifest(mods, "root-v1", "1.0.0", "root-old.jar", oldBytes);
+
+        var stage = CreateStage(mods);
+        var unknown = System.IO.Path.Combine(stage, "downloads", "keep.txt");
+        await File.WriteAllTextAsync(unknown, "preserve");
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            ModrinthModUpdateRecoveryService.RecoverAsync(mods, "1.21.1", "fabric"));
+
+        Assert.True(File.Exists(unknown));
+        Assert.True(Directory.Exists(stage));
+        Assert.Equal(oldBytes, await File.ReadAllBytesAsync(System.IO.Path.Combine(mods, "root-old.jar")));
+    }
+
 }

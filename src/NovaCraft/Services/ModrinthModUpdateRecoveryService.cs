@@ -157,6 +157,7 @@ public static class ModrinthModUpdateRecoveryService
                 {
                     var journal = ReadJournal(journalPath);
                     ValidateJournal(journal, journal.MinecraftVersion, journal.Loader);
+                    await ValidateJournalStageLayoutAsync(stage, journal);
                     var manifest = ModrinthModManifestStore.Load(
                         root, journal.MinecraftVersion, journal.Loader);
 
@@ -343,6 +344,81 @@ public static class ModrinthModUpdateRecoveryService
         DeleteStagingDirectorySafely(stage);
     }
 
+    private static async Task ValidateJournalStageLayoutAsync(
+        string stage,
+        ModrinthUpdateTransactionJournal journal)
+    {
+        var allowedTopLevel = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "downloads",
+            "backups",
+            JournalFileName
+        };
+
+        foreach (var entry in Directory.EnumerateFileSystemEntries(stage))
+        {
+            var name = Path.GetFileName(entry);
+            if (!allowedTopLevel.Contains(name))
+                throw new InvalidDataException(
+                    "Временная папка транзакции содержит неожиданный объект; она оставлена без изменений: " + name);
+
+            var attributes = File.GetAttributes(entry);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new UnauthorizedAccessException(
+                    "Временная папка транзакции содержит ссылку; она оставлена без изменений: " + name);
+
+            var isDirectory = (attributes & FileAttributes.Directory) != 0;
+            if ((name.Equals("downloads", StringComparison.OrdinalIgnoreCase) ||
+                 name.Equals("backups", StringComparison.OrdinalIgnoreCase)) != isDirectory)
+                throw new InvalidDataException(
+                    "Структура временной папки транзакции повреждена: " + name);
+        }
+
+        var downloadsDirectory = Path.Combine(stage, "downloads");
+        if (Directory.Exists(downloadsDirectory))
+        {
+            var expectedFiles = journal.NewFiles.ToDictionary(
+                item => item.FileName,
+                StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in Directory.EnumerateFileSystemEntries(downloadsDirectory))
+            {
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                    throw new UnauthorizedAccessException(
+                        "Каталог загрузок содержит папку или ссылку; он сохранён: " + entry);
+
+                var fileName = Path.GetFileName(entry);
+                if (!expectedFiles.TryGetValue(fileName, out var expected))
+                    throw new InvalidDataException(
+                        "В каталоге загрузок обнаружен файл, отсутствующий в журнале; файл сохранён: " + fileName);
+
+                await VerifyFileAsync(entry, expected.Sha512, CancellationToken.None);
+            }
+        }
+
+        var backupsDirectory = Path.Combine(stage, "backups");
+        if (Directory.Exists(backupsDirectory))
+        {
+            var backupPath = Path.Combine(backupsDirectory, journal.BackupFileName);
+            foreach (var entry in Directory.EnumerateFileSystemEntries(backupsDirectory))
+            {
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                    throw new UnauthorizedAccessException(
+                        "Каталог резервов содержит папку или ссылку; он сохранён: " + entry);
+
+                if (!string.Equals(
+                    Path.GetFileName(entry),
+                    journal.BackupFileName,
+                    StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(
+                        "В каталоге резервов обнаружен неизвестный файл; он сохранён: " + entry);
+
+                await VerifyFileAsync(backupPath, journal.OldSha512, CancellationToken.None);
+            }
+        }
+    }
+
     private static void RecoverUnjournaledDownloadStage(string stage)
     {
         var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -354,23 +430,56 @@ public static class ModrinthModUpdateRecoveryService
 
         foreach (var entry in Directory.EnumerateFileSystemEntries(stage))
         {
-            if (!allowed.Contains(Path.GetFileName(entry)))
+            var name = Path.GetFileName(entry);
+            if (!allowed.Contains(name))
                 throw new InvalidDataException(
                     "Временная папка без журнала содержит неизвестные файлы; папка сохранена.");
+
+            var attributes = File.GetAttributes(entry);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new UnauthorizedAccessException(
+                    "Временная папка без журнала содержит ссылку; папка сохранена.");
+
+            var isDirectory = (attributes & FileAttributes.Directory) != 0;
+            if ((name.Equals("downloads", StringComparison.OrdinalIgnoreCase) ||
+                 name.Equals("backups", StringComparison.OrdinalIgnoreCase)) != isDirectory)
+                throw new InvalidDataException("Структура незавершённой загрузки повреждена; папка сохранена.");
+
+            if (name.Equals(JournalFileName + ".tmp", StringComparison.OrdinalIgnoreCase))
+            {
+                var temporaryInfo = new FileInfo(entry);
+                if (temporaryInfo.Length > MaximumJournalBytes)
+                    throw new InvalidDataException("Временный журнал загрузки превышает допустимый размер.");
+            }
         }
 
         var backups = Path.Combine(stage, "backups");
-        if (Directory.Exists(backups))
-        {
-            RejectReparsePoint(backups, "Каталог резервов не может быть ссылкой.");
-            if (Directory.EnumerateFileSystemEntries(backups).Any())
-                throw new InvalidDataException(
-                    "Найден резервный JAR без журнала. Автоматическое восстановление небезопасно; файл сохранён.");
-        }
+        if (Directory.Exists(backups) && Directory.EnumerateFileSystemEntries(backups).Any())
+            throw new InvalidDataException(
+                "Найден резервный JAR без журнала. Автоматическое восстановление небезопасно; файл сохранён.");
 
         var downloads = Path.Combine(stage, "downloads");
         if (Directory.Exists(downloads))
-            RejectReparsePoint(downloads, "Каталог загрузок не может быть ссылкой.");
+        {
+            foreach (var entry in Directory.EnumerateFileSystemEntries(downloads))
+            {
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                    throw new UnauthorizedAccessException(
+                        "Каталог загрузок без журнала содержит папку или ссылку; данные сохранены.");
+
+                var name = Path.GetFileName(entry);
+                var isJar = name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase);
+                var isPartialJar = name.EndsWith(".jar.download", StringComparison.OrdinalIgnoreCase);
+                if (!isJar && !isPartialJar)
+                    throw new InvalidDataException(
+                        "В каталоге загрузок без журнала найден неизвестный файл; он сохранён: " + name);
+
+                if (new FileInfo(entry).Length > MaximumModBytes)
+                    throw new InvalidDataException(
+                        "Временный файл загрузки превышает допустимый размер; он сохранён: " + name);
+            }
+        }
 
         DeleteStagingDirectorySafely(stage);
     }
