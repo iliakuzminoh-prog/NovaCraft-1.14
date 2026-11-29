@@ -31,83 +31,89 @@ public static class BuildInstanceCloner
             throw new IOException("The destination game directory is not empty.");
 
         Directory.CreateDirectory(destinationRoot);
-
-        var filesCopied = 0;
-        long bytesCopied = 0;
-        var copiedItems = new List<string>();
-
-        void CopyFolder(string relativePath)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var source = Path.Combine(sourceRoot, relativePath);
-            if (!Directory.Exists(source))
-                return;
-
-            var destination = Path.Combine(destinationRoot, relativePath);
-            var before = filesCopied;
-            CopyDirectory(source, destination, cancellationToken, ref filesCopied, ref bytesCopied);
-            if (filesCopied > before)
-                copiedItems.Add(relativePath);
-        }
-
-        void CopyFile(string fileName)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var source = Path.Combine(sourceRoot, fileName);
-            if (!File.Exists(source))
-                return;
-
-            EnsureNotReparsePoint(source);
-            var destination = Path.Combine(destinationRoot, fileName);
-            var size = new FileInfo(source).Length;
-            File.Copy(source, destination, overwrite: false);
-            filesCopied++;
-            bytesCopied += size;
-            copiedItems.Add(fileName);
-        }
+        var stats = new CopyStats();
 
         if (options.CopyMods)
-            CopyFolder("mods");
+            CopyFolder(sourceRoot, destinationRoot, "mods", cancellationToken, stats);
 
         if (options.CopyConfigs)
         {
-            CopyFolder("config");
-            CopyFolder("defaultconfigs");
-            CopyFolder("kubejs");
-            CopyFolder("scripts");
+            CopyFolder(sourceRoot, destinationRoot, "config", cancellationToken, stats);
+            CopyFolder(sourceRoot, destinationRoot, "defaultconfigs", cancellationToken, stats);
+            CopyFolder(sourceRoot, destinationRoot, "kubejs", cancellationToken, stats);
+            CopyFolder(sourceRoot, destinationRoot, "scripts", cancellationToken, stats);
         }
 
         if (options.CopyResourcePacks)
-            CopyFolder("resourcepacks");
+            CopyFolder(sourceRoot, destinationRoot, "resourcepacks", cancellationToken, stats);
 
         if (options.CopyShaderPacks)
-            CopyFolder("shaderpacks");
+            CopyFolder(sourceRoot, destinationRoot, "shaderpacks", cancellationToken, stats);
 
         if (options.CopyWorlds)
-            CopyFolder("saves");
+            CopyFolder(sourceRoot, destinationRoot, "saves", cancellationToken, stats);
 
         if (options.CopyScreenshots)
-            CopyFolder("screenshots");
+            CopyFolder(sourceRoot, destinationRoot, "screenshots", cancellationToken, stats);
 
         if (options.CopyClientSettings)
         {
-            CopyFile("options.txt");
-            CopyFile("optionsof.txt");
-            CopyFile("optionsshaders.txt");
+            CopyFile(sourceRoot, destinationRoot, "options.txt", cancellationToken, stats);
+            CopyFile(sourceRoot, destinationRoot, "optionsof.txt", cancellationToken, stats);
+            CopyFile(sourceRoot, destinationRoot, "optionsshaders.txt", cancellationToken, stats);
         }
 
         if (options.CopyServerList)
-            CopyFile("servers.dat");
+            CopyFile(sourceRoot, destinationRoot, "servers.dat", cancellationToken, stats);
 
-        return new BuildCloneResult(filesCopied, bytesCopied, copiedItems);
+        return new BuildCloneResult(stats.FilesCopied, stats.BytesCopied, stats.CopiedItems);
+    }
+
+    private static void CopyFolder(
+        string sourceRoot,
+        string destinationRoot,
+        string relativePath,
+        CancellationToken cancellationToken,
+        CopyStats stats)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var source = Path.Combine(sourceRoot, relativePath);
+        if (!Directory.Exists(source))
+            return;
+
+        var destination = Path.Combine(destinationRoot, relativePath);
+        var before = stats.FilesCopied;
+        CopyDirectory(source, destination, cancellationToken, stats);
+        if (stats.FilesCopied > before)
+            stats.CopiedItems.Add(relativePath);
+    }
+
+    private static void CopyFile(
+        string sourceRoot,
+        string destinationRoot,
+        string fileName,
+        CancellationToken cancellationToken,
+        CopyStats stats)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var source = Path.Combine(sourceRoot, fileName);
+        if (!File.Exists(source))
+            return;
+
+        EnsureNotReparsePoint(source);
+        var destination = Path.Combine(destinationRoot, fileName);
+        var size = new FileInfo(source).Length;
+        File.Copy(source, destination, overwrite: false);
+        stats.FilesCopied++;
+        stats.BytesCopied += size;
+        stats.CopiedItems.Add(fileName);
     }
 
     private static void CopyDirectory(
         string sourceDirectory,
         string destinationDirectory,
         CancellationToken cancellationToken,
-        ref int filesCopied,
-        ref long bytesCopied)
+        CopyStats stats)
     {
         EnsureNotReparsePoint(sourceDirectory);
         Directory.CreateDirectory(destinationDirectory);
@@ -121,14 +127,14 @@ public static class BuildInstanceCloner
             var attributes = File.GetAttributes(entry);
             if ((attributes & FileAttributes.Directory) != 0)
             {
-                CopyDirectory(entry, target, cancellationToken, ref filesCopied, ref bytesCopied);
+                CopyDirectory(entry, target, cancellationToken, stats);
                 continue;
             }
 
             var size = new FileInfo(entry).Length;
             File.Copy(entry, target, overwrite: false);
-            filesCopied++;
-            bytesCopied += size;
+            stats.FilesCopied++;
+            stats.BytesCopied += size;
         }
     }
 
@@ -148,5 +154,12 @@ public static class BuildInstanceCloner
             ? parent
             : parent + Path.DirectorySeparatorChar;
         return candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class CopyStats
+    {
+        public int FilesCopied { get; set; }
+        public long BytesCopied { get; set; }
+        public List<string> CopiedItems { get; } = new();
     }
 }
