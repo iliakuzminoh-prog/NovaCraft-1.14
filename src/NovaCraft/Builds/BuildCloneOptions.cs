@@ -31,9 +31,19 @@ public sealed record BuildCloneProgress(
     long TotalBytes,
     string CurrentItem)
 {
-    public int Percent => TotalBytes <= 0
-        ? (TotalFiles == 0 ? 100 : 0)
-        : (int)Math.Clamp(BytesCopied * 100d / TotalBytes, 0d, 100d);
+    public int Percent
+    {
+        get
+        {
+            if (TotalFiles <= 0 || FilesCopied >= TotalFiles)
+                return 100;
+
+            if (TotalBytes <= 0)
+                return (int)Math.Clamp(FilesCopied * 100d / TotalFiles, 0d, 100d);
+
+            return (int)Math.Clamp(BytesCopied * 100d / TotalBytes, 0d, 100d);
+        }
+    }
 }
 
 /// <summary>Summary of user files copied into the new instance.</summary>
