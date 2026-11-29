@@ -446,24 +446,63 @@ internal sealed partial class MainForm : Form
             var selected = e.Index == tabs.SelectedIndex;
             var bounds = e.Bounds;
             bounds.Inflate(-3, -3);
-            var back = selected ? Color.FromArgb(43, 39, 73) : Color.FromArgb(19, 25, 40);
-            using var fill = new SolidBrush(back);
-            using var border = new Pen(selected ? Color.FromArgb(117, 94, 224) : Color.FromArgb(42, 54, 78));
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+                return;
+
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            e.Graphics.FillRectangle(fill, bounds);
-            e.Graphics.DrawRectangle(border, bounds);
+            e.Graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+
+            var radius = Math.Clamp(bounds.Height / 3, 6, 10);
+            var diameter = radius * 2;
+            using var shape = new System.Drawing.Drawing2D.GraphicsPath();
+            shape.AddArc(bounds.X, bounds.Y, diameter, diameter, 180, 90);
+            shape.AddArc(bounds.Right - diameter, bounds.Y, diameter, diameter, 270, 90);
+            shape.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
+            shape.AddArc(bounds.X, bounds.Bottom - diameter, diameter, diameter, 90, 90);
+            shape.CloseFigure();
+
+            var top = selected ? Color.FromArgb(54, 48, 87) : Color.FromArgb(24, 31, 49);
+            var bottom = selected ? Color.FromArgb(35, 35, 63) : Color.FromArgb(17, 23, 38);
+            using var fill = new System.Drawing.Drawing2D.LinearGradientBrush(bounds, top, bottom, 90f);
+            using var border = new Pen(selected ? Color.FromArgb(128, 105, 239) : Color.FromArgb(48, 63, 89));
+            e.Graphics.FillPath(fill, shape);
+            e.Graphics.DrawPath(border, shape);
 
             var caption = tabs.TabPages[e.Index].Text;
             var iconKey = GetHubTabIcon(caption);
-            using var icon = CreateShellIconBitmap(iconKey,
-                selected ? Color.FromArgb(203, 190, 255) : Color.FromArgb(145, 163, 193), 19);
-            e.Graphics.DrawImage(icon, new Rectangle(bounds.X + 10, bounds.Y + (bounds.Height - 19) / 2, 19, 19));
+            var iconColor = selected ? Color.FromArgb(213, 203, 255) : Color.FromArgb(151, 171, 204);
+            var iconBounds = new Rectangle(bounds.X + 7, bounds.Y + (bounds.Height - 23) / 2, 23, 23);
+            using (var iconHalo = new SolidBrush(selected
+                ? Color.FromArgb(57, 120, 99, 218)
+                : Color.FromArgb(28, 106, 130, 168)))
+            {
+                e.Graphics.FillEllipse(iconHalo, iconBounds);
+            }
+
+            using var icon = CreateShellIconBitmap(iconKey, iconColor, 17);
+            e.Graphics.DrawImage(icon, new Rectangle(iconBounds.X + 3, iconBounds.Y + 3, 17, 17));
 
             using var textBrush = new SolidBrush(selected ? Color.White : Color.FromArgb(185, 198, 220));
-            using var textFont = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold);
-            var textRect = new RectangleF(bounds.X + 36, bounds.Y, Math.Max(1, bounds.Width - 40), bounds.Height);
-            using var format = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
+            using var textFont = new Font("Segoe UI Semibold", 8.7f, FontStyle.Bold);
+            var textRect = new RectangleF(bounds.X + 37, bounds.Y, Math.Max(1, bounds.Width - 42), bounds.Height);
+            using var format = new StringFormat
+            {
+                Alignment = StringAlignment.Near,
+                LineAlignment = StringAlignment.Center,
+                Trimming = StringTrimming.EllipsisCharacter,
+                FormatFlags = StringFormatFlags.NoWrap
+            };
             e.Graphics.DrawString(caption, textFont, textBrush, textRect, format);
+
+            if (selected)
+            {
+                using var accent = new Pen(Color.FromArgb(190, 164, 255), 2f)
+                {
+                    StartCap = System.Drawing.Drawing2D.LineCap.Round,
+                    EndCap = System.Drawing.Drawing2D.LineCap.Round
+                };
+                e.Graphics.DrawLine(accent, bounds.X + radius, bounds.Bottom - 1, bounds.Right - radius, bounds.Bottom - 1);
+            }
         };
 
         foreach (var section in sections)
