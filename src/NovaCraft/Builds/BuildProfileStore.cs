@@ -97,14 +97,22 @@ public sealed class BuildProfileStore
         if (source is null)
             throw new KeyNotFoundException($"Build not found: {sourceId}");
 
+        const int maxNameLength = 128;
+        const string copySuffix = " — копия";
         var baseName = string.IsNullOrWhiteSpace(requestedName)
-            ? source.Name + " — копия"
+            ? source.Name[..Math.Min(source.Name.Length, maxNameLength - copySuffix.Length)].TrimEnd() + copySuffix
             : requestedName.Trim();
+
+        if (string.IsNullOrWhiteSpace(baseName) || baseName.Length > maxNameLength || baseName.Any(char.IsControl))
+            throw new ArgumentException("Copy name must contain 1–128 printable characters.", nameof(requestedName));
+
         var copyName = baseName;
         for (var suffix = 2; builds.Any(item =>
                  string.Equals(item.Name, copyName, StringComparison.OrdinalIgnoreCase)); suffix++)
         {
-            copyName = baseName + $" ({suffix})";
+            var suffixText = $" ({suffix})";
+            var prefixLength = maxNameLength - suffixText.Length;
+            copyName = baseName[..Math.Min(baseName.Length, prefixLength)].TrimEnd() + suffixText;
         }
 
         var instance = instanceStore.Create(
@@ -178,13 +186,21 @@ public sealed class BuildProfileStore
             string.Equals(build.Loader, normalizedLoader, StringComparison.Ordinal))
             return build;
 
-        var archivedNameBase = $"{build.Name} — {build.MinecraftVersion} ({build.DisplayLoader})";
+        const int maxNameLength = 128;
+        var archiveVersionLabel = build.MinecraftVersion.Length > 64
+            ? build.MinecraftVersion[..64]
+            : build.MinecraftVersion;
+        var archiveSuffix = $" — {archiveVersionLabel} ({build.DisplayLoader})";
+        var archivePrefixLength = Math.Max(0, maxNameLength - archiveSuffix.Length);
+        var archivedNameBase = build.Name[..Math.Min(build.Name.Length, archivePrefixLength)].TrimEnd() + archiveSuffix;
         var archivedName = archivedNameBase;
         for (var suffix = 2; builds.Any(item =>
                  !ReferenceEquals(item, build) &&
                  string.Equals(item.Name, archivedName, StringComparison.OrdinalIgnoreCase)); suffix++)
         {
-            archivedName = archivedNameBase + $" ({suffix})";
+            var suffixText = $" ({suffix})";
+            var prefixLength = maxNameLength - suffixText.Length;
+            archivedName = archivedNameBase[..Math.Min(archivedNameBase.Length, prefixLength)].TrimEnd() + suffixText;
         }
 
         var archived = new BuildProfile
@@ -201,6 +217,9 @@ public sealed class BuildProfileStore
         };
 
         var targetName = string.IsNullOrWhiteSpace(newName) ? build.Name : newName.Trim();
+        if (targetName.Length > maxNameLength || targetName.Any(char.IsControl))
+            throw new ArgumentException("Build name must contain at most 128 printable characters.", nameof(newName));
+
         var newInstance = instanceStore.Create(targetName, normalizedVersion, normalizedLoader);
 
         var previousId = build.Id;
@@ -279,8 +298,8 @@ public sealed class BuildProfileStore
 
         if (!InstanceStore.IsValidId(id))
             throw new ArgumentException("Build ID must be a safe, filesystem-compatible instance ID.", nameof(source.Id));
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 80 || name.Any(char.IsControl))
-            throw new ArgumentException("Build name must contain 1–80 printable characters.", nameof(source.Name));
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 128 || name.Any(char.IsControl))
+            throw new ArgumentException("Build name must contain 1–128 printable characters.", nameof(source.Name));
         if (string.IsNullOrWhiteSpace(version) || version.Length > 128 || version.Any(char.IsControl))
             throw new ArgumentException("Minecraft version is empty, too long or contains control characters.", nameof(source.MinecraftVersion));
         if (gameDirectory.Length > 2048)
