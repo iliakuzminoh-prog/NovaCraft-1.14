@@ -26,75 +26,211 @@ internal sealed class ModrinthInstalledModsDialog : Form
 
         Text = "Установленные моды Modrinth";
         StartPosition = FormStartPosition.CenterParent;
+        FormBorderStyle = FormBorderStyle.Sizable;
         MinimumSize = new Size(760, 440);
         Size = new Size(920, 580);
-        BackColor = Color.FromArgb(18, 19, 23);
+        BackColor = Color.FromArgb(13, 16, 25);
         ForeColor = Color.White;
         Font = new Font("Segoe UI", 9.5f);
-
-        var header = new Panel { Dock = DockStyle.Top, Height = 88, BackColor = Color.FromArgb(18, 19, 23) };
-        header.Controls.Add(new Label
-        {
-            Text = "Установленные моды",
-            AutoSize = true,
-            Location = new Point(16, 10),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 18, FontStyle.Bold)
-        });
-        summary.Text = "Манифест текущего экземпляра Minecraft";
-        summary.AutoSize = true;
-        summary.Location = new Point(19, 48);
-        summary.ForeColor = Color.FromArgb(165, 175, 194);
-        header.Controls.Add(summary);
+        AutoScaleMode = AutoScaleMode.Dpi;
 
         grid.Dock = DockStyle.Fill;
+        grid.Margin = Padding.Empty;
         grid.ReadOnly = true;
         grid.AllowUserToAddRows = false;
         grid.AllowUserToDeleteRows = false;
         grid.AllowUserToResizeRows = false;
+        grid.AllowUserToOrderColumns = true;
         grid.MultiSelect = false;
         grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         grid.RowHeadersVisible = false;
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-        grid.BackgroundColor = Color.FromArgb(22, 24, 31);
+        grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
+        grid.RowTemplate.Height = 38;
+        grid.ColumnHeadersHeight = 38;
+        grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+        grid.BackgroundColor = Color.FromArgb(16, 22, 35);
         grid.BorderStyle = BorderStyle.None;
+        grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        grid.GridColor = Color.FromArgb(43, 57, 82);
         grid.EnableHeadersVisualStyles = false;
-        grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(31, 34, 45);
-        grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
-        grid.DefaultCellStyle.BackColor = Color.FromArgb(22, 24, 31);
-        grid.DefaultCellStyle.ForeColor = Color.White;
-        grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(57, 48, 86);
+        grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+        grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(27, 37, 57);
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.FromArgb(220, 229, 243);
+        grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold);
+        grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(8, 0, 8, 0);
+        grid.DefaultCellStyle.BackColor = Color.FromArgb(17, 24, 38);
+        grid.DefaultCellStyle.ForeColor = Color.FromArgb(224, 232, 245);
+        grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(51, 57, 84);
         grid.DefaultCellStyle.SelectionForeColor = Color.White;
-        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Project ID", FillWeight = 22 });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Версия", FillWeight = 13 });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Файл", FillWeight = 27 });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Состояние", FillWeight = 20 });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Тип", FillWeight = 18 });
+        grid.DefaultCellStyle.Font = new Font("Segoe UI", 9f);
+        grid.DefaultCellStyle.Padding = new Padding(8, 4, 8, 4);
+        grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(20, 28, 43);
         grid.SelectionChanged += (_, _) => removeButton.Enabled = grid.SelectedRows.Count > 0;
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Project ID", FillWeight = 22, MinimumWidth = 110 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Версия", FillWeight = 13, MinimumWidth = 82 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Файл", FillWeight = 27, MinimumWidth = 150 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Состояние", FillWeight = 20, MinimumWidth = 126 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Тип", FillWeight = 18, MinimumWidth = 92 });
 
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 62, BackColor = Color.FromArgb(24, 26, 34) };
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            Padding = new Padding(14),
+            Margin = Padding.Empty,
+            BackColor = Color.Transparent
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
+
+        var header = new PremiumSurfacePanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(23, 30, 47),
+            TopColor = Color.FromArgb(31, 42, 64),
+            BottomColor = Color.FromArgb(20, 27, 43),
+            OutlineColor = Color.FromArgb(52, 68, 97),
+            CornerRadius = 16,
+            Padding = new Padding(18, 12, 18, 10),
+            Margin = new Padding(0, 0, 0, 10)
+        };
+        var headerLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        headerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 58));
+        headerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 42));
+        headerLayout.Controls.Add(new Label
+        {
+            Text = "УСТАНОВЛЕННЫЕ МОДЫ",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 16, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, 0);
+        summary.Text = "Манифест текущего экземпляра Minecraft";
+        summary.Dock = DockStyle.Fill;
+        summary.ForeColor = Color.FromArgb(165, 181, 205);
+        summary.Font = new Font("Segoe UI", 8.8f);
+        summary.TextAlign = ContentAlignment.MiddleLeft;
+        summary.Margin = Padding.Empty;
+        headerLayout.Controls.Add(summary, 0, 1);
+        header.Controls.Add(headerLayout);
+
+        var gridSurface = new PremiumSurfacePanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(18, 25, 40),
+            TopColor = Color.FromArgb(24, 33, 51),
+            BottomColor = Color.FromArgb(16, 23, 37),
+            OutlineColor = Color.FromArgb(49, 64, 92),
+            CornerRadius = 16,
+            Padding = new Padding(7),
+            Margin = new Padding(0, 0, 0, 10)
+        };
+        gridSurface.Controls.Add(grid);
+
+        var footer = new PremiumSurfacePanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(22, 29, 45),
+            TopColor = Color.FromArgb(29, 39, 59),
+            BottomColor = Color.FromArgb(18, 25, 40),
+            OutlineColor = Color.FromArgb(49, 64, 92),
+            CornerRadius = 14,
+            Padding = new Padding(10, 6, 10, 6),
+            Margin = Padding.Empty
+        };
+        var footerLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 310));
         status.Text = "Загружаю манифест…";
+        status.Dock = DockStyle.Fill;
         status.AutoEllipsis = true;
-        status.SetBounds(14, 20, 480, 24);
-        status.ForeColor = Color.FromArgb(180, 190, 208);
+        status.ForeColor = Color.FromArgb(177, 191, 213);
+        status.Font = new Font("Segoe UI", 8.5f);
+        status.TextAlign = ContentAlignment.MiddleLeft;
+        status.Margin = new Padding(3, 0, 8, 0);
+
+        void StyleButton(Button button, string iconKey, bool danger = false)
+        {
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderSize = 1;
+            button.FlatAppearance.BorderColor = danger
+                ? Color.FromArgb(95, 65, 75)
+                : Color.FromArgb(61, 79, 111);
+            button.FlatAppearance.MouseOverBackColor = danger
+                ? Color.FromArgb(70, 46, 57)
+                : Color.FromArgb(48, 60, 86);
+            button.BackColor = danger
+                ? Color.FromArgb(43, 33, 43)
+                : Color.FromArgb(34, 45, 68);
+            button.ForeColor = Color.FromArgb(239, 244, 252);
+            button.Font = new Font("Segoe UI Semibold", 8.4f, FontStyle.Bold);
+            button.Cursor = Cursors.Hand;
+            button.UseVisualStyleBackColor = false;
+            button.TextImageRelation = TextImageRelation.ImageBeforeText;
+            button.ImageAlign = ContentAlignment.MiddleLeft;
+            button.Padding = new Padding(8, 0, 7, 0);
+            button.Image = MainForm.CreateShellIconBitmap(
+                iconKey, Color.FromArgb(203, 216, 237), 16);
+            button.Disposed += (_, _) =>
+            {
+                button.Image?.Dispose();
+                button.Image = null;
+            };
+        }
+
+        var actions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
 
         refreshButton.Text = "Обновить";
-        refreshButton.SetBounds(585, 14, 110, 34);
-        refreshButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        refreshButton.Click += async (_, _) => await RefreshAsync();
+        refreshButton.Size = new Size(112, 38);
+        refreshButton.Margin = new Padding(6, 1, 0, 1);
+        StyleButton(refreshButton, "refresh");
 
         removeButton.Text = "Удалить выбранный";
-        removeButton.SetBounds(703, 14, 190, 34);
-        removeButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        removeButton.Size = new Size(184, 38);
+        removeButton.Margin = new Padding(6, 1, 0, 1);
         removeButton.Enabled = false;
+        StyleButton(removeButton, "trash", danger: true);
+        refreshButton.Click += async (_, _) => await RefreshAsync();
         removeButton.Click += async (_, _) => await RemoveSelectedAsync();
 
-        footer.Controls.Add(status);
-        footer.Controls.Add(refreshButton);
-        footer.Controls.Add(removeButton);
-        Controls.Add(grid);
-        Controls.Add(footer);
-        Controls.Add(header);
+        actions.Controls.Add(removeButton);
+        actions.Controls.Add(refreshButton);
+        footerLayout.Controls.Add(status, 0, 0);
+        footerLayout.Controls.Add(actions, 1, 0);
+        footer.Controls.Add(footerLayout);
+
+        root.Controls.Add(header, 0, 0);
+        root.Controls.Add(gridSurface, 0, 1);
+        root.Controls.Add(footer, 0, 2);
+        Controls.Add(root);
 
         Shown += async (_, _) => await RefreshAsync();
     }
