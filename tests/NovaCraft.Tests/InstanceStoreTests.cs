@@ -58,18 +58,18 @@ public sealed class InstanceStoreTests : IDisposable
         var healthy = store.Create("Healthy", "1.21.1", "fabric");
         var damaged = store.Create("Damaged", "1.21.1", "forge");
         var damagedRecord = store.RecordPath(damaged.Id);
-        var originalBytes = File.ReadAllBytes(damagedRecord);
         var json = File.ReadAllText(damagedRecord).Replace(
             "\"Loader\": \"forge\"",
             "\"Loader\": \"invalid-loader\"");
         File.WriteAllText(damagedRecord, json);
+        var damagedBytes = File.ReadAllBytes(damagedRecord);
 
         var listed = store.List();
 
         Assert.Contains(listed, item => item.Id == healthy.Id);
         Assert.DoesNotContain(listed, item => item.Id == damaged.Id);
         Assert.True(File.Exists(damagedRecord));
-        Assert.NotEqual(originalBytes, File.ReadAllBytes(damagedRecord));
+        Assert.Equal(damagedBytes, File.ReadAllBytes(damagedRecord));
     }
 
     [Fact]
