@@ -132,6 +132,20 @@ internal sealed partial class MainForm
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 330));
 
+        void LayoutHeaderColumns()
+        {
+            var availableWidth = layout.ClientSize.Width;
+            if (availableWidth < 650)
+                return;
+
+            var titleWidth = Math.Clamp((int)(availableWidth * 0.34f), 280, 385);
+            var actionsWidth = Math.Clamp((int)(availableWidth * 0.31f), 320, 330);
+            layout.ColumnStyles[0].Width = titleWidth;
+            layout.ColumnStyles[2].Width = actionsWidth;
+        }
+
+        layout.SizeChanged += (_, _) => LayoutHeaderColumns();
+
         var titleStack = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -281,6 +295,7 @@ internal sealed partial class MainForm
 
         actions.Controls.Add(profileHeaderButton);
         actions.Controls.Add(play);
+        LayoutHeaderColumns();
         layout.Controls.Add(titleStack, 0, 0);
         layout.Controls.Add(commandPanel, 1, 0);
         layout.Controls.Add(actions, 2, 0);
