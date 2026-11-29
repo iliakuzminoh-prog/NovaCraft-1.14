@@ -23,6 +23,8 @@ public static class BuildInstanceCloner
         if (IsSameOrInside(sourceRoot, destinationRoot) || IsSameOrInside(destinationRoot, sourceRoot))
             throw new InvalidOperationException("Source and destination game directories must be separate and non-overlapping.");
 
+        if (File.Exists(sourceRoot))
+            throw new IOException("Source game directory points to a file, not a directory.");
         if (!Directory.Exists(sourceRoot))
             return new BuildCloneResult(0, 0, Array.Empty<string>());
 
@@ -102,10 +104,9 @@ public static class BuildInstanceCloner
 
         EnsureNotReparsePoint(source);
         var destination = Path.Combine(destinationRoot, fileName);
-        var size = new FileInfo(source).Length;
         File.Copy(source, destination, overwrite: false);
         stats.FilesCopied++;
-        stats.BytesCopied += size;
+        stats.BytesCopied += new FileInfo(destination).Length;
         stats.CopiedItems.Add(fileName);
     }
 
@@ -131,10 +132,9 @@ public static class BuildInstanceCloner
                 continue;
             }
 
-            var size = new FileInfo(entry).Length;
             File.Copy(entry, target, overwrite: false);
             stats.FilesCopied++;
-            stats.BytesCopied += size;
+            stats.BytesCopied += new FileInfo(target).Length;
         }
     }
 
