@@ -80,6 +80,54 @@ public sealed class InstanceStoreTests : IDisposable
     }
 
     [Fact]
+    public void Save_RejectsUnknownLoaderWithoutWritingInstanceRecord()
+    {
+        var store = new InstanceStore(root);
+        var info = new InstanceInfo
+        {
+            Id = "unsupported",
+            Name = "Unsupported",
+            MinecraftVersion = "1.21.1",
+            Loader = "unknown-loader"
+        };
+
+        Assert.Throws<InvalidDataException>(() => store.Save(info));
+        Assert.False(store.Exists(info.Id));
+    }
+
+    [Fact]
+    public void Save_RejectsRelativeCustomGameDirectory()
+    {
+        var store = new InstanceStore(root);
+        var info = new InstanceInfo
+        {
+            Id = "relative-custom",
+            Name = "Relative custom folder",
+            MinecraftVersion = "1.21.1",
+            Loader = "vanilla",
+            UsesSharedStorage = false,
+            CustomGameDir = "relative-game"
+        };
+
+        Assert.Throws<InvalidDataException>(() => store.Save(info));
+        Assert.False(store.Exists(info.Id));
+    }
+
+    [Fact]
+    public void Load_RejectsUnsupportedInstanceSchema()
+    {
+        var store = new InstanceStore(root);
+        var instance = store.Create("Schema test", "1.21.1", "fabric");
+        var recordPath = store.RecordPath(instance.Id);
+        var json = File.ReadAllText(recordPath).Replace(
+            "\"SchemaVersion\": 1",
+            "\"SchemaVersion\": 99");
+        File.WriteAllText(recordPath, json);
+
+        Assert.Throws<InvalidDataException>(() => store.Load(instance.Id));
+    }
+
+    [Fact]
     public void DifferentLoadersGetDifferentGameFolders()
     {
         var store = new InstanceStore(root);
