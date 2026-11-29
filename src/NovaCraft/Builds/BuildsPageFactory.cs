@@ -34,29 +34,19 @@ internal static class BuildsPageFactory
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 4,
+            RowCount = 3,
             BackColor = Color.Transparent
         };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var heading = new Label
-        {
-            Text = "Мои сборки",
-            AutoSize = true,
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 26, FontStyle.Bold),
-            Margin = new Padding(4, 0, 4, 4)
-        };
-        var description = new Label
-        {
-            Text = "Отдельные профили Minecraft, загрузчика, памяти и папки игры. Каждая сборка запускается из своей папки.",
-            AutoSize = true,
-            ForeColor = Color.FromArgb(151, 161, 183),
-            Margin = new Padding(6, 0, 6, 14)
-        };
+        var heading = MainForm.CreatePremiumPageHeader(
+            "Мои сборки",
+            "Отдельные профили Minecraft, загрузчика, памяти и папки каждой сборки.",
+            "builds");
+        heading.Dock = DockStyle.Fill;
+        heading.Margin = new Padding(0, 0, 0, 14);
 
         var store = new BuildProfileStore(
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovaCraft", "builds.json"));
@@ -111,9 +101,8 @@ internal static class BuildsPageFactory
         };
 
         root.Controls.Add(heading, 0, 0);
-        root.Controls.Add(description, 0, 1);
-        root.Controls.Add(toolbar, 0, 2);
-        root.Controls.Add(list, 0, 3);
+        root.Controls.Add(toolbar, 0, 1);
+        root.Controls.Add(list, 0, 2);
         p.Controls.Add(root);
 
         void Persist()
