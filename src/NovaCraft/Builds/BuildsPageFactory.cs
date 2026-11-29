@@ -1404,10 +1404,14 @@ internal static class BuildsPageFactory
 
         add.Click += (_, _) =>
         {
+            InstanceInfo? createdInstance = null;
+            BuildProfile? createdProfile = null;
+            var profilePersisted = false;
+
             try
             {
                 var selectedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
-                var selectedLoader = LoaderIds.Normalize(gameLoader.SelectedItem?.ToString() ?? settings.ModLoader);
+                var selectedLoader = LoaderIds.NormalizeRequired(gameLoader.SelectedItem?.ToString() ?? settings.ModLoader);
                 if (string.IsNullOrWhiteSpace(selectedVersion))
                 {
                     setStatus("Сначала выбери версию Minecraft.");
@@ -1418,27 +1422,60 @@ internal static class BuildsPageFactory
                     ? "Моя сборка " + (builds.Count + 1)
                     : name.Text.Trim();
 
-                var instance = instanceStore.Create(buildName, selectedVersion, selectedLoader);
-                var build = new BuildProfile
+                createdInstance = instanceStore.Create(buildName, selectedVersion, selectedLoader);
+                createdProfile = new BuildProfile
                 {
+                    Id = createdInstance.Id,
                     Name = buildName,
                     MinecraftVersion = selectedVersion,
                     Loader = selectedLoader,
-                    GameDirectory = instanceStore.GameDir(instance),
+                    LoaderVersion = createdInstance.LoaderVersion,
+                    GameDirectory = instanceStore.GameDir(createdInstance),
                     MaximumRamMb = settings.MaximumRamMb,
                     FpsBoost = settings.FpsBoost
                 };
 
-                build.Id = instance.Id;
-                store.Add(builds, build);
-                Persist();
+                store.Add(builds, createdProfile);
+                try
+                {
+                    store.Save(builds);
+                    profilePersisted = true;
+                }
+                catch
+                {
+                    store.Remove(builds, createdProfile.Id);
+                    throw;
+                }
+
+                // The profile is now durable. A settings-write failure must not delete the new build.
+                saveSettings();
                 name.Clear();
                 Refresh();
                 setStatus("Сборка создана: " + buildName);
             }
             catch (Exception ex)
             {
-                setStatus("Не удалось создать сборку: " + ex.Message);
+                if (!profilePersisted && createdProfile is not null)
+                    store.Remove(builds, createdProfile.Id);
+
+                if (!profilePersisted && createdInstance is not null)
+                {
+                    try
+                    {
+                        instanceStore.Delete(createdInstance.Id);
+                    }
+                    catch (Exception cleanupError)
+                    {
+                        setStatus(
+                            "Не удалось создать сборку: " + ex.Message +
+                            ". Пустой новый экземпляр не удалось очистить: " + cleanupError.Message);
+                        return;
+                    }
+                }
+
+                setStatus(profilePersisted
+                    ? "Сборка сохранена, но не удалось сохранить общие настройки: " + ex.Message
+                    : "Не удалось создать сборку: " + ex.Message);
             }
         };
 
