@@ -85,6 +85,58 @@ public sealed class BuildProfileStoreTests
     }
 
     [Fact]
+    public void DuplicateToNewInstance_TruncatesGeneratedCopyNameToSupportedLimit()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var instanceStore = new InstanceStore(Path.Combine(temp.Path, "NovaCraftData"));
+        var longName = new string('A', 128);
+        var sourceInstance = instanceStore.Create(longName, "1.21.1", "fabric");
+        var source = new BuildProfile
+        {
+            Id = sourceInstance.Id,
+            Name = longName,
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric",
+            GameDirectory = instanceStore.GameDir(sourceInstance)
+        };
+        var builds = new List<BuildProfile> { source };
+
+        var copy = store.DuplicateToNewInstance(builds, source.Id, instanceStore);
+
+        Assert.InRange(copy.Name.Length, 1, 128);
+        Assert.NotEqual(source.Name, copy.Name);
+        Assert.NotEqual(source.GameDirectory, copy.GameDirectory);
+    }
+
+    [Fact]
+    public void ChangeVersionAndLoader_CreatesValidArchiveNameForLongBuildName()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var instanceStore = new InstanceStore(Path.Combine(temp.Path, "NovaCraftData"));
+        var longName = new string('B', 128);
+        var oldInstance = instanceStore.Create(longName, "1.21.1", "fabric");
+        var build = new BuildProfile
+        {
+            Id = oldInstance.Id,
+            Name = longName,
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric",
+            GameDirectory = instanceStore.GameDir(oldInstance)
+        };
+        var builds = new List<BuildProfile> { build };
+
+        var archived = store.ChangeVersionAndLoader(
+            builds, build, "1.21.4", "forge", instanceStore, longName);
+
+        Assert.InRange(archived.Name.Length, 1, 128);
+        Assert.Equal(2, builds.Count);
+        Assert.Equal("1.21.4", build.MinecraftVersion);
+        Assert.Equal("forge", build.Loader);
+    }
+
+    [Fact]
     public void SaveAndLoad_PreservesProfiles()
     {
         using var temp = new TemporaryDirectory();
