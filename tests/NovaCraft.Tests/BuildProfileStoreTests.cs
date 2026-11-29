@@ -232,6 +232,51 @@ public sealed class BuildProfileStoreTests
             }));
     }
 
+    [Theory]
+    [InlineData("../escape")]
+    [InlineData("CON")]
+    [InlineData("bad/id")]
+    public void Add_RejectsUnsafeBuildIds(string id)
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var builds = new List<BuildProfile>();
+
+        Assert.Throws<ArgumentException>(() => store.Add(builds, new BuildProfile
+        {
+            Id = id,
+            Name = "Unsafe ID",
+            MinecraftVersion = "1.21.1",
+            Loader = "vanilla"
+        }));
+        Assert.Empty(builds);
+    }
+
+    [Fact]
+    public void Load_RejectsDuplicateIdsBeforeTheyCanBeUsed()
+    {
+        using var temp = new TemporaryDirectory();
+        var path = Path.Combine(temp.Path, "builds.json");
+        File.WriteAllText(path,
+            """[{"Id":"same","Name":"First","MinecraftVersion":"1.21.1","Loader":"vanilla"},{"Id":"same","Name":"Second","MinecraftVersion":"1.21.1","Loader":"vanilla"}]""");
+
+        var store = new BuildProfileStore(path);
+
+        Assert.Throws<InvalidDataException>(() => store.Load());
+    }
+
+    [Fact]
+    public void Load_RejectsNullEntriesWithClearDataError()
+    {
+        using var temp = new TemporaryDirectory();
+        var path = Path.Combine(temp.Path, "builds.json");
+        File.WriteAllText(path, "[null]");
+
+        var store = new BuildProfileStore(path);
+
+        Assert.Throws<InvalidDataException>(() => store.Load());
+    }
+
     [Fact]
     public void InvalidLoader_IsRejected()
     {
