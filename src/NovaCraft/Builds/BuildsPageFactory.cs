@@ -418,43 +418,122 @@ internal static class BuildsPageFactory
         {
             using var dialog = new Form
             {
-                Text = "Настройки сборки",
-                Width = 560,
-                Height = 430,
-                MinimumSize = new Size(520, 390),
+                Text = "Настройки сборки · NovaCraft",
+                Width = 660,
+                Height = 590,
+                MinimumSize = new Size(610, 540),
                 StartPosition = FormStartPosition.CenterParent,
-                BackColor = Color.FromArgb(18, 20, 31),
+                BackColor = Color.FromArgb(13, 16, 25),
                 ForeColor = Color.White,
+                Font = new Font("Segoe UI", 9.2f),
                 MinimizeBox = false,
-                MaximizeBox = false
+                MaximizeBox = false,
+                ShowInTaskbar = false,
+                AutoScaleMode = AutoScaleMode.Dpi
+            };
+
+            var root = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                Padding = new Padding(14),
+                ColumnCount = 1,
+                RowCount = 3,
+                BackColor = Color.Transparent,
+                Margin = Padding.Empty
+            };
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
+
+            var header = new PremiumSurfacePanel
+            {
+                Dock = DockStyle.Fill,
+                TopColor = Color.FromArgb(34, 43, 66),
+                BottomColor = Color.FromArgb(22, 30, 47),
+                OutlineColor = Color.FromArgb(65, 82, 116),
+                CornerRadius = 16,
+                Padding = new Padding(18, 9, 18, 8),
+                Margin = new Padding(0, 0, 0, 10)
+            };
+            header.Controls.Add(new Label
+            {
+                Text = "ПАРАМЕТРЫ СБОРКИ",
+                AutoSize = true,
+                Location = new Point(2, 5),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 15, FontStyle.Bold)
+            });
+            header.Controls.Add(new Label
+            {
+                Text = "Изменения профиля не удаляют прежнюю папку, миры и моды.",
+                AutoSize = true,
+                Location = new Point(4, 37),
+                ForeColor = Color.FromArgb(164, 181, 207),
+                Font = new Font("Segoe UI", 8.6f)
+            });
+
+            var fieldsSurface = new PremiumSurfacePanel
+            {
+                Dock = DockStyle.Fill,
+                TopColor = Color.FromArgb(28, 37, 56),
+                BottomColor = Color.FromArgb(18, 25, 40),
+                OutlineColor = Color.FromArgb(54, 70, 99),
+                CornerRadius = 16,
+                Padding = new Padding(18, 14, 18, 12),
+                Margin = new Padding(0, 0, 0, 10)
             };
 
             var layout = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                Padding = new Padding(18),
+                Padding = new Padding(2),
                 ColumnCount = 2,
                 RowCount = 7,
-                BackColor = Color.Transparent
+                BackColor = Color.Transparent,
+                Margin = Padding.Empty
             };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 142));
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            for (var row = 0; row < 6; row++)
-                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
 
-            var buildName = new TextBox { Text = build.Name, Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, 10) };
+            void StyleEntry(TextBox input)
+            {
+                input.Dock = DockStyle.Fill;
+                input.Margin = new Padding(0, 4, 0, 7);
+                input.BorderStyle = BorderStyle.FixedSingle;
+                input.BackColor = Color.FromArgb(14, 20, 33);
+                input.ForeColor = Color.FromArgb(239, 244, 252);
+                input.Font = new Font("Segoe UI", 9.2f);
+            }
+
+            void StyleChoice(ComboBox choice)
+            {
+                choice.Dock = DockStyle.Fill;
+                choice.Margin = new Padding(0, 4, 0, 7);
+                choice.FlatStyle = FlatStyle.Flat;
+                choice.BackColor = Color.FromArgb(20, 28, 44);
+                choice.ForeColor = Color.FromArgb(239, 244, 252);
+                choice.Font = new Font("Segoe UI", 9.1f);
+                choice.IntegralHeight = false;
+            }
+
+            var buildName = new TextBox { Text = build.Name };
+            StyleEntry(buildName);
 
             var versionChoice = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Dock = DockStyle.Top,
-                IntegralHeight = false,
                 MaxDropDownItems = 18,
-                Margin = new Padding(0, 0, 0, 10),
                 AutoCompleteMode = AutoCompleteMode.SuggestAppend,
                 AutoCompleteSource = AutoCompleteSource.ListItems
             };
+            StyleChoice(versionChoice);
             foreach (var item in version.Items)
             {
                 var id = item?.ToString();
@@ -465,13 +544,8 @@ internal static class BuildsPageFactory
                 versionChoice.Items.Add(build.MinecraftVersion);
             versionChoice.SelectedItem = build.MinecraftVersion;
 
-            var loaderChoice = new ComboBox
-            {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Dock = DockStyle.Top,
-                IntegralHeight = false,
-                Margin = new Padding(0, 0, 0, 10)
-            };
+            var loaderChoice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            StyleChoice(loaderChoice);
             loaderChoice.Items.AddRange(new object[] { "Fabric", "Forge", "NeoForge", "Quilt", "Vanilla" });
             var currentLoader = build.Loader.Trim().ToLowerInvariant();
             var supportedCurrentLoader = new[] { "vanilla", "fabric", "forge", "quilt", "neoforge" }
@@ -490,11 +564,23 @@ internal static class BuildsPageFactory
                 Text = supportedCurrentLoader
                     ? "Смена версии или загрузчика создаст отдельную папку. Текущие миры, моды и настройки останутся в прежней сборке."
                     : "Этот профиль использует загрузчик, для которого пока нет рабочего пути установки. Его можно оставить без изменений или явно выбрать поддерживаемый загрузчик.",
-                AutoSize = true,
-                MaximumSize = new Size(360, 0),
-                ForeColor = Color.FromArgb(218, 180, 118),
-                Margin = new Padding(0, 0, 0, 10)
+                Dock = DockStyle.Fill,
+                ForeColor = Color.FromArgb(228, 184, 119),
+                Font = new Font("Segoe UI", 8.4f),
+                AutoEllipsis = true,
+                Margin = new Padding(0, 1, 0, 4)
             };
+            var warningSurface = new PremiumSurfacePanel
+            {
+                Dock = DockStyle.Fill,
+                TopColor = Color.FromArgb(55, 46, 35),
+                BottomColor = Color.FromArgb(36, 32, 30),
+                OutlineColor = Color.FromArgb(110, 82, 52),
+                CornerRadius = 9,
+                Padding = new Padding(10, 6, 10, 5),
+                Margin = new Padding(0, 1, 0, 5)
+            };
+            warningSurface.Controls.Add(loaderWarning);
 
             var ramInput = new NumericUpDown
             {
@@ -502,68 +588,132 @@ internal static class BuildsPageFactory
                 Maximum = 32768,
                 Increment = 256,
                 Value = Math.Clamp(build.MaximumRamMb, 512, 32768),
-                Dock = DockStyle.Top,
-                Margin = new Padding(0, 0, 0, 10)
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 4, 0, 7),
+                BackColor = Color.FromArgb(14, 20, 33),
+                ForeColor = Color.FromArgb(239, 244, 252),
+                Font = new Font("Segoe UI", 9.1f),
+                BorderStyle = BorderStyle.FixedSingle,
+                ThousandsSeparator = true
             };
             var fps = new CheckBox
             {
                 Text = "Включить FPS Boost",
                 Checked = build.FpsBoost,
                 AutoSize = true,
-                ForeColor = Color.White,
-                Margin = new Padding(0, 3, 0, 10)
+                ForeColor = Color.FromArgb(227, 235, 248),
+                Font = new Font("Segoe UI", 9),
+                Margin = new Padding(0, 8, 0, 5)
             };
             var path = new TextBox
             {
                 Text = build.GameDirectory,
-                ReadOnly = true,
-                Dock = DockStyle.Top,
-                Margin = new Padding(0, 0, 0, 10)
+                ReadOnly = true
             };
+            StyleEntry(path);
+            path.BackColor = Color.FromArgb(20, 27, 42);
+            path.ForeColor = Color.FromArgb(155, 171, 197);
 
             void AddRow(string caption, Control control, int row)
             {
                 var label = new Label
                 {
                     Text = caption,
-                    AutoSize = true,
-                    ForeColor = Color.FromArgb(184, 194, 212),
-                    Margin = new Padding(0, 7, 8, 10),
-                    Anchor = AnchorStyles.Left
+                    AutoSize = false,
+                    Dock = DockStyle.Fill,
+                    ForeColor = Color.FromArgb(182, 196, 218),
+                    Font = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold),
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Margin = new Padding(0, 0, 10, 4)
                 };
                 layout.Controls.Add(label, 0, row);
                 layout.Controls.Add(control, 1, row);
             }
 
-            AddRow("Название", buildName, 0);
-            AddRow("Minecraft", versionChoice, 1);
-            AddRow("Загрузчик", loaderChoice, 2);
-            layout.Controls.Add(loaderWarning, 1, 3);
-            AddRow("ОЗУ, МБ", ramInput, 4);
-            AddRow("Производительность", fps, 5);
-            AddRow("Папка игры", path, 6);
+            AddRow("НАЗВАНИЕ", buildName, 0);
+            AddRow("MINECRAFT", versionChoice, 1);
+            AddRow("ЗАГРУЗЧИК", loaderChoice, 2);
+            layout.Controls.Add(warningSurface, 1, 3);
+            AddRow("ОЗУ · МБ", ramInput, 4);
+            AddRow("ПРОИЗВОДИТЕЛЬНОСТЬ", fps, 5);
+            AddRow("ПАПКА ИГРЫ", path, 6);
+            fieldsSurface.Controls.Add(layout);
 
-            var footer = new FlowLayoutPanel
+            var footer = new PremiumSurfacePanel
             {
-                Dock = DockStyle.Bottom,
-                Height = 48,
+                Dock = DockStyle.Fill,
+                TopColor = Color.FromArgb(27, 36, 55),
+                BottomColor = Color.FromArgb(18, 25, 40),
+                OutlineColor = Color.FromArgb(50, 66, 94),
+                CornerRadius = 14,
+                Padding = new Padding(10, 8, 10, 8),
+                Margin = Padding.Empty
+            };
+            var footerLayout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 1,
+                BackColor = Color.Transparent,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
+            };
+            footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 232));
+            footerLayout.Controls.Add(new Label
+            {
+                Text = "Настройки применяются только к этой сборке.",
+                Dock = DockStyle.Fill,
+                ForeColor = Color.FromArgb(150, 168, 195),
+                Font = new Font("Segoe UI", 8.2f),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = Padding.Empty
+            }, 0, 0);
+
+            var buttonRow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
                 FlowDirection = FlowDirection.RightToLeft,
                 WrapContents = false,
-                Padding = new Padding(0, 7, 0, 0),
-                BackColor = Color.Transparent
+                BackColor = Color.Transparent,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
             };
-            var ok = new Button { Text = "Сохранить", Width = 112, Height = 32, FlatStyle = FlatStyle.Flat };
-            var cancel = new Button { Text = "Отмена", Width = 92, Height = 32, FlatStyle = FlatStyle.Flat, DialogResult = DialogResult.Cancel };
+            Button StyleDialogButton(string text, Color back, Color border)
+            {
+                var button = new Button
+                {
+                    Text = text,
+                    Width = 106,
+                    Height = 36,
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = back,
+                    ForeColor = Color.White,
+                    Font = new Font("Segoe UI Semibold", 8.7f, FontStyle.Bold),
+                    Cursor = Cursors.Hand,
+                    Margin = new Padding(6, 0, 0, 0),
+                    UseVisualStyleBackColor = false
+                };
+                button.FlatAppearance.BorderSize = 1;
+                button.FlatAppearance.BorderColor = border;
+                button.FlatAppearance.MouseOverBackColor = ControlPaint.Light(back, 0.08f);
+                return button;
+            }
+
+            var ok = StyleDialogButton("Сохранить", Color.FromArgb(111, 83, 224), Color.FromArgb(145, 120, 245));
+            var cancel = StyleDialogButton("Отмена", Color.FromArgb(38, 48, 70), Color.FromArgb(66, 82, 111));
+            cancel.DialogResult = DialogResult.Cancel;
+
             ok.Click += (_, _) =>
             {
                 if (string.IsNullOrWhiteSpace(buildName.Text))
                 {
-                    MessageBox.Show("Название не может быть пустым.", "NovaCraft", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(dialog, "Название не может быть пустым.", "NovaCraft", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
                 if (versionChoice.SelectedItem is null || loaderChoice.SelectedItem is null)
                 {
-                    MessageBox.Show("Выбери версию Minecraft и загрузчик.", "NovaCraft", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(dialog, "Выбери версию Minecraft и загрузчик.", "NovaCraft", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
@@ -577,6 +727,7 @@ internal static class BuildsPageFactory
                 if (keepsUnsupportedLoader && pairingChanged)
                 {
                     MessageBox.Show(
+                        dialog,
                         "Нельзя менять версию, сохраняя неподдерживаемый загрузчик: NovaCraft пока не умеет устанавливать его. Выбери Fabric, Forge, Quilt или Vanilla.",
                         "Загрузчик не поддерживается",
                         MessageBoxButtons.OK,
@@ -634,16 +785,23 @@ internal static class BuildsPageFactory
                 catch (Exception ex)
                 {
                     MessageBox.Show(
+                        dialog,
                         "Не удалось изменить сборку. Старая папка не удалялась.\n\n" + ex.Message,
                         "NovaCraft",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Error);
                 }
             };
-            footer.Controls.Add(cancel);
-            footer.Controls.Add(ok);
-            dialog.Controls.Add(layout);
-            dialog.Controls.Add(footer);
+
+            buttonRow.Controls.Add(cancel);
+            buttonRow.Controls.Add(ok);
+            footerLayout.Controls.Add(buttonRow, 1, 0);
+            footer.Controls.Add(footerLayout);
+
+            root.Controls.Add(header, 0, 0);
+            root.Controls.Add(fieldsSurface, 0, 1);
+            root.Controls.Add(footer, 0, 2);
+            dialog.Controls.Add(root);
             dialog.AcceptButton = ok;
             dialog.CancelButton = cancel;
 
