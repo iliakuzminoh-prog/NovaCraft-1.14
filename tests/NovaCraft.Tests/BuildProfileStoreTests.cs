@@ -38,6 +38,50 @@ public sealed class BuildProfileStoreTests
     }
 
     [Fact]
+    public void DuplicateToNewInstance_CreatesIndependentFolderAndPreservesOriginalFiles()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var instanceStore = new InstanceStore(Path.Combine(temp.Path, "NovaCraftData"));
+        var originalInstance = instanceStore.Create("Основная", "1.21.1", "fabric", "0.16.5");
+        var originalDirectory = instanceStore.GameDir(originalInstance);
+        Directory.CreateDirectory(Path.Combine(originalDirectory, "mods"));
+        var marker = Path.Combine(originalDirectory, "mods", "keep.jar");
+        File.WriteAllText(marker, "original");
+
+        var original = new BuildProfile
+        {
+            Id = originalInstance.Id,
+            Name = "Основная",
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric",
+            LoaderVersion = "0.16.5",
+            GameDirectory = originalDirectory,
+            MaximumRamMb = 4096,
+            FpsBoost = true,
+            Favorite = true
+        };
+        var builds = new List<BuildProfile> { original };
+
+        var copy = store.DuplicateToNewInstance(builds, original.Id, instanceStore);
+
+        Assert.Equal(2, builds.Count);
+        Assert.NotEqual(original.Id, copy.Id);
+        Assert.NotEqual(original.GameDirectory, copy.GameDirectory);
+        Assert.Equal("Основная — копия", copy.Name);
+        Assert.Equal(original.MinecraftVersion, copy.MinecraftVersion);
+        Assert.Equal(original.Loader, copy.Loader);
+        Assert.Equal(original.LoaderVersion, copy.LoaderVersion);
+        Assert.Equal(original.MaximumRamMb, copy.MaximumRamMb);
+        Assert.Equal(original.FpsBoost, copy.FpsBoost);
+        Assert.False(copy.Favorite);
+        Assert.True(instanceStore.Exists(copy.Id));
+        Assert.Equal(copy.GameDirectory, instanceStore.GameDir(instanceStore.Load(copy.Id)!));
+        Assert.True(File.Exists(marker));
+        Assert.Equal("original", File.ReadAllText(marker));
+    }
+
+    [Fact]
     public void SaveAndLoad_PreservesProfiles()
     {
         using var temp = new TemporaryDirectory();
