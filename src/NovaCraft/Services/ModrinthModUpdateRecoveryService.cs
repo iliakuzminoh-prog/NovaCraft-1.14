@@ -124,7 +124,9 @@ public static class ModrinthModUpdateRecoveryService
             return new ModrinthUpdateRecoveryResult(0, 0, Array.Empty<string>());
 
         RejectReparsePoint(root, "Папка mods не может быть ссылкой.");
-        var normalizedLoader = NormalizeLoader(loader);
+        // Recovery is scoped to this instance's mods directory. The transaction
+        // journal carries the version/loader identity that was active when the
+        // interrupted update began; the currently selected UI version may differ.
         await ModrinthModFileOperationGate.Gate.WaitAsync(cancellationToken);
 
         try
@@ -154,9 +156,9 @@ public static class ModrinthModUpdateRecoveryService
                 try
                 {
                     var journal = ReadJournal(journalPath);
-                    ValidateJournal(journal, minecraftVersion, normalizedLoader);
+                    ValidateJournal(journal, journal.MinecraftVersion, journal.Loader);
                     var manifest = ModrinthModManifestStore.Load(
-                        root, minecraftVersion, normalizedLoader);
+                        root, journal.MinecraftVersion, journal.Loader);
 
                     if (await IsCommittedAsync(root, manifest, journal))
                     {
@@ -381,14 +383,14 @@ public static class ModrinthModUpdateRecoveryService
         if (journal.SchemaVersion != CurrentSchemaVersion)
             throw new NotSupportedException("Версия журнала транзакции не поддерживается.");
 
-        if (!string.Equals(journal.MinecraftVersion, expectedMinecraftVersion.Trim(), StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(NormalizeLoader(journal.Loader), NormalizeLoader(expectedLoader), StringComparison.Ordinal))
-            throw new InvalidDataException("Журнал транзакции относится к другой версии Minecraft или загрузчику.");
-
         RequiredText(journal.MinecraftVersion, "MinecraftVersion", 128);
         var normalizedJournalLoader = NormalizeLoader(journal.Loader);
         if (normalizedJournalLoader is not ("fabric" or "forge" or "neoforge" or "quilt"))
             throw new InvalidDataException("Журнал содержит неизвестный загрузчик.");
+
+        if (!string.Equals(journal.MinecraftVersion, expectedMinecraftVersion.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(normalizedJournalLoader, NormalizeLoader(expectedLoader), StringComparison.Ordinal))
+            throw new InvalidDataException("Журнал транзакции относится к другой версии Minecraft или загрузчику.");
 
         RequiredText(journal.ProjectId, "ProjectId", 128);
         RequiredText(journal.OldVersionId, "OldVersionId", 128);

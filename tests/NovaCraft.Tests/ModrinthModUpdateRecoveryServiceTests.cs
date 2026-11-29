@@ -68,7 +68,7 @@ public sealed class ModrinthModUpdateRecoveryServiceTests
         };
 
     [Fact]
-    public async Task RecoverAsync_RestoresOldJarAfterCrashDuringReplacement()
+    public async Task RecoverAsync_RestoresOldJarUsingJournalIdentityAfterBuildSelectionChanges()
     {
         using var temp = new TemporaryDirectory();
         var mods = System.IO.Path.Combine(temp.Path, "mods");
@@ -81,7 +81,7 @@ public sealed class ModrinthModUpdateRecoveryServiceTests
         File.Move(System.IO.Path.Combine(mods, "root-old.jar"), backup);
         File.WriteAllBytes(System.IO.Path.Combine(mods, "root-new.jar"), newBytes);
 
-        var result = await ModrinthModUpdateRecoveryService.RecoverAsync(mods, "1.21.1", "fabric");
+        var result = await ModrinthModUpdateRecoveryService.RecoverAsync(mods, "1.20.1", "forge");
 
         Assert.Equal(1, result.RecoveredTransactions);
         Assert.Equal(0, result.FinalizedTransactions);
