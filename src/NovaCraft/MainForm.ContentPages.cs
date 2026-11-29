@@ -272,10 +272,10 @@ TabPage HomePage()
             Margin = Padding.Empty
         };
         var openVersions = ModernButton("Выбрать версию", 156, 38);
-        openVersions.Click += (_, _) => ShowNavigationPage(2);
+        openVersions.Click += (_, _) => NavigateToShellRoute(ShellRoutes[2]);
         var openCatalog = ModernButton("Каталог Modrinth", 166, 38);
         openCatalog.BackColor = Color.FromArgb(43, 65, 83);
-        openCatalog.Click += (_, _) => ShowNavigationPage(2);
+        openCatalog.Click += (_, _) => NavigateToShellRoute(ShellRoutes[3]);
         heroActions.Controls.Add(openVersions);
         heroActions.Controls.Add(openCatalog);
         heroLayout.Controls.Add(heroActions, 0, 2);
@@ -449,7 +449,7 @@ TabPage HomePage()
         }, 0, 0);
         var catalogButton = ModernButton("Перейти в каталог", 174, 34);
         catalogButton.Anchor = AnchorStyles.Left;
-        catalogButton.Click += (_, _) => ShowNavigationPage(2);
+        catalogButton.Click += (_, _) => NavigateToShellRoute(ShellRoutes[3]);
         catalogContent.Controls.Add(catalogButton, 0, 1);
         dashboard.Controls.Add(CreateHomeCard("КАТАЛОГ КОНТЕНТА", catalogContent), 0, 1);
 
