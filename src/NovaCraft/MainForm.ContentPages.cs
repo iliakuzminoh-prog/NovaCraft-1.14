@@ -865,7 +865,7 @@ TabPage ModsPage()
 TabPage CatalogPage(string title, string projectType)
     {
         var p = new TabPage(title) { BackColor = Color.FromArgb(12,14,23), Padding = new Padding(20) };
-        var toolbar = new Panel { Dock = DockStyle.Top, Height = 112, BackColor = Color.FromArgb(12,14,23) };
+        var toolbar = new Panel { Dock = DockStyle.Top, Height = 164, BackColor = Color.FromArgb(12, 14, 23) };
 
         var heading = new Label
         {
@@ -885,20 +885,32 @@ TabPage CatalogPage(string title, string projectType)
         var search = new TextBox
         {
             PlaceholderText = "⌕  Найти проект…",
-            Location = new Point(4, 72),
-            Width = 420,
-            Height = 36
+            Width = 228,
+            Height = 36,
+            Margin = new Padding(0, 0, 8, 8)
         };
-        var find = ModernButton("Найти", 92, 36);
-        find.Location = new Point(432,72);
+        var filterRow = new FlowLayoutPanel
+        {
+            Location = new Point(4, 72),
+            Height = 88,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            AutoScroll = false,
+            BackColor = Color.Transparent,
+            Padding = Padding.Empty,
+            Margin = Padding.Empty,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+        };
+        var find = ModernButton("Найти", 82, 36);
+        find.Margin = new Padding(0, 0, 8, 8);
 
         var sort = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Location = new Point(534,72),
-            Width = 160,
+            Width = 126,
             Height = 36,
-            BackColor = Color.FromArgb(27,30,47),
+            Margin = new Padding(0, 0, 8, 8),
+            BackColor = Color.FromArgb(27, 30, 47),
             ForeColor = Color.White
         };
         sort.Items.AddRange(new object[] { "Популярные", "Новые", "Обновлённые" });
@@ -910,9 +922,9 @@ TabPage CatalogPage(string title, string projectType)
             source = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Location = new Point(708, 72),
-                Width = 150,
+                Width = 116,
                 Height = 36,
+                Margin = new Padding(0, 0, 8, 8),
                 BackColor = Color.FromArgb(27, 30, 47),
                 ForeColor = Color.White
             };
@@ -925,9 +937,24 @@ TabPage CatalogPage(string title, string projectType)
         var worldCaption = (Label?)null;
         if (projectType == "datapack")
         {
-            worldButton = new Button { Text = "Папка мира…", Location = new Point(708,72), Width = 125, Height = 36, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(38,43,63), ForeColor = Color.White };
+            worldButton = new Button
+            {
+                Text = "Папка мира…",
+                Width = 125,
+                Height = 36,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(38, 43, 63),
+                ForeColor = Color.White,
+                Margin = new Padding(0, 0, 8, 8)
+            };
             worldButton.FlatAppearance.BorderSize = 0;
-            worldCaption = new Label { Text = "Мир не выбран", AutoSize = true, ForeColor = Color.FromArgb(145,155,178), Location = new Point(842,82) };
+            worldCaption = new Label
+            {
+                Text = "Мир не выбран",
+                AutoSize = true,
+                ForeColor = Color.FromArgb(145, 155, 178),
+                Margin = new Padding(2, 10, 8, 8)
+            };
             worldButton.Click += (_, _) =>
             {
                 using var dialog = new FolderBrowserDialog { Description = "Выбери папку мира Minecraft, в которой находится level.dat", SelectedPath = selectedDatapackWorldDirectory ?? settings.GameDirectory };
@@ -942,10 +969,13 @@ TabPage CatalogPage(string title, string projectType)
             };
         }
 
-        toolbar.Controls.AddRange(new Control[] { heading, description, search, find, sort });
-        if (source is not null) toolbar.Controls.Add(source);
-        if (worldButton != null) toolbar.Controls.Add(worldButton);
-        if (worldCaption != null) toolbar.Controls.Add(worldCaption);
+        toolbar.Controls.AddRange(new Control[] { heading, description });
+        filterRow.Controls.AddRange(new Control[] { search, find, sort });
+        if (source is not null) filterRow.Controls.Add(source);
+        if (worldButton != null) filterRow.Controls.Add(worldButton);
+        if (worldCaption != null) filterRow.Controls.Add(worldCaption);
+        toolbar.Controls.Add(filterRow);
+        toolbar.Resize += (_, _) => filterRow.Width = Math.Max(1, toolbar.ClientSize.Width - 8);
 
         var results = new FlowLayoutPanel
         {
