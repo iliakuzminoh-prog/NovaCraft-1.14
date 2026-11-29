@@ -27,22 +27,96 @@ TabPage LogPage()
         var page = new TabPage("Журнал")
         {
             BackColor = Color.FromArgb(13, 16, 25),
-            Padding = new Padding(14)
+            Padding = new Padding(22)
         };
 
-        var layout = new TableLayoutPanel
+        var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 2,
+            BackColor = Color.Transparent,
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var copy = ModernButton("Скопировать журнал", 176, 36);
-        copy.Anchor = AnchorStyles.Left;
+        var heading = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty
+        };
+        heading.Controls.Add(new Label
+        {
+            Text = "ЖУРНАЛ NOVACRAFT",
+            AutoSize = true,
+            Location = new Point(2, 1),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 21, FontStyle.Bold)
+        });
+        heading.Controls.Add(new Label
+        {
+            Text = "События запуска, загрузок и диагностики в реальном времени.",
+            AutoSize = true,
+            Location = new Point(4, 42),
+            ForeColor = Color.FromArgb(151, 165, 190),
+            Font = new Font("Segoe UI", 9.2f)
+        });
+
+        var surface = new PremiumSurfacePanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(21, 28, 44),
+            TopColor = Color.FromArgb(31, 41, 62),
+            BottomColor = Color.FromArgb(19, 26, 41),
+            OutlineColor = Color.FromArgb(52, 68, 97),
+            CornerRadius = 18,
+            Padding = new Padding(14),
+            Margin = Padding.Empty
+        };
+
+        var content = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var toolbar = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty
+        };
+        toolbar.Controls.Add(new Label
+        {
+            Text = "СИСТЕМНЫЕ СОБЫТИЯ",
+            AutoSize = true,
+            Location = new Point(2, 10),
+            ForeColor = Color.FromArgb(166, 184, 211),
+            Font = new Font("Segoe UI Semibold", 8.3f, FontStyle.Bold)
+        });
+
+        var copy = ModernButton("Скопировать журнал", 184, 36);
+        copy.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        copy.Location = new Point(Math.Max(0, toolbar.ClientSize.Width - copy.Width), 2);
+        copy.Image = CreateShellIconBitmap("copy", Color.FromArgb(224, 232, 246), 16);
+        copy.ImageAlign = ContentAlignment.MiddleLeft;
+        copy.TextImageRelation = TextImageRelation.ImageBeforeText;
+        copy.Padding = new Padding(9, 0, 8, 0);
+        copy.Disposed += (_, _) =>
+        {
+            copy.Image?.Dispose();
+            copy.Image = null;
+        };
+        toolbar.Resize += (_, _) => copy.Location = new Point(Math.Max(0, toolbar.ClientSize.Width - copy.Width), 2);
         copy.Click += (_, _) =>
         {
             if (!string.IsNullOrWhiteSpace(log.Text))
@@ -51,6 +125,7 @@ TabPage LogPage()
                 status.Text = "Журнал скопирован";
             }
         };
+        toolbar.Controls.Add(copy);
 
         var view = new RichTextBox
         {
@@ -58,11 +133,14 @@ TabPage LogPage()
             ReadOnly = true,
             DetectUrls = true,
             WordWrap = false,
-            BackColor = Color.FromArgb(17, 22, 34),
-            ForeColor = Color.FromArgb(204, 214, 231),
+            ScrollBars = RichTextBoxScrollBars.Both,
+            BackColor = Color.FromArgb(14, 20, 33),
+            ForeColor = Color.FromArgb(208, 218, 235),
             BorderStyle = BorderStyle.None,
-            Font = new Font("Consolas", 9),
-            Text = log.Text
+            Font = new Font("Cascadia Mono", 9.1f),
+            Text = log.Text,
+            HideSelection = false,
+            Margin = Padding.Empty
         };
 
         log.TextChanged += (_, _) =>
@@ -75,9 +153,12 @@ TabPage LogPage()
             view.ScrollToCaret();
         };
 
-        layout.Controls.Add(copy, 0, 0);
-        layout.Controls.Add(view, 0, 1);
-        page.Controls.Add(layout);
+        content.Controls.Add(toolbar, 0, 0);
+        content.Controls.Add(view, 0, 1);
+        surface.Controls.Add(content);
+        root.Controls.Add(heading, 0, 0);
+        root.Controls.Add(surface, 0, 1);
+        page.Controls.Add(root);
         return page;
     }
 
@@ -479,6 +560,18 @@ TabPage VersionsPage()
             VirtualMode = true,
             VirtualListSize = 0
         };
+        var listSurface = new PremiumSurfacePanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(18, 25, 40),
+            TopColor = Color.FromArgb(23, 32, 50),
+            BottomColor = Color.FromArgb(16, 23, 37),
+            OutlineColor = Color.FromArgb(49, 64, 92),
+            CornerRadius = 14,
+            Padding = new Padding(5),
+            Margin = new Padding(0, 7, 0, 7)
+        };
+        listSurface.Controls.Add(list);
         list.Columns.Add("Версия", 250);
         list.Columns.Add("Тип", 150);
         list.Columns.Add("Дата публикации", 210);
@@ -556,10 +649,16 @@ TabPage VersionsPage()
             e.Item = row;
         };
 
-        var footer = new Panel
+        var footer = new PremiumSurfacePanel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.Transparent
+            BackColor = Color.FromArgb(22, 29, 45),
+            TopColor = Color.FromArgb(29, 38, 58),
+            BottomColor = Color.FromArgb(18, 25, 40),
+            OutlineColor = Color.FromArgb(49, 64, 92),
+            CornerRadius = 13,
+            Padding = new Padding(10, 2, 10, 2),
+            Margin = new Padding(0, 6, 0, 0)
         };
         var countLabel = new Label
         {
@@ -690,7 +789,7 @@ TabPage VersionsPage()
         footer.Controls.AddRange(new Control[] { countLabel, selectedLabel, selectButton });
         layout.Controls.Add(heading, 0, 0);
         layout.Controls.Add(filterRow, 0, 1);
-        layout.Controls.Add(list, 0, 2);
+        layout.Controls.Add(listSurface, 0, 2);
         layout.Controls.Add(footer, 0, 3);
         page.Controls.Add(layout);
 
@@ -1134,13 +1233,202 @@ TabPage CatalogPage(string title, string projectType)
 
 TabPage NewsPage()
     {
-        var p = new TabPage("Новости") { BackColor = Color.FromArgb(18, 19, 23), Padding = new Padding(26) };
-        p.Controls.Add(new Label { Text = "Новости и обновления", Font = new Font("Segoe UI Semibold", 20, FontStyle.Bold), AutoSize = true, ForeColor = Color.White, Location = new Point(24, 24) });
-        p.Controls.Add(new Label { Text = "Здесь будут новости NovaCraft и обновления каталога. В этой версии новости не подменяются выдуманными публикациями.", AutoSize = false, Size = new Size(700, 64), ForeColor = Color.Silver, Location = new Point(26, 76) });
-        return p;
+        var page = new TabPage("Новости")
+        {
+            BackColor = Color.FromArgb(13, 16, 25),
+            Padding = new Padding(24)
+        };
+
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var heading = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.Transparent
+        };
+        heading.Controls.Add(new Label
+        {
+            Text = "НОВОСТИ NOVACRAFT",
+            AutoSize = true,
+            Location = new Point(2, 1),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI Semibold", 22, FontStyle.Bold)
+        });
+        heading.Controls.Add(new Label
+        {
+            Text = "Объявления проекта и подтверждённые обновления.",
+            AutoSize = true,
+            Location = new Point(4, 43),
+            ForeColor = Color.FromArgb(151, 165, 190),
+            Font = new Font("Segoe UI", 9.2f)
+        });
+
+        var content = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68));
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32));
+
+        var feed = new PremiumSurfacePanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(23, 30, 47),
+            TopColor = Color.FromArgb(31, 42, 64),
+            BottomColor = Color.FromArgb(19, 26, 42),
+            OutlineColor = Color.FromArgb(52, 68, 97),
+            CornerRadius = 18,
+            Padding = new Padding(24),
+            Margin = new Padding(0, 0, 12, 0)
+        };
+        var feedLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        feedLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+        feedLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        feedLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
+        feedLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var newsIcon = new PictureBox
+        {
+            Dock = DockStyle.Left,
+            Width = 52,
+            Height = 52,
+            SizeMode = PictureBoxSizeMode.CenterImage,
+            BackColor = Color.Transparent,
+            Image = CreateShellIconBitmap("news", Color.FromArgb(176, 154, 255), 42),
+            Margin = new Padding(0)
+        };
+        newsIcon.Disposed += (_, _) =>
+        {
+            newsIcon.Image?.Dispose();
+            newsIcon.Image = null;
+        };
+        var iconRow = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
+        iconRow.Controls.Add(newsIcon);
+
+        var emptyTitle = new Label
+        {
+            Text = "Пока нет публикаций",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(245, 247, 252),
+            Font = new Font("Segoe UI Semibold", 17, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        };
+        var emptyDescription = new Label
+        {
+            Text = "Лента новостей ещё не подключена к официальному источнику. Здесь не показываются выдуманные новости или фиктивные даты.",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(177, 190, 212),
+            Font = new Font("Segoe UI", 9.5f),
+            TextAlign = ContentAlignment.TopLeft,
+            Margin = Padding.Empty
+        };
+        var reserved = new Label
+        {
+            Text = "Когда источник будет подключён, здесь появятся реальные объявления NovaCraft и сведения о выпусках.",
+            Dock = DockStyle.Top,
+            ForeColor = Color.FromArgb(145, 160, 184),
+            Font = new Font("Segoe UI", 9),
+            AutoSize = false,
+            Height = 58
+        };
+        feedLayout.Controls.Add(iconRow, 0, 0);
+        feedLayout.Controls.Add(emptyTitle, 0, 1);
+        feedLayout.Controls.Add(emptyDescription, 0, 2);
+        feedLayout.Controls.Add(reserved, 0, 3);
+        feed.Controls.Add(feedLayout);
+
+        var sources = new PremiumSurfacePanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(22, 29, 45),
+            TopColor = Color.FromArgb(29, 39, 59),
+            BottomColor = Color.FromArgb(18, 25, 40),
+            OutlineColor = Color.FromArgb(50, 65, 94),
+            CornerRadius = 18,
+            Padding = new Padding(18),
+            Margin = new Padding(0)
+        };
+        var sourcesLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        sourcesLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        sourcesLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+        sourcesLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        sourcesLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        sourcesLayout.Controls.Add(new Label
+        {
+            Text = "ИСТОЧНИКИ",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(166, 184, 211),
+            Font = new Font("Segoe UI Semibold", 8.3f, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft
+        }, 0, 0);
+        sourcesLayout.Controls.Add(new Label
+        {
+            Text = "Официальные объявления NovaCraft",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(232, 238, 248),
+            Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft
+        }, 0, 1);
+        sourcesLayout.Controls.Add(new Label
+        {
+            Text = "СЕЙЧАС",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(232, 178, 106),
+            Font = new Font("Segoe UI Semibold", 8, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft
+        }, 0, 2);
+        sourcesLayout.Controls.Add(new Label
+        {
+            Text = "Подключение источника ещё не выполнено.",
+            Dock = DockStyle.Top,
+            ForeColor = Color.FromArgb(153, 168, 192),
+            Font = new Font("Segoe UI", 9),
+            AutoSize = true
+        }, 0, 3);
+        sources.Controls.Add(sourcesLayout);
+
+        content.Controls.Add(feed, 0, 0);
+        content.Controls.Add(sources, 1, 0);
+        root.Controls.Add(heading, 0, 0);
+        root.Controls.Add(content, 0, 1);
+        page.Controls.Add(root);
+        return page;
     }
 
-    TabPage MusicPage()
+TabPage MusicPage()
     {
         var page = new TabPage("Музыка")
         {
