@@ -238,6 +238,35 @@ TabPage AccountPage()
             return Path.Combine(folder, profile.Id + ".png");
         }
 
+        var libraryCard = ModernCard(860, 210, "БИБЛИОТЕКА СКИНОВ", Color.FromArgb(22, 25, 39));
+        libraryCard.Location = new Point(24, 645);
+        libraryCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        var libraryList = new ListBox
+        {
+            Location = new Point(18, 48),
+            Size = new Size(360, 140),
+            BackColor = Color.FromArgb(16, 21, 33),
+            ForeColor = Color.White,
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Segoe UI", 9f),
+            IntegralHeight = false
+        };
+        var libraryCount = new Label
+        {
+            Text = "0 / 500",
+            AutoSize = true,
+            Location = new Point(18, 190),
+            ForeColor = Color.FromArgb(145, 164, 194),
+            Font = new Font("Segoe UI", 8f)
+        };
+        var saveLibrarySkin = ModernButton("Сохранить текущий", 185, 36);
+        saveLibrarySkin.Location = new Point(400, 48);
+        var applyLibrarySkin = ModernButton("Применить к профилю", 205, 36);
+        applyLibrarySkin.Location = new Point(400, 94);
+        var deleteLibrarySkin = ModernButton("Удалить из библиотеки", 205, 36);
+        deleteLibrarySkin.Location = new Point(400, 140);
+        deleteLibrarySkin.BackColor = Color.FromArgb(42, 46, 62);
+
         void RefreshSkinLibrary()
         {
             libraryEntries = skinLibraryStore.Load().ToList();
@@ -314,6 +343,9 @@ TabPage AccountPage()
             try
             {
                 var profile = settings.OfflineProfiles[profileList.SelectedIndex];
+                var sourceInfo = new FileInfo(dialog.FileName);
+                if (!sourceInfo.Exists || sourceInfo.Length is < 1 or > 2_000_000)
+                    throw new InvalidDataException("PNG должен занимать от 1 байта до 2 МБ.");
                 var bytes = File.ReadAllBytes(dialog.FileName);
                 MinecraftSkinService.ValidateSkinPng(bytes);
                 var destination = GetSkinDestination(profile);
@@ -460,34 +492,6 @@ TabPage AccountPage()
             }
         };
 
-        var libraryCard = ModernCard(860, 210, "БИБЛИОТЕКА СКИНОВ", Color.FromArgb(22, 25, 39));
-        libraryCard.Location = new Point(24, 645);
-        libraryCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        var libraryList = new ListBox
-        {
-            Location = new Point(18, 48),
-            Size = new Size(360, 140),
-            BackColor = Color.FromArgb(16, 21, 33),
-            ForeColor = Color.White,
-            BorderStyle = BorderStyle.None,
-            Font = new Font("Segoe UI", 9f),
-            IntegralHeight = false
-        };
-        var libraryCount = new Label
-        {
-            Text = "0 / 500",
-            AutoSize = true,
-            Location = new Point(18, 190),
-            ForeColor = Color.FromArgb(145, 164, 194),
-            Font = new Font("Segoe UI", 8f)
-        };
-        var saveLibrarySkin = ModernButton("Сохранить текущий", 185, 36);
-        saveLibrarySkin.Location = new Point(400, 48);
-        var applyLibrarySkin = ModernButton("Применить к профилю", 205, 36);
-        applyLibrarySkin.Location = new Point(400, 94);
-        var deleteLibrarySkin = ModernButton("Удалить из библиотеки", 205, 36);
-        deleteLibrarySkin.Location = new Point(400, 140);
-        deleteLibrarySkin.BackColor = Color.FromArgb(42, 46, 62);
 
         saveLibrarySkin.Click += (_, _) =>
         {
