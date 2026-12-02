@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Net;
 using System.Security;
+using System.Security.Cryptography;
 using System.Text;
 using NovaCraft.Services;
 
@@ -249,7 +250,7 @@ public sealed class SkinLibraryStoreTests
         Assert.Equal(png, File.ReadAllBytes(destination));
 
         var libraryFile = Path.Combine(folder.Path, "skins", "library", entry.FileName);
-        File.WriteAllText(libraryFile, "changed");
+        File.WriteAllBytes(libraryFile, CreatePng(Color.Red));
         Assert.Throws<CryptographicException>(() => store.Apply(entry.Id, destination));
         Assert.Equal(png, File.ReadAllBytes(destination));
     }
@@ -281,9 +282,11 @@ public sealed class SkinLibraryStoreTests
         Assert.Throws<InvalidDataException>(() => store.Load());
     }
 
-    private static byte[] CreatePng()
+    private static byte[] CreatePng(Color? color = null)
     {
         using var bitmap = new Bitmap(64, 64);
+        using (var graphics = Graphics.FromImage(bitmap))
+            graphics.Clear(color ?? Color.MediumPurple);
         using var stream = new MemoryStream();
         bitmap.Save(stream, ImageFormat.Png);
         return stream.ToArray();
