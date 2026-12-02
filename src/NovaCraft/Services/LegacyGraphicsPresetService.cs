@@ -43,7 +43,7 @@ public static class LegacyGraphicsPresetService
 
         var newline = original.Contains("\r\n", StringComparison.Ordinal)
             ? "\r\n"
-            : original.Contains('\n', StringComparison.Ordinal)
+            : original.Contains('\n')
                 ? "\n"
                 : Environment.NewLine;
         var hadTrailingNewline = original.EndsWith('\n') || original.EndsWith('\r');
