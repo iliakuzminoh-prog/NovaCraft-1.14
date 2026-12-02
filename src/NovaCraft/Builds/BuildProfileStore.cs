@@ -218,7 +218,9 @@ public sealed class BuildProfileStore
                 GameDirectory = instanceStore.GameDir(instance),
                 MaximumRamMb = source.MaximumRamMb,
                 FpsBoost = source.FpsBoost,
-                Favorite = false
+                Favorite = false,
+                Pinned = false,
+                Group = source.Group
             });
         }
         catch (Exception addException)
@@ -298,7 +300,11 @@ public sealed class BuildProfileStore
             GameDirectory = build.GameDirectory,
             MaximumRamMb = build.MaximumRamMb,
             FpsBoost = build.FpsBoost,
-            Favorite = false
+            Favorite = false,
+            Pinned = false,
+            Group = build.Group,
+            LastPlayedUtc = build.LastPlayedUtc,
+            TotalPlayTimeSeconds = build.TotalPlayTimeSeconds
         };
 
         var targetName = string.IsNullOrWhiteSpace(newName) ? build.Name : newName.Trim();
@@ -406,6 +412,13 @@ public sealed class BuildProfileStore
         if (loaderVersion.Length > 128)
             throw new ArgumentException("Loader version is too long.", nameof(source.LoaderVersion));
 
+        var group = source.Group?.Trim() ?? "";
+        if (group.Length > 64 || group.Any(char.IsControl))
+            throw new ArgumentException("Build group must contain at most 64 printable characters.", nameof(source.Group));
+
+        if (source.TotalPlayTimeSeconds < 0 || source.TotalPlayTimeSeconds > 10L * 365 * 24 * 60 * 60)
+            throw new ArgumentOutOfRangeException(nameof(source.TotalPlayTimeSeconds), "Build playtime is outside the supported range.");
+
         if (source.MaximumRamMb < 512)
             throw new ArgumentOutOfRangeException(nameof(source.MaximumRamMb), "RAM limit must be at least 512 MB.");
 
@@ -419,7 +432,11 @@ public sealed class BuildProfileStore
             GameDirectory = gameDirectory,
             MaximumRamMb = source.MaximumRamMb,
             FpsBoost = source.FpsBoost,
-            Favorite = source.Favorite
+            Favorite = source.Favorite,
+            Pinned = source.Pinned,
+            Group = group,
+            LastPlayedUtc = source.LastPlayedUtc,
+            TotalPlayTimeSeconds = source.TotalPlayTimeSeconds
         };
     }
 }
