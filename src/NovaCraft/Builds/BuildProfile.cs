@@ -13,6 +13,10 @@ public sealed class BuildProfile
     public int MaximumRamMb { get; set; } = 2048;
     public bool FpsBoost { get; set; }
     public bool Favorite { get; set; }
+    public bool Pinned { get; set; }
+    public string Group { get; set; } = "";
+    public DateTimeOffset? LastPlayedUtc { get; set; }
+    public long TotalPlayTimeSeconds { get; set; }
 
     [JsonIgnore]
     public string DisplayLoader => Loader switch
