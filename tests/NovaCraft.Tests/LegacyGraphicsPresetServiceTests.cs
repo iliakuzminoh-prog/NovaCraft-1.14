@@ -61,6 +61,22 @@ public sealed class LegacyGraphicsPresetServiceTests
     }
 
     [Fact]
+    public void Restore_RemovesOptionsFileWhenItDidNotExistBeforeApply()
+    {
+        using var folder = new TemporaryFolder();
+        var options = System.IO.Path.Combine(folder.Path, "options.txt");
+        Assert.False(File.Exists(options));
+
+        var applied = LegacyGraphicsPresetService.Apply(folder.Path, "1.21.1");
+        Assert.True(File.Exists(options));
+        Assert.False(File.Exists(applied.BackupPath));
+
+        Assert.True(LegacyGraphicsPresetService.Restore(folder.Path));
+        Assert.False(File.Exists(options));
+        Assert.True(File.Exists(options + ".novacraft-absent"));
+    }
+
+    [Fact]
     public void Restore_ReturnsFalseWhenNoBackupExists()
     {
         using var folder = new TemporaryFolder();
