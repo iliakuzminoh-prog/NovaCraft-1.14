@@ -6,7 +6,9 @@ public enum BuildSortOrder
     Name,
     MinecraftVersion,
     Loader,
-    MaximumRam
+    MaximumRam,
+    LastPlayed,
+    PlayTime
 }
 
 public static class BuildProfileQuery
