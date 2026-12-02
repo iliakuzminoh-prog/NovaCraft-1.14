@@ -1,5 +1,5 @@
 #define MyAppName "NovaCraft 1.14"
-#define MyAppVersion "1.14.1"
+#define MyAppVersion "1.14.2"
 #define MyAppPublisher "NovaCraft"
 #define MyAppExeName "NovaCraft.exe"
 
