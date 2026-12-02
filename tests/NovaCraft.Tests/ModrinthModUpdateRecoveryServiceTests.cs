@@ -165,12 +165,31 @@ public sealed class ModrinthModUpdateRecoveryServiceTests
         var oldBytes = Payload(103);
         SaveManifest(mods, "root-v1", "1.0.0", "root-old.jar", oldBytes);
         var stage = CreateStage(mods);
-        await File.WriteAllBytesAsync(System.IO.Path.Combine(stage, "downloads", "partial.tmp"), Payload(111));
+        await File.WriteAllBytesAsync(System.IO.Path.Combine(stage, "downloads", "partial.jar.download"), Payload(111));
 
         var result = await ModrinthModUpdateRecoveryService.RecoverAsync(mods, "1.21.1", "fabric");
 
         Assert.Equal(1, result.RecoveredTransactions);
         Assert.False(Directory.Exists(stage));
+        Assert.Equal(oldBytes, await File.ReadAllBytesAsync(System.IO.Path.Combine(mods, "root-old.jar")));
+    }
+
+    [Fact]
+    public async Task RecoverAsync_PreservesUnknownTemporaryFileInDownloadOnlyStage()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = System.IO.Path.Combine(temp.Path, "mods");
+        var oldBytes = Payload(113);
+        SaveManifest(mods, "root-v1", "1.0.0", "root-old.jar", oldBytes);
+        var stage = CreateStage(mods);
+        var unknown = System.IO.Path.Combine(stage, "downloads", "partial.tmp");
+        await File.WriteAllBytesAsync(unknown, Payload(127));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            ModrinthModUpdateRecoveryService.RecoverAsync(mods, "1.21.1", "fabric"));
+
+        Assert.True(File.Exists(unknown));
+        Assert.True(Directory.Exists(stage));
         Assert.Equal(oldBytes, await File.ReadAllBytesAsync(System.IO.Path.Combine(mods, "root-old.jar")));
     }
 
