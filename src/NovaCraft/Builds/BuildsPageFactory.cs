@@ -1136,7 +1136,12 @@ internal static class BuildsPageFactory
                     settings.ModLoader,
                     settings.GameDirectory,
                     settings.MaximumRamMb,
-                    settings.FpsBoost
+                    settings.FpsBoost,
+                    settings.JavaPathOverride,
+                    settings.ExtraJvmArguments,
+                    settings.ScreenWidth,
+                    settings.ScreenHeight,
+                    settings.FullScreen
                 };
                 var previousVersion = version.SelectedItem?.ToString();
                 var previousLoader = gameLoader.SelectedItem?.ToString();
@@ -1194,6 +1199,11 @@ internal static class BuildsPageFactory
                     settings.GameDirectory = previousSettings.GameDirectory;
                     settings.MaximumRamMb = previousSettings.MaximumRamMb;
                     settings.FpsBoost = previousSettings.FpsBoost;
+                    settings.JavaPathOverride = previousSettings.JavaPathOverride;
+                    settings.ExtraJvmArguments = previousSettings.ExtraJvmArguments;
+                    settings.ScreenWidth = previousSettings.ScreenWidth;
+                    settings.ScreenHeight = previousSettings.ScreenHeight;
+                    settings.FullScreen = previousSettings.FullScreen;
 
                     RestoreComboSelection(version, previousVersion);
                     RestoreComboSelection(gameLoader, previousLoader);
@@ -1205,6 +1215,16 @@ internal static class BuildsPageFactory
                     gameDir.Text = settings.GameDirectory;
                     ram.Value = Math.Clamp((decimal)settings.MaximumRamMb, ram.Minimum, ram.Maximum);
                     boost.Checked = settings.FpsBoost;
+                    if (widthInput is not null)
+                        widthInput.Value = Math.Clamp((decimal)settings.ScreenWidth, widthInput.Minimum, widthInput.Maximum);
+                    if (heightInput is not null)
+                        heightInput.Value = Math.Clamp((decimal)settings.ScreenHeight, heightInput.Minimum, heightInput.Maximum);
+                    if (fullScreenInput is not null)
+                        fullScreenInput.Checked = settings.FullScreen;
+                    if (javaPathOverrideInput is not null)
+                        javaPathOverrideInput.Text = settings.JavaPathOverride;
+                    if (jvmArgsInput is not null)
+                        jvmArgsInput.Text = settings.ExtraJvmArguments;
                     Refresh();
 
                     setStatus(cleanupFailures.Count == 0
