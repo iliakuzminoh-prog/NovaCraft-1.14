@@ -1673,8 +1673,8 @@ internal static class BuildsPageFactory
             {
                 Text = "Настройки сборки · NovaCraft",
                 Width = 660,
-                Height = 660,
-                MinimumSize = new Size(610, 610),
+                Height = 940,
+                MinimumSize = new Size(650, 860),
                 StartPosition = FormStartPosition.CenterParent,
                 BackColor = Color.FromArgb(13, 16, 25),
                 ForeColor = Color.White,
@@ -1741,7 +1741,7 @@ internal static class BuildsPageFactory
                 Dock = DockStyle.Fill,
                 Padding = new Padding(2),
                 ColumnCount = 2,
-                RowCount = 9,
+                RowCount = 13,
                 BackColor = Color.Transparent,
                 Margin = Padding.Empty
             };
@@ -1755,6 +1755,10 @@ internal static class BuildsPageFactory
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
 
             void StyleEntry(TextBox input)
@@ -1880,6 +1884,129 @@ internal static class BuildsPageFactory
                 Font = new Font("Segoe UI", 9),
                 Margin = new Padding(0, 8, 0, 5)
             };
+            var javaPathInput = new TextBox
+            {
+                Text = build.JavaPathOverride,
+                PlaceholderText = "Пусто — автоматический выбор Java"
+            };
+            StyleEntry(javaPathInput);
+            var javaPathPanel = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.Transparent,
+                Margin = new Padding(0, 2, 0, 4)
+            };
+            var browseBuildJava = new Button
+            {
+                Text = "Обзор…",
+                Width = 88,
+                Height = 30,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(38, 48, 70),
+                ForeColor = Color.White,
+                Cursor = Cursors.Hand
+            };
+            var javaPathLayout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 1,
+                BackColor = Color.Transparent,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
+            };
+            javaPathLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            javaPathLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
+            javaPathLayout.Controls.Add(javaPathInput, 0, 0);
+            javaPathLayout.Controls.Add(browseBuildJava, 1, 0);
+            javaPathPanel.Controls.Add(javaPathLayout);
+            browseBuildJava.Click += (_, _) =>
+            {
+                using var javaDialog = new OpenFileDialog
+                {
+                    Title = "Выбери Java runtime для этой сборки",
+                    Filter = "Java runtime (javaw.exe;java.exe)|javaw.exe;java.exe|Исполняемые файлы (*.exe)|*.exe",
+                    CheckFileExists = true,
+                    Multiselect = false
+                };
+                if (javaDialog.ShowDialog(dialog) == DialogResult.OK)
+                    javaPathInput.Text = javaDialog.FileName;
+            };
+
+            var extraJvmArgumentsInput = new TextBox
+            {
+                Text = build.ExtraJvmArguments,
+                Multiline = true,
+                AcceptsReturn = true,
+                AcceptsTab = true,
+                ScrollBars = ScrollBars.Vertical,
+                MaxLength = 4096,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 4, 0, 7),
+                BorderStyle = BorderStyle.FixedSingle,
+                BackColor = Color.FromArgb(14, 20, 33),
+                ForeColor = Color.FromArgb(239, 244, 252),
+                Font = new Font("Consolas", 9f)
+            };
+
+            var resolutionPanel = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                BackColor = Color.Transparent,
+                Margin = Padding.Empty,
+                Padding = new Padding(0, 3, 0, 0)
+            };
+            var widthBuildInput = new NumericUpDown
+            {
+                Minimum = 800,
+                Maximum = 7680,
+                Increment = 80,
+                Value = Math.Clamp(build.ScreenWidth, 800, 7680),
+                Width = 112,
+                BackColor = Color.FromArgb(14, 20, 33),
+                ForeColor = Color.White,
+                ThousandsSeparator = true
+            };
+            var heightBuildInput = new NumericUpDown
+            {
+                Minimum = 600,
+                Maximum = 4320,
+                Increment = 60,
+                Value = Math.Clamp(build.ScreenHeight, 600, 4320),
+                Width = 112,
+                BackColor = Color.FromArgb(14, 20, 33),
+                ForeColor = Color.White,
+                ThousandsSeparator = true
+            };
+            resolutionPanel.Controls.Add(new Label
+            {
+                Text = "Ширина",
+                AutoSize = true,
+                ForeColor = Color.FromArgb(174, 190, 213),
+                Padding = new Padding(0, 7, 5, 0)
+            });
+            resolutionPanel.Controls.Add(widthBuildInput);
+            resolutionPanel.Controls.Add(new Label
+            {
+                Text = "Высота",
+                AutoSize = true,
+                ForeColor = Color.FromArgb(174, 190, 213),
+                Padding = new Padding(12, 7, 5, 0)
+            });
+            resolutionPanel.Controls.Add(heightBuildInput);
+
+            var fullScreenBuildInput = new CheckBox
+            {
+                Text = "Запускать Minecraft в полноэкранном режиме",
+                Checked = build.FullScreen,
+                AutoSize = true,
+                ForeColor = Color.FromArgb(227, 235, 248),
+                Font = new Font("Segoe UI", 9),
+                Margin = new Padding(0, 8, 0, 5)
+            };
             StyleEntry(path);
             path.BackColor = Color.FromArgb(20, 27, 42);
             path.ForeColor = Color.FromArgb(155, 171, 197);
@@ -1909,6 +2036,10 @@ internal static class BuildsPageFactory
             AddRow("ПАПКА ИГРЫ", path, 6);
             AddRow("ГРУППА", groupInput, 7);
             AddRow("ЗАКРЕПЛЕНИЕ", pinnedInput, 8);
+            AddRow("JAVA ДЛЯ СБОРКИ", javaPathPanel, 9);
+            AddRow("ДОП. JVM-АРГУМЕНТЫ", extraJvmArgumentsInput, 10);
+            AddRow("РАЗРЕШЕНИЕ", resolutionPanel, 11);
+            AddRow("ЭКРАН", fullScreenBuildInput, 12);
             fieldsSurface.Controls.Add(layout);
 
             var footer = new PremiumSurfacePanel
@@ -2074,6 +2205,39 @@ internal static class BuildsPageFactory
                     build.Group = group;
                     build.Pinned = pinnedInput.Checked;
 
+                    var customJavaPath = javaPathInput.Text.Trim();
+                    if (customJavaPath.Length > 2048 ||
+                        (customJavaPath.Length > 0 && !Path.IsPathRooted(customJavaPath)) ||
+                        customJavaPath.Any(char.IsControl))
+                    {
+                        MessageBox.Show(
+                            dialog,
+                            "Путь к Java должен быть абсолютным и не длиннее 2048 символов. Оставь поле пустым для автоматического выбора.",
+                            "Некорректный путь Java",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+                        return;
+                    }
+
+                    if (extraJvmArgumentsInput.Text.Length > 4096 ||
+                        extraJvmArgumentsInput.Text.Contains('\0'))
+                    {
+                        MessageBox.Show(
+                            dialog,
+                            "Дополнительные JVM-аргументы не должны превышать 4096 символов.",
+                            "Слишком длинные аргументы",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+                        return;
+                    }
+
+                    build.JavaPathOverride = customJavaPath;
+                    build.ExtraJvmArguments = extraJvmArgumentsInput.Text.Trim();
+                    build.ScreenWidth = (int)widthBuildInput.Value;
+                    build.ScreenHeight = (int)heightBuildInput.Value;
+                    build.FullScreen = fullScreenBuildInput.Checked;
+                    build.RuntimeSettingsInitialized = true;
+
                     var isActiveAfterEdit =
                         string.Equals(settings.ActiveBuildId, previousId, StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(settings.ActiveInstanceId, previousId, StringComparison.OrdinalIgnoreCase) ||
@@ -2085,6 +2249,16 @@ internal static class BuildsPageFactory
                         gameDir.Text = build.GameDirectory;
                         ram.Value = Math.Clamp((decimal)build.MaximumRamMb, ram.Minimum, ram.Maximum);
                         boost.Checked = build.FpsBoost;
+                        if (widthInput is not null)
+                            widthInput.Value = Math.Clamp((decimal)build.ScreenWidth, widthInput.Minimum, widthInput.Maximum);
+                        if (heightInput is not null)
+                            heightInput.Value = Math.Clamp((decimal)build.ScreenHeight, heightInput.Minimum, heightInput.Maximum);
+                        if (fullScreenInput is not null)
+                            fullScreenInput.Checked = build.FullScreen;
+                        if (javaPathOverrideInput is not null)
+                            javaPathOverrideInput.Text = build.JavaPathOverride;
+                        if (jvmArgsInput is not null)
+                            jvmArgsInput.Text = build.ExtraJvmArguments;
                     }
 
                     dialog.DialogResult = DialogResult.OK;
