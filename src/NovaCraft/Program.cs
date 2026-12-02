@@ -1615,6 +1615,70 @@ internal sealed partial class MainForm : Form
         }
     }
 
+    static void DrawProjectFallbackIcon(
+        Graphics graphics,
+        Rectangle bounds,
+        string title,
+        string projectIdentity,
+        Color providerAccent)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+            return;
+
+        var identity = string.IsNullOrWhiteSpace(projectIdentity) ? title : projectIdentity;
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(identity ?? "unknown"));
+        var first = Color.FromArgb(
+            255,
+            30 + hash[0] % 42,
+            34 + hash[1] % 48,
+            56 + hash[2] % 60);
+        var second = Color.FromArgb(
+            255,
+            22 + hash[3] % 28,
+            28 + hash[4] % 34,
+            46 + hash[5] % 46);
+
+        using (var background = new System.Drawing.Drawing2D.LinearGradientBrush(
+            bounds, first, second, 42f))
+        {
+            graphics.FillRectangle(background, bounds);
+        }
+
+        var diameter = Math.Max(12, Math.Min(bounds.Width, bounds.Height) * 3 / 4);
+        var ornament = new Rectangle(
+            bounds.Left + (bounds.Width - diameter) / 2,
+            bounds.Top + (bounds.Height - diameter) / 2,
+            diameter,
+            diameter);
+        using (var ring = new Pen(Color.FromArgb(70, providerAccent), Math.Max(1f, bounds.Width / 36f)))
+            graphics.DrawEllipse(ring, ornament);
+
+        var initials = string.Concat(
+            (title ?? string.Empty)
+                .Split(new[] { ' ', '-', '_', '.', ':', '/' }, StringSplitOptions.RemoveEmptyEntries)
+                .Take(2)
+                .Select(part => part[0]))
+            .ToUpperInvariant();
+        if (initials.Length == 0)
+            initials = "MC";
+
+        using var font = new Font(
+            "Segoe UI Semibold",
+            Math.Max(12f, bounds.Width * 0.30f),
+            FontStyle.Bold,
+            GraphicsUnit.Point);
+        TextRenderer.DrawText(
+            graphics,
+            initials,
+            font,
+            Rectangle.Inflate(bounds, -3, -3),
+            Color.FromArgb(239, 244, 255),
+            TextFormatFlags.HorizontalCenter |
+            TextFormatFlags.VerticalCenter |
+            TextFormatFlags.SingleLine |
+            TextFormatFlags.EndEllipsis);
+    }
+
     void LayoutProjectCards(FlowLayoutPanel container)
     {
         if (container.IsDisposed || container.ClientSize.Width <= 1)
@@ -1672,11 +1736,9 @@ internal sealed partial class MainForm : Form
         iconTile.Paint += (_, e) =>
         {
             if (iconTile.Image is not null) return;
-            using var font = new Font("Segoe UI Semibold", 7f, FontStyle.Bold);
-            using var brush = new SolidBrush(Color.FromArgb(121, 143, 174));
-            TextRenderer.DrawText(e.Graphics, "НЕТ\nИКОНКИ", font, iconTile.ClientRectangle,
-                brush.Color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            DrawProjectFallbackIcon(e.Graphics, iconTile.ClientRectangle, title, projectId, accent);
         };
+
         iconTile.Disposed += (_, _) =>
         {
             iconTile.Image?.Dispose();
@@ -1816,11 +1878,9 @@ internal sealed partial class MainForm : Form
         picture.Paint += (_, e) =>
         {
             if (picture.Image is not null) return;
-            using var font = new Font("Segoe UI Semibold", 7f, FontStyle.Bold);
-            using var brush = new SolidBrush(Color.FromArgb(158, 145, 132));
-            TextRenderer.DrawText(e.Graphics, "НЕТ\nИКОНКИ", font, picture.ClientRectangle,
-                brush.Color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            DrawProjectFallbackIcon(e.Graphics, picture.ClientRectangle, title, modId.ToString(), accent);
         };
+
         picture.Disposed += (_, _) =>
         {
             picture.Image?.Dispose();
