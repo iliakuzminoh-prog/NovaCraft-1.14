@@ -910,7 +910,7 @@ internal static class BuildsPageFactory
                 Refresh();
             };
             var pin = MakeButton(build.Pinned ? "◆" : "◇", SystemIcons.Application, 36);
-            pin.ToolTipText = build.Pinned ? "Открепить сборку" : "Закрепить сборку";
+            pin.AccessibleName = build.Pinned ? "Открепить сборку" : "Закрепить сборку";
             pin.Click += (_, _) =>
             {
                 build.Pinned = !build.Pinned;
@@ -1553,7 +1553,7 @@ internal static class BuildsPageFactory
                 Dock = DockStyle.Fill,
                 Padding = new Padding(2),
                 ColumnCount = 2,
-                RowCount = 7,
+                RowCount = 9,
                 BackColor = Color.Transparent,
                 Margin = Padding.Empty
             };
@@ -1566,6 +1566,8 @@ internal static class BuildsPageFactory
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
 
             void StyleEntry(TextBox input)
             {
@@ -1675,6 +1677,21 @@ internal static class BuildsPageFactory
                 Text = build.GameDirectory,
                 ReadOnly = true
             };
+            var groupInput = new TextBox
+            {
+                Text = build.Group,
+                PlaceholderText = "Например: Выживание, Тесты, PvP"
+            };
+            StyleEntry(groupInput);
+            var pinnedInput = new CheckBox
+            {
+                Text = "Закрепить сборку вверху списка",
+                Checked = build.Pinned,
+                AutoSize = true,
+                ForeColor = Color.FromArgb(227, 235, 248),
+                Font = new Font("Segoe UI", 9),
+                Margin = new Padding(0, 8, 0, 5)
+            };
             StyleEntry(path);
             path.BackColor = Color.FromArgb(20, 27, 42);
             path.ForeColor = Color.FromArgb(155, 171, 197);
@@ -1702,6 +1719,8 @@ internal static class BuildsPageFactory
             AddRow("ОЗУ · МБ", ramInput, 4);
             AddRow("ПРОИЗВОДИТЕЛЬНОСТЬ", fps, 5);
             AddRow("ПАПКА ИГРЫ", path, 6);
+            AddRow("ГРУППА", groupInput, 7);
+            AddRow("ЗАКРЕПЛЕНИЕ", pinnedInput, 8);
             fieldsSurface.Controls.Add(layout);
 
             var footer = new PremiumSurfacePanel
@@ -1853,6 +1872,19 @@ internal static class BuildsPageFactory
 
                     build.MaximumRamMb = (int)ramInput.Value;
                     build.FpsBoost = fps.Checked;
+                    var group = groupInput.Text.Trim();
+                    if (group.Length > 64 || group.Any(char.IsControl))
+                    {
+                        MessageBox.Show(
+                            dialog,
+                            "Название группы должно содержать не более 64 печатных символов.",
+                            "Некорректная группа",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+                        return;
+                    }
+                    build.Group = group;
+                    build.Pinned = pinnedInput.Checked;
 
                     var isActiveAfterEdit =
                         string.Equals(settings.ActiveBuildId, previousId, StringComparison.OrdinalIgnoreCase) ||
