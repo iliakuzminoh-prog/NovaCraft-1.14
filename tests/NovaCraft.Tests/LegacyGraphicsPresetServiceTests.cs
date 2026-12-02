@@ -106,6 +106,20 @@ public sealed class LegacyGraphicsPresetServiceTests
     }
 
     [Fact]
+    public void Apply_RejectsDirectoryNamedOptionsWithoutChangingIt()
+    {
+        using var folder = new TemporaryFolder();
+        var options = System.IO.Path.Combine(folder.Path, "options.txt");
+        Directory.CreateDirectory(options);
+
+        Assert.Throws<IOException>(() =>
+            LegacyGraphicsPresetService.Apply(folder.Path, "1.21.1"));
+        Assert.True(Directory.Exists(options));
+        Assert.False(File.Exists(options + ".novacraft-backup"));
+        Assert.False(File.Exists(options + ".novacraft-absent"));
+    }
+
+    [Fact]
     public void Apply_RejectsOversizedOptionsWithoutChangingIt()
     {
         using var folder = new TemporaryFolder();
