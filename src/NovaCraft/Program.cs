@@ -1205,6 +1205,7 @@ internal sealed partial class MainForm : Form
                     "Вместо замены рендерера доступен набор более осторожных оптимизаций для старых видеокарт:\n" +
                     preview + "\n\n" +
                     "Каждый проект будет отдельно проверен Modrinth на точную версию Minecraft и загрузчик. " +
+                    "Modrinth не проверяет совместимость конкретной модели GPU или драйвера. " +
                     "Устанавливаются только стабильные релизы с официального CDN и проверкой SHA-512. " +
                     "Моды будут записаны в манифест NovaCraft и попадут в дальнейшую проверку обновлений.\n\n" +
                     "Это может уменьшить задержки, расход памяти и лишнюю отрисовку, но не гарантирует прирост FPS, " +
@@ -1219,6 +1220,7 @@ internal sealed partial class MainForm : Form
                 var alreadyInstalled = 0;
                 var failures = new List<string>();
                 var cancelled = false;
+                SetBusy(true, "Готовлю совместимый набор оптимизаций…");
 
                 foreach (var recommendation in recommendations)
                 {
