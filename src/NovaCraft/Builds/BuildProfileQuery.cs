@@ -16,13 +16,20 @@ public static class BuildProfileQuery
         string? searchText,
         string? loaderId,
         bool favoritesOnly,
-        BuildSortOrder sortOrder)
+        BuildSortOrder sortOrder,
+        string? groupName = null,
+        bool pinnedOnly = false)
     {
         ArgumentNullException.ThrowIfNull(builds);
 
         var query = builds;
         if (favoritesOnly)
             query = query.Where(build => build.Favorite);
+        if (pinnedOnly)
+            query = query.Where(build => build.Pinned);
+        if (!string.IsNullOrWhiteSpace(groupName))
+            query = query.Where(build => string.Equals(
+                build.Group, groupName.Trim(), StringComparison.OrdinalIgnoreCase));
 
         if (!string.IsNullOrWhiteSpace(loaderId))
         {
@@ -38,14 +45,28 @@ public static class BuildProfileQuery
                 build.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 build.MinecraftVersion.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 build.Loader.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                build.DisplayLoader.Contains(search, StringComparison.OrdinalIgnoreCase));
+                build.DisplayLoader.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                build.Group.Contains(search, StringComparison.OrdinalIgnoreCase));
         }
 
         var nameComparer = StringComparer.CurrentCultureIgnoreCase;
         return sortOrder switch
         {
             BuildSortOrder.FavoritesFirst => query
-                .OrderByDescending(build => build.Favorite)
+                .OrderByDescending(build => build.Pinned)
+                .ThenByDescending(build => build.Favorite)
+                .ThenBy(build => build.Name, nameComparer)
+                .ToArray(),
+
+            BuildSortOrder.LastPlayed => query
+                .OrderByDescending(build => build.LastPlayedUtc)
+                .ThenByDescending(build => build.Pinned)
+                .ThenBy(build => build.Name, nameComparer)
+                .ToArray(),
+
+            BuildSortOrder.PlayTime => query
+                .OrderByDescending(build => build.TotalPlayTimeSeconds)
+                .ThenByDescending(build => build.Pinned)
                 .ThenBy(build => build.Name, nameComparer)
                 .ToArray(),
 
