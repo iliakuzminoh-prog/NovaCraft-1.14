@@ -45,7 +45,7 @@ public sealed class OfflineGameFilesValidatorTests
     {
         using var folder = new TemporaryFolder();
         var expected = Encoding.UTF8.GetBytes("correct bytes");
-        var actual = Encoding.UTF8.GetBytes("wrong!!bytes");
+        var actual = Encoding.UTF8.GetBytes("wrong!!!bytes");
         Assert.Equal(expected.Length, actual.Length);
         var path = folder.Write("versions/test/test.jar", actual);
         var file = new GameFile("test.jar")
