@@ -90,6 +90,65 @@ public sealed class BuildProfileQueryTests
         Assert.Equal(new[] { "Large", "Medium", "Small" }, result.Select(build => build.Name));
     }
 
+    [Fact]
+    public void FilterAndSort_FiltersByGroupAndPinnedState()
+    {
+        var pinned = Create("Pinned", "1.21.1", "fabric", 4096);
+        pinned.Group = "Modded";
+        pinned.Pinned = true;
+        var regular = Create("Regular", "1.21.1", "forge", 3072);
+        regular.Group = "Vanilla";
+
+        var result = BuildProfileQuery.FilterAndSort(
+            new[] { regular, pinned },
+            searchText: "mod",
+            loaderId: null,
+            favoritesOnly: false,
+            BuildSortOrder.FavoritesFirst,
+            groupName: "Modded",
+            pinnedOnly: true);
+
+        Assert.Single(result);
+        Assert.Equal(pinned.Id, result[0].Id);
+    }
+
+    [Fact]
+    public void FilterAndSort_OrdersPinnedBeforeFavoritesThenName()
+    {
+        var regular = Create("A regular", "1.21.1", "fabric", 2048);
+        var favorite = Create("B favorite", "1.21.1", "fabric", 2048, favorite: true);
+        var pinned = Create("Z pinned", "1.21.1", "fabric", 2048);
+        pinned.Pinned = true;
+
+        var result = BuildProfileQuery.FilterAndSort(
+            new[] { regular, favorite, pinned },
+            searchText: null,
+            loaderId: null,
+            favoritesOnly: false,
+            BuildSortOrder.FavoritesFirst);
+
+        Assert.Equal(new[] { "Z pinned", "B favorite", "A regular" }, result.Select(item => item.Name));
+    }
+
+    [Fact]
+    public void FilterAndSort_CanSortByLatestPlayAndTotalTime()
+    {
+        var recent = Create("Recent", "1.21.1", "fabric", 2048);
+        recent.LastPlayedUtc = DateTimeOffset.UtcNow.AddMinutes(-1);
+        recent.TotalPlayTimeSeconds = 10;
+        var older = Create("Older", "1.21.1", "fabric", 2048);
+        older.LastPlayedUtc = DateTimeOffset.UtcNow.AddHours(-1);
+        older.TotalPlayTimeSeconds = 20_000;
+
+        var byLatest = BuildProfileQuery.FilterAndSort(
+            new[] { older, recent }, null, null, false, BuildSortOrder.LastPlayed);
+        var byTime = BuildProfileQuery.FilterAndSort(
+            new[] { recent, older }, null, null, false, BuildSortOrder.PlayTime);
+
+        Assert.Equal("Recent", byLatest[0].Name);
+        Assert.Equal("Older", byTime[0].Name);
+    }
+
     private static BuildProfile Create(
         string name,
         string version,
