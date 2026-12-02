@@ -205,6 +205,16 @@ MSession CreateOfflineSessionForActiveProfile()
 
 MLaunchOption CreateLaunchOptions()
     {
+        try
+        {
+            SyncActiveProfileSkinToGame();
+        }
+        catch (Exception skinError)
+        {
+            // A missing or invalid local skin must not prevent a normal game launch.
+            WriteLog("Локальный скин не удалось синхронизировать с активной сборкой: " + skinError);
+        }
+
         var option = new MLaunchOption
         {
             Session = CreateOfflineSessionForActiveProfile(),
