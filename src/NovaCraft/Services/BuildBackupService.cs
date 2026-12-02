@@ -269,6 +269,8 @@ public static class BuildBackupService
                 manifestStream, JsonOptions, cancellationToken);
         }
 
+        if (manifest is null)
+            throw new InvalidDataException("Манифест резервной копии пустой.");
         ValidateManifest(manifest);
 
         var archiveFiles = archive.Entries
@@ -345,16 +347,16 @@ public static class BuildBackupService
 
                 RejectReparsePointIfExists(currentPath);
                 Directory.CreateDirectory(rollback);
-                var backupPath = Path.Combine(rollback, rootName);
+                var rollbackPath = Path.Combine(rollback, rootName);
                 if (Directory.Exists(currentPath))
                 {
-                    Directory.Move(currentPath, backupPath);
-                    movedRoots.Add((currentPath, backupPath, true));
+                    Directory.Move(currentPath, rollbackPath);
+                    movedRoots.Add((currentPath, rollbackPath, true));
                 }
                 else
                 {
-                    File.Move(currentPath, backupPath);
-                    movedRoots.Add((currentPath, backupPath, false));
+                    File.Move(currentPath, rollbackPath);
+                    movedRoots.Add((currentPath, rollbackPath, false));
                 }
             }
 
@@ -620,7 +622,7 @@ public static class BuildBackupService
     private static void ValidateArchivePath(string value)
     {
         if (string.IsNullOrWhiteSpace(value) || value.Length > 2048 ||
-            value.StartsWith('/', StringComparison.Ordinal) ||
+            value.StartsWith("/", StringComparison.Ordinal) ||
             value.Contains('\\') || value.Contains(':') ||
             value.Any(char.IsControl))
             throw new InvalidDataException("Путь в архиве резервной копии недопустим.");
