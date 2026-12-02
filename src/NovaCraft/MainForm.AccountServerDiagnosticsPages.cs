@@ -56,32 +56,73 @@ TabPage AccountPage()
                 settings.ActiveProfileId = settings.OfflineProfiles[0].Id;
         }
 
+        var renderingProfiles = false;
+
         void RenderProfiles()
         {
             EnsureProfiles();
-            profileList.Items.Clear();
-            foreach (var profile in settings.OfflineProfiles)
-                profileList.Items.Add(profile.Username + "  ·  " + profile.Uuid[..8]);
-            var activeIndex = settings.OfflineProfiles.FindIndex(x => x.Id == settings.ActiveProfileId);
-            profileList.SelectedIndex = Math.Max(0, activeIndex);
+            renderingProfiles = true;
+            try
+            {
+                profileList.BeginUpdate();
+                profileList.Items.Clear();
+                foreach (var profile in settings.OfflineProfiles)
+                    profileList.Items.Add(profile.Username + "  ·  " + profile.Uuid[..8]);
+                var activeIndex = settings.OfflineProfiles.FindIndex(x => x.Id == settings.ActiveProfileId);
+                profileList.SelectedIndex = Math.Max(0, activeIndex);
+            }
+            finally
+            {
+                profileList.EndUpdate();
+                renderingProfiles = false;
+            }
+
+            SelectProfile(updateActiveBuild: false);
             SettingsService.Save(settings);
         }
 
-        void SelectProfile()
+        void SelectProfile(bool updateActiveBuild = true)
         {
             if (profileList.SelectedIndex < 0 || profileList.SelectedIndex >= settings.OfflineProfiles.Count) return;
             var profile = settings.OfflineProfiles[profileList.SelectedIndex];
-            if (profileHeaderButton is { IsDisposed: false })
-                profileHeaderButton.Text = "♙  " + profile.Username;
-            RefreshShellProfileSummary();
             settings.ActiveProfileId = profile.Id;
             settings.Username = profile.Username;
             username.Text = profile.Username;
             uuidLabel.Text = "Постоянный UUID:\n" + profile.Uuid + "\nСмена ника не создаёт новый профиль автоматически.";
+            RefreshShellProfileSummary();
+
+            if (updateActiveBuild && !string.IsNullOrWhiteSpace(settings.ActiveBuildId))
+            {
+                try
+                {
+                    var store = new BuildProfileStore(Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "NovaCraft", "builds.json"));
+                    var builds = store.Load().ToList();
+                    var activeBuild = builds.FirstOrDefault(build =>
+                        string.Equals(build.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase));
+                    if (activeBuild is not null)
+                    {
+                        activeBuild.AccountProfileId = profile.Id;
+                        activeBuild.AccountProfileInitialized = true;
+                        store.Save(builds);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    WriteLog("Не удалось сохранить аккаунт выбранной сборки: " + ex);
+                    status.Text = "Профиль выбран, но привязку к сборке не удалось сохранить.";
+                }
+            }
+
             SettingsService.Save(settings);
         }
 
-        profileList.SelectedIndexChanged += (_, _) => SelectProfile();
+        profileList.SelectedIndexChanged += (_, _) =>
+        {
+            if (!renderingProfiles)
+                SelectProfile();
+        };
         addProfile.Click += (_, _) =>
         {
             var name = profileName.Text.Trim();

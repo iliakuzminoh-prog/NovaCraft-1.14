@@ -226,7 +226,9 @@ public sealed class BuildProfileStore
                 ScreenWidth = source.ScreenWidth,
                 ScreenHeight = source.ScreenHeight,
                 FullScreen = source.FullScreen,
-                RuntimeSettingsInitialized = source.RuntimeSettingsInitialized
+                RuntimeSettingsInitialized = source.RuntimeSettingsInitialized,
+                AccountProfileId = source.AccountProfileId,
+                AccountProfileInitialized = source.AccountProfileInitialized
             });
         }
         catch (Exception addException)
@@ -316,7 +318,9 @@ public sealed class BuildProfileStore
             ScreenWidth = build.ScreenWidth,
             ScreenHeight = build.ScreenHeight,
             FullScreen = build.FullScreen,
-            RuntimeSettingsInitialized = build.RuntimeSettingsInitialized
+            RuntimeSettingsInitialized = build.RuntimeSettingsInitialized,
+            AccountProfileId = build.AccountProfileId,
+            AccountProfileInitialized = build.AccountProfileInitialized
         };
 
         var targetName = string.IsNullOrWhiteSpace(newName) ? build.Name : newName.Trim();
@@ -441,6 +445,12 @@ public sealed class BuildProfileStore
         if (extraJvmArguments.Length > 4096 || extraJvmArguments.Contains('\0'))
             throw new ArgumentException("Extra JVM arguments exceed the 4096-character limit or contain a null character.", nameof(source.ExtraJvmArguments));
 
+        var accountProfileId = source.AccountProfileId?.Trim().ToLowerInvariant() ?? "";
+        if (accountProfileId.Length > 64 ||
+            (accountProfileId.Length > 0 && !Guid.TryParseExact(accountProfileId, "N", out _)) ||
+            accountProfileId.Any(char.IsControl))
+            throw new ArgumentException("Account profile ID must be empty or a valid 32-character profile ID.", nameof(source.AccountProfileId));
+
         if (source.ScreenWidth is < 800 or > 7680)
             throw new ArgumentOutOfRangeException(nameof(source.ScreenWidth), "Screen width must be between 800 and 7680 pixels.");
         if (source.ScreenHeight is < 600 or > 4320)
@@ -469,7 +479,9 @@ public sealed class BuildProfileStore
             ScreenWidth = source.ScreenWidth,
             ScreenHeight = source.ScreenHeight,
             FullScreen = source.FullScreen,
-            RuntimeSettingsInitialized = source.RuntimeSettingsInitialized
+            RuntimeSettingsInitialized = source.RuntimeSettingsInitialized,
+            AccountProfileId = accountProfileId,
+            AccountProfileInitialized = source.AccountProfileInitialized
         };
     }
 }

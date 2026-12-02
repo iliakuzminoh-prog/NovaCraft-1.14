@@ -17,7 +17,43 @@ public static class BuildProfileLaunch
         settings.ScreenWidth = build.ScreenWidth;
         settings.ScreenHeight = build.ScreenHeight;
         settings.FullScreen = build.FullScreen;
+
+        if (build.AccountProfileInitialized)
+        {
+            var profiles = settings.OfflineProfiles ?? new List<OfflineProfile>();
+            var selectedProfile = profiles.FirstOrDefault(profile =>
+                string.Equals(profile.Id, build.AccountProfileId, StringComparison.OrdinalIgnoreCase));
+            if (selectedProfile is null && profiles.Count > 0)
+            {
+                selectedProfile = profiles[0];
+                build.AccountProfileId = selectedProfile.Id;
+            }
+
+            if (selectedProfile is not null)
+            {
+                settings.ActiveProfileId = selectedProfile.Id;
+                settings.Username = selectedProfile.Username;
+            }
+        }
+
         settings.ActiveBuildId = build.Id;
         settings.ActiveInstanceId = build.Id;
+    }
+
+    internal static void Capture(LauncherSettings settings, BuildProfile build)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(build);
+
+        build.MaximumRamMb = settings.MaximumRamMb;
+        build.FpsBoost = settings.FpsBoost;
+        build.JavaPathOverride = settings.JavaPathOverride;
+        build.ExtraJvmArguments = settings.ExtraJvmArguments;
+        build.ScreenWidth = settings.ScreenWidth;
+        build.ScreenHeight = settings.ScreenHeight;
+        build.FullScreen = settings.FullScreen;
+        build.RuntimeSettingsInitialized = true;
+        build.AccountProfileId = settings.ActiveProfileId;
+        build.AccountProfileInitialized = true;
     }
 }

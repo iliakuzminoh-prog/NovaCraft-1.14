@@ -37,7 +37,9 @@ public sealed class BuildProfileStoreTests
             ScreenWidth = 1600,
             ScreenHeight = 900,
             FullScreen = true,
-            RuntimeSettingsInitialized = true
+            RuntimeSettingsInitialized = true,
+            AccountProfileId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            AccountProfileInitialized = true
         };
         var builds = new List<BuildProfile> { original };
 
@@ -108,6 +110,8 @@ public sealed class BuildProfileStoreTests
         Assert.Equal(1080, loaded.ScreenHeight);
         Assert.True(loaded.FullScreen);
         Assert.True(loaded.RuntimeSettingsInitialized);
+        Assert.Equal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", loaded.AccountProfileId);
+        Assert.True(loaded.AccountProfileInitialized);
     }
 
     [Fact]
@@ -150,6 +154,23 @@ public sealed class BuildProfileStoreTests
         Assert.Throws<ArgumentOutOfRangeException>(() => store.Save(new[] { profile }));
         profile.ScreenWidth = 1280;
         profile.ExtraJvmArguments = new string('x', 4097);
+        Assert.Throws<ArgumentException>(() => store.Save(new[] { profile }));
+    }
+
+    [Fact]
+    public void Save_RejectsInvalidAccountProfileId()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var profile = new BuildProfile
+        {
+            Name = "Invalid account",
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric",
+            GameDirectory = Path.Combine(temp.Path, "instance"),
+            AccountProfileId = "../not-a-profile"
+        };
+
         Assert.Throws<ArgumentException>(() => store.Save(new[] { profile }));
     }
 

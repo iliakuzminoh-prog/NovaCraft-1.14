@@ -3401,37 +3401,36 @@ internal sealed partial class MainForm : Form
     {
         if (string.IsNullOrWhiteSpace(gameDir.Text))
             throw new InvalidOperationException("Выбери папку Minecraft в настройках.");
-        var activeProfile = settings.OfflineProfiles?.FirstOrDefault(x => x.Id == settings.ActiveProfileId);
+
+        settings.OfflineProfiles ??= new List<OfflineProfile>();
+        var activeProfile = settings.OfflineProfiles.FirstOrDefault(x => x.Id == settings.ActiveProfileId);
         if (activeProfile == null)
             throw new InvalidOperationException("Активный профиль не найден.");
+
         var nicknameValidation = NickValidator.Validate(activeProfile.Username);
         if (!nicknameValidation.ok)
             throw new InvalidOperationException(nicknameValidation.error);
+
+        var selectedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+        if (string.IsNullOrWhiteSpace(selectedVersion))
+            throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+        var selectedLoader = gameLoader.SelectedItem?.ToString() switch
+        {
+            "Forge" => "forge",
+            "NeoForge" => "neoforge",
+            "Quilt" => "quilt",
+            "Vanilla" => "vanilla",
+            _ => "fabric"
+        };
+        var requestedGameDirectory = Path.GetFullPath(gameDir.Text.Trim());
+
         settings.Username = activeProfile.Username;
         settings.MaximumRamMb = (int)ram.Value;
         settings.FpsBoost = boost.Checked;
-        var requestedGameDirectory = Path.GetFullPath(gameDir.Text.Trim());
-        if (!string.IsNullOrWhiteSpace(settings.ActiveBuildId))
-        {
-            var currentBuildStore = new BuildProfileStore(Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "NovaCraft", "builds.json"));
-            var currentBuild = currentBuildStore.Load().FirstOrDefault(x =>
-                string.Equals(x.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase));
-            if (currentBuild is not null &&
-                !string.IsNullOrWhiteSpace(currentBuild.GameDirectory) &&
-                !string.Equals(
-                    Path.GetFullPath(currentBuild.GameDirectory),
-                    requestedGameDirectory,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                // An explicit folder change detaches the old build selection.
-                settings.ActiveBuildId = "";
-            }
-        }
         settings.GameDirectory = requestedGameDirectory;
-        settings.LastVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
-        settings.ModLoader = gameLoader.SelectedItem?.ToString() switch { "Forge" => "forge", "NeoForge" => "neoforge", "Quilt" => "quilt", "Vanilla" => "vanilla", _ => "fabric" };
+        settings.LastVersion = selectedVersion;
+        settings.ModLoader = selectedLoader;
         settings.ScreenWidth = (int)(widthInput?.Value ?? settings.ScreenWidth);
         settings.ScreenHeight = (int)(heightInput?.Value ?? settings.ScreenHeight);
         settings.FullScreen = fullScreenInput?.Checked ?? settings.FullScreen;
@@ -3439,6 +3438,45 @@ internal sealed partial class MainForm : Form
         settings.AutoRepair = autoRepairInput?.Checked ?? settings.AutoRepair;
         settings.ExtraJvmArguments = jvmArgsInput?.Text.Trim() ?? settings.ExtraJvmArguments;
         settings.JavaPathOverride = javaPathOverrideInput?.Text.Trim() ?? settings.JavaPathOverride;
+
+        if (!string.IsNullOrWhiteSpace(settings.ActiveBuildId))
+        {
+            var currentBuildStore = new BuildProfileStore(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NovaCraft", "builds.json"));
+            var builds = currentBuildStore.Load().ToList();
+            var currentBuild = builds.FirstOrDefault(x =>
+                string.Equals(x.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase));
+
+            if (currentBuild is not null)
+            {
+                var sameDirectory = !string.IsNullOrWhiteSpace(currentBuild.GameDirectory) &&
+                    string.Equals(
+                        Path.GetFullPath(currentBuild.GameDirectory),
+                        requestedGameDirectory,
+                        StringComparison.OrdinalIgnoreCase);
+                var sameGamePairing =
+                    string.Equals(currentBuild.MinecraftVersion, selectedVersion, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(LoaderIds.Normalize(currentBuild.Loader), selectedLoader, StringComparison.Ordinal);
+
+                if (sameDirectory && sameGamePairing)
+                {
+                    BuildProfileLaunch.Capture(settings, currentBuild);
+                    currentBuildStore.Save(builds);
+                }
+                else
+                {
+                    // A manual folder/version/loader change detaches the old build without
+                    // rewriting its identity or runtime settings.
+                    settings.ActiveBuildId = "";
+                }
+            }
+            else
+            {
+                settings.ActiveBuildId = "";
+            }
+        }
+
         Directory.CreateDirectory(settings.GameDirectory);
         launcher = null;
         SettingsService.Save(settings);

@@ -1127,7 +1127,9 @@ internal static class BuildsPageFactory
                     ScreenWidth = item.ScreenWidth,
                     ScreenHeight = item.ScreenHeight,
                     FullScreen = item.FullScreen,
-                    RuntimeSettingsInitialized = item.RuntimeSettingsInitialized
+                    RuntimeSettingsInitialized = item.RuntimeSettingsInitialized,
+                    AccountProfileId = item.AccountProfileId,
+                    AccountProfileInitialized = item.AccountProfileInitialized
                 }).ToList();
                 var previousIds = beforeBuilds
                     .Select(item => item.Id)
@@ -2331,15 +2333,31 @@ internal static class BuildsPageFactory
 
             // One-time migration: existing profiles inherit the current common runtime
             // settings before becoming independent per-build settings.
-            foreach (var build in builds.Where(item => !item.RuntimeSettingsInitialized))
+            var defaultAccountId = settings.OfflineProfiles?
+                .FirstOrDefault(profile => string.Equals(
+                    profile.Id, settings.ActiveProfileId, StringComparison.OrdinalIgnoreCase))?.Id
+                ?? settings.OfflineProfiles?.FirstOrDefault()?.Id
+                ?? "";
+
+            foreach (var build in builds)
             {
-                build.JavaPathOverride = settings.JavaPathOverride;
-                build.ExtraJvmArguments = settings.ExtraJvmArguments;
-                build.ScreenWidth = settings.ScreenWidth;
-                build.ScreenHeight = settings.ScreenHeight;
-                build.FullScreen = settings.FullScreen;
-                build.RuntimeSettingsInitialized = true;
-                changed = true;
+                if (!build.RuntimeSettingsInitialized)
+                {
+                    build.JavaPathOverride = settings.JavaPathOverride;
+                    build.ExtraJvmArguments = settings.ExtraJvmArguments;
+                    build.ScreenWidth = settings.ScreenWidth;
+                    build.ScreenHeight = settings.ScreenHeight;
+                    build.FullScreen = settings.FullScreen;
+                    build.RuntimeSettingsInitialized = true;
+                    changed = true;
+                }
+
+                if (!build.AccountProfileInitialized)
+                {
+                    build.AccountProfileId = defaultAccountId;
+                    build.AccountProfileInitialized = true;
+                    changed = true;
+                }
             }
 
             // Adopt any legacy game directory not already represented by a saved build.
@@ -2375,7 +2393,9 @@ internal static class BuildsPageFactory
                             ScreenWidth = settings.ScreenWidth,
                             ScreenHeight = settings.ScreenHeight,
                             FullScreen = settings.FullScreen,
-                            RuntimeSettingsInitialized = true
+                            RuntimeSettingsInitialized = true,
+                            AccountProfileId = defaultAccountId,
+                            AccountProfileInitialized = true
                         });
                         changed = true;
                     }
@@ -2421,7 +2441,9 @@ internal static class BuildsPageFactory
                         ScreenWidth = settings.ScreenWidth,
                         ScreenHeight = settings.ScreenHeight,
                         FullScreen = settings.FullScreen,
-                        RuntimeSettingsInitialized = true
+                        RuntimeSettingsInitialized = true,
+                        AccountProfileId = defaultAccountId,
+                        AccountProfileInitialized = true
                     });
                     changed = true;
                 }
@@ -2484,6 +2506,8 @@ internal static class BuildsPageFactory
                 imported.ScreenHeight = settings.ScreenHeight;
                 imported.FullScreen = settings.FullScreen;
                 imported.RuntimeSettingsInitialized = true;
+                imported.AccountProfileId = settings.ActiveProfileId;
+                imported.AccountProfileInitialized = true;
                 store.AddImportedAndSave(builds, imported, instanceStore);
 
                 try
@@ -2572,7 +2596,9 @@ internal static class BuildsPageFactory
                     ScreenWidth = settings.ScreenWidth,
                     ScreenHeight = settings.ScreenHeight,
                     FullScreen = settings.FullScreen,
-                    RuntimeSettingsInitialized = true
+                    RuntimeSettingsInitialized = true,
+                    AccountProfileId = settings.ActiveProfileId,
+                    AccountProfileInitialized = true
                 };
 
                 store.Add(builds, createdProfile);

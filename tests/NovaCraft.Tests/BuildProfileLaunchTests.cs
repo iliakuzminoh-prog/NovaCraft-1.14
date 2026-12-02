@@ -5,6 +5,36 @@ namespace NovaCraft.Tests;
 public sealed class BuildProfileLaunchTests
 {
     [Fact]
+    public void Capture_StoresCurrentRuntimeAndAccountSettingsInBuild()
+    {
+        var settings = new LauncherSettings
+        {
+            MaximumRamMb = 3072,
+            FpsBoost = true,
+            JavaPathOverride = Path.Combine(Path.GetTempPath(), "java", "bin", "javaw.exe"),
+            ExtraJvmArguments = "-XX:+UseG1GC -Dprofile=captured",
+            ScreenWidth = 1920,
+            ScreenHeight = 1080,
+            FullScreen = true,
+            ActiveProfileId = "22222222222222222222222222222222"
+        };
+        var build = new BuildProfile();
+
+        BuildProfileLaunch.Capture(settings, build);
+
+        Assert.Equal(3072, build.MaximumRamMb);
+        Assert.True(build.FpsBoost);
+        Assert.Equal(settings.JavaPathOverride, build.JavaPathOverride);
+        Assert.Equal(settings.ExtraJvmArguments, build.ExtraJvmArguments);
+        Assert.Equal(1920, build.ScreenWidth);
+        Assert.Equal(1080, build.ScreenHeight);
+        Assert.True(build.FullScreen);
+        Assert.True(build.RuntimeSettingsInitialized);
+        Assert.Equal(settings.ActiveProfileId, build.AccountProfileId);
+        Assert.True(build.AccountProfileInitialized);
+    }
+
+    [Fact]
     public void Apply_UsesSelectedBuildDirectoryAndRuntimeSettings()
     {
         var settings = new LauncherSettings
@@ -13,7 +43,15 @@ public sealed class BuildProfileLaunchTests
             LastVersion = "old-version",
             ModLoader = "vanilla",
             MaximumRamMb = 1024,
-            FpsBoost = false
+            FpsBoost = false,
+            OfflineProfiles = new List<OfflineProfile>
+            {
+                new()
+                {
+                    Id = "11111111111111111111111111111111",
+                    Username = "NovaTester"
+                }
+            }
         };
 
         var build = new BuildProfile
@@ -29,7 +67,9 @@ public sealed class BuildProfileLaunchTests
             ScreenWidth = 1600,
             ScreenHeight = 900,
             FullScreen = true,
-            RuntimeSettingsInitialized = true
+            RuntimeSettingsInitialized = true,
+            AccountProfileId = "11111111111111111111111111111111",
+            AccountProfileInitialized = true
         };
 
         BuildProfileLaunch.Apply(settings, build);
@@ -44,6 +84,8 @@ public sealed class BuildProfileLaunchTests
         Assert.Equal(build.ScreenWidth, settings.ScreenWidth);
         Assert.Equal(build.ScreenHeight, settings.ScreenHeight);
         Assert.Equal(build.FullScreen, settings.FullScreen);
+        Assert.Equal(build.AccountProfileId, settings.ActiveProfileId);
+        Assert.Equal("NovaTester", settings.Username);
         Assert.Equal(build.Id, settings.ActiveBuildId);
         Assert.Equal(build.Id, settings.ActiveInstanceId);
     }

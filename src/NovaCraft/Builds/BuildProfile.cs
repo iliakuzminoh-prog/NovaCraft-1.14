@@ -23,6 +23,8 @@ public sealed class BuildProfile
     public int ScreenHeight { get; set; } = 720;
     public bool FullScreen { get; set; }
     public bool RuntimeSettingsInitialized { get; set; }
+    public string AccountProfileId { get; set; } = "";
+    public bool AccountProfileInitialized { get; set; }
 
     [JsonIgnore]
     public string DisplayLoader => Loader switch
