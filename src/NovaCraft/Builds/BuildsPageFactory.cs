@@ -914,7 +914,7 @@ internal static class BuildsPageFactory
             var card = new PremiumSurfacePanel
             {
                 Width = isGridView ? 376 : Math.Max(620, list.ClientSize.Width - 30),
-                Height = 294,
+                Height = 326,
                 Margin = new Padding(0, 0, 12, 12),
                 BackColor = Color.FromArgb(24, 31, 49),
                 TopColor = Color.FromArgb(31, 40, 62),
@@ -1061,7 +1061,7 @@ internal static class BuildsPageFactory
             var actions = new FlowLayoutPanel
             {
                 Dock = DockStyle.Bottom,
-                Height = 92,
+                Height = 128,
                 WrapContents = true,
                 FlowDirection = FlowDirection.LeftToRight,
                 BackColor = Color.Transparent
@@ -1418,6 +1418,127 @@ internal static class BuildsPageFactory
             };
 
             var exportPack = MakeButton("Экспорт .mrpack", SystemIcons.WinLogo, 136);
+            var createBackup = MakeButton("Резервная копия", SystemIcons.Application, 142);
+            createBackup.Click += async (_, _) =>
+            {
+                using var dialog = new SaveFileDialog
+                {
+                    Title = "Создать резервную копию данных сборки",
+                    Filter = "Архив NovaCraft (*.zip)|*.zip",
+                    DefaultExt = "zip",
+                    AddExtension = true,
+                    OverwritePrompt = true,
+                    FileName = string.Concat(build.Name.Select(character =>
+                        Path.GetInvalidFileNameChars().Contains(character) ? '_' : character)).Trim() +
+                        "_" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".zip"
+                };
+                if (dialog.ShowDialog(p.FindForm()) != DialogResult.OK)
+                    return;
+
+                createBackup.Enabled = false;
+                try
+                {
+                    var progress = new Progress<(int Completed, int Total, string CurrentFile)>(value =>
+                        setStatus("Резервная копия «" + build.Name + "»: " +
+                                  value.Completed + "/" + value.Total + " · " + value.CurrentFile));
+                    var result = await BuildBackupService.CreateAsync(
+                        build.GameDirectory,
+                        build.Name,
+                        build.MinecraftVersion,
+                        build.Loader,
+                        dialog.FileName,
+                        progress);
+
+                    setStatus("Резервная копия создана: " + result.FileCount +
+                              " файлов, " + FormatBytes(result.UncompressedBytes) +
+                              ", архив " + FormatBytes(result.ArchiveBytes) + ".");
+                    MessageBox.Show(
+                        p.FindForm(),
+                        "Резервная копия создана.\n\nФайлов: " + result.FileCount +
+                        "\nДанные: " + FormatBytes(result.UncompressedBytes) +
+                        "\nРазмер ZIP: " + FormatBytes(result.ArchiveBytes) +
+                        "\n\nОбщие библиотеки, версии Minecraft и Java runtime в архив не включаются.",
+                        "NovaCraft · резервная копия",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    setStatus("Не удалось создать резервную копию: " + ex.Message);
+                    MessageBox.Show(p.FindForm(), ex.Message, "Ошибка резервного копирования",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                finally
+                {
+                    if (!createBackup.IsDisposed)
+                        createBackup.Enabled = true;
+                }
+            };
+
+            var restoreBackup = MakeButton("Восстановить ZIP", SystemIcons.Warning, 142);
+            restoreBackup.Click += async (_, _) =>
+            {
+                using var dialog = new OpenFileDialog
+                {
+                    Title = "Выбери резервную копию NovaCraft",
+                    Filter = "Архив NovaCraft (*.zip)|*.zip",
+                    CheckFileExists = true,
+                    Multiselect = false
+                };
+                if (dialog.ShowDialog(p.FindForm()) != DialogResult.OK)
+                    return;
+
+                restoreBackup.Enabled = false;
+                try
+                {
+                    setStatus("Проверяю манифест резервной копии…");
+                    var inspection = await BuildBackupService.InspectAsync(dialog.FileName);
+                    var answer = MessageBox.Show(
+                        p.FindForm(),
+                        "Резервная копия: " + inspection.BuildName + "\n" +
+                        "Minecraft: " + inspection.MinecraftVersion + " · " + inspection.Loader + "\n" +
+                        "Создана: " + inspection.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm") + "\n" +
+                        "Файлов: " + inspection.FileCount + " · данные: " + FormatBytes(inspection.UncompressedBytes) +
+                        "\n\nВосстановление заменит только mods, config, saves, resourcepacks, shaderpacks и перечисленные игровые настройки. " +
+                        "Текущие версии этих папок будут перемещены в отдельную папку страховки рядом с папкой сборки. " +
+                        "Версия Minecraft и загрузчик самой сборки не изменятся. Продолжить?",
+                        "Проверка резервной копии",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning);
+                    if (answer != DialogResult.Yes)
+                        return;
+
+                    var progress = new Progress<(int Completed, int Total, string CurrentFile)>(value =>
+                        setStatus("Восстановление «" + build.Name + "»: " +
+                                  value.Completed + "/" + value.Total + " · " + value.CurrentFile));
+                    var result = await BuildBackupService.RestoreAsync(
+                        dialog.FileName, build.GameDirectory, progress);
+                    Refresh();
+                    var safety = result.PreviousDataPath is null
+                        ? "Существующие данные не требовали перемещения."
+                        : "Предыдущие данные сохранены здесь:\n" + result.PreviousDataPath;
+                    setStatus("Резервная копия восстановлена: " + result.FileCount + " файлов.");
+                    MessageBox.Show(
+                        p.FindForm(),
+                        "Восстановлено файлов: " + result.FileCount +
+                        "\nДанные: " + FormatBytes(result.RestoredBytes) +
+                        "\n\n" + safety,
+                        "Восстановление завершено",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    setStatus("Не удалось восстановить резервную копию: " + ex.Message);
+                    MessageBox.Show(p.FindForm(), ex.Message, "Ошибка восстановления",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                finally
+                {
+                    if (!restoreBackup.IsDisposed)
+                        restoreBackup.Enabled = true;
+                }
+            };
             exportPack.Click += async (_, _) =>
             {
                 try { await exportMrpackAsync(build); }
@@ -1521,7 +1642,10 @@ internal static class BuildsPageFactory
                 setStatus("Сборка удалена из списка. Её игровые файлы и миры сохранены.");
             };
 
-            actions.Controls.AddRange(new Control[] { launch, edit, folder, duplicate, remove, exportPack });
+            actions.Controls.AddRange(new Control[]
+            {
+                launch, edit, folder, duplicate, remove, exportPack, createBackup, restoreBackup
+            });
             card.Controls.Add(actions);
             card.Controls.Add(info);
             card.Controls.Add(loaderRow);
@@ -1536,8 +1660,8 @@ internal static class BuildsPageFactory
             {
                 Text = "Настройки сборки · NovaCraft",
                 Width = 660,
-                Height = 590,
-                MinimumSize = new Size(610, 540),
+                Height = 660,
+                MinimumSize = new Size(610, 610),
                 StartPosition = FormStartPosition.CenterParent,
                 BackColor = Color.FromArgb(13, 16, 25),
                 ForeColor = Color.White,
