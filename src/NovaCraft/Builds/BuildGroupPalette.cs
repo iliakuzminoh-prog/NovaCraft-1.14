@@ -37,7 +37,7 @@ public static class BuildGroupPalette
             }
         }
 
-        return Accents[hash % (uint)Accents.Length];
+        return Accents[(int)(hash % (uint)Accents.Length)];
     }
 
     public static Color BackgroundFor(string? group)
