@@ -28,6 +28,28 @@ public sealed class OfflineGameFilesValidatorTests
     }
 
     [Fact]
+    public async Task ValidateAsync_AcceptsFileInsideExplicitSecondaryStorageRoot()
+    {
+        using var game = new TemporaryFolder();
+        using var shared = new TemporaryFolder();
+        var bytes = Encoding.UTF8.GetBytes("shared minecraft library");
+        var path = shared.Write("libraries/test/library.jar", bytes);
+        var file = new GameFile("library.jar")
+        {
+            Path = path,
+            Hash = Convert.ToHexString(SHA1.HashData(bytes)),
+            Size = bytes.Length
+        };
+
+        var result = await OfflineGameFilesValidator.ValidateAsync(
+            new[] { file },
+            new[] { game.Path, shared.Path });
+
+        Assert.True(result.CanLaunch);
+        Assert.Equal(1, result.CheckedFiles);
+    }
+
+    [Fact]
     public async Task ValidateAsync_RejectsMissingFile()
     {
         using var folder = new TemporaryFolder();
