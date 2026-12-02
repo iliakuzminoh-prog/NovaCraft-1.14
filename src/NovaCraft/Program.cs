@@ -2882,31 +2882,67 @@ internal sealed partial class MainForm : Form
 
     void RefreshBuildsTab()
     {
-        if (navigationPages.Count < 2)
+        // The current shell exposes BuildsPage as a top-level navigation page,
+        // not as a "Мои сборки" tab inside a HubTabs control. Rebuild that page
+        // from the persisted BuildProfileStore after an import so the new item
+        // appears immediately without restarting the launcher.
+        const int buildsPageIndex = 1;
+        if (navigationPages.Count <= buildsPageIndex ||
+            navigationFactories.Count <= buildsPageIndex ||
+            navigationInitialized.Count <= buildsPageIndex ||
+            !navigationInitialized[buildsPageIndex])
             return;
 
-        var tabs = navigationPages[1].Controls.Find("HubTabs", true)
-            .OfType<TabControl>()
-            .FirstOrDefault();
-        if (tabs is null)
+        var oldPage = navigationPages[buildsPageIndex];
+        if (oldPage.IsDisposed)
             return;
 
-        var oldPage = tabs.TabPages.Cast<TabPage>()
-            .FirstOrDefault(page => page.Text == "Мои сборки");
-        if (oldPage is null || oldPage.Tag is Func<TabPage>)
+        var hostIndex = pageHost.TabPages.IndexOf(oldPage);
+        if (hostIndex < 0)
             return;
 
-        var index = tabs.TabPages.IndexOf(oldPage);
-        var wasSelected = tabs.SelectedIndex == index;
-        var replacement = BuildsPage();
-        replacement.Text = oldPage.Text;
-        replacement.Dock = DockStyle.Fill;
+        var selectedPage = pageHost.SelectedTab;
+        TabPage? replacement = null;
+        try
+        {
+            replacement = navigationFactories[buildsPageIndex]();
+            replacement.Text = oldPage.Text;
+            replacement.Dock = DockStyle.Fill;
+            ApplyDarkTheme(replacement);
+        }
+        catch (Exception ex)
+        {
+            replacement?.Dispose();
+            AppDiagnostics.Report(ex, "Navigation.RefreshBuilds");
+            status.Text = "Не удалось обновить список сборок: " + ex.Message;
+            return;
+        }
 
-        tabs.TabPages.RemoveAt(index);
-        oldPage.Dispose();
-        tabs.TabPages.Insert(index, replacement);
-        if (wasSelected)
-            tabs.SelectedIndex = index;
+        pageHost.SuspendLayout();
+        try
+        {
+            pageHost.TabPages.RemoveAt(hostIndex);
+            pageHost.TabPages.Insert(hostIndex, replacement);
+            navigationPages[buildsPageIndex] = replacement;
+            oldPage.Dispose();
+
+            // Keep the user's current section selected when an import refreshes
+            // the build list from another page.
+            if (selectedPage is not null &&
+                !selectedPage.IsDisposed &&
+                pageHost.TabPages.IndexOf(selectedPage) >= 0)
+            {
+                pageHost.SelectedTab = selectedPage;
+            }
+            else
+            {
+                pageHost.SelectedTab = replacement;
+            }
+        }
+        finally
+        {
+            pageHost.ResumeLayout(true);
+        }
     }
 
     async Task ExportBuildMrpackAsync(BuildProfile build)
