@@ -412,6 +412,49 @@ internal static class BuildsPageFactory
             list.ResumeLayout();
         }
 
+        async Task UpdateStorageUsageAsync(
+            Control owner,
+            Label target,
+            string directory,
+            string originalText)
+        {
+            try
+            {
+                var usage = await BuildStorageUsageService.EstimateAsync(directory);
+                if (owner.IsDisposed || !owner.IsHandleCreated)
+                    return;
+
+                owner.BeginInvoke(new Action(() =>
+                {
+                    if (owner.IsDisposed || target.IsDisposed)
+                        return;
+
+                    var detail = usage.Complete
+                        ? FormatBytes(usage.TotalBytes) + " · " + usage.FilesScanned + " файлов"
+                        : FormatBytes(usage.TotalBytes) + " · оценка неполная";
+                    target.Text = originalText + Environment.NewLine + "Размер сборки: " + detail;
+                }));
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                if (!owner.IsDisposed && owner.IsHandleCreated)
+                {
+                    try
+                    {
+                        owner.BeginInvoke(new Action(() =>
+                        {
+                            if (!owner.IsDisposed && !target.IsDisposed)
+                                target.Text = originalText + Environment.NewLine + "Размер сборки: ошибка оценки";
+                        }));
+                    }
+                    catch (InvalidOperationException) { }
+                }
+
+                setStatus("Не удалось оценить размер сборки: " + ex.Message);
+            }
+        }
+
         BuildCloneOptions? ShowCloneOptionsDialog()
         {
             using var dialog = new Form
@@ -871,7 +914,7 @@ internal static class BuildsPageFactory
             var card = new PremiumSurfacePanel
             {
                 Width = isGridView ? 376 : Math.Max(620, list.ClientSize.Width - 30),
-                Height = isGridView ? 274 : 236,
+                Height = 294,
                 Margin = new Padding(0, 0, 12, 12),
                 BackColor = Color.FromArgb(24, 31, 49),
                 TopColor = Color.FromArgb(31, 40, 62),
@@ -1010,7 +1053,7 @@ internal static class BuildsPageFactory
             {
                 Text = $"Minecraft {build.MinecraftVersion}\nОЗУ: {build.MaximumRamMb} МБ  •  Java: {(build.FpsBoost ? "оптимизированная" : "сбалансированная")}\nВ игре: {playTimeText}  •  Последний запуск: {lastPlayedText}\n{build.GameDirectory}",
                 Dock = DockStyle.Top,
-                Height = isGridView ? 68 : 82,
+                Height = 86,
                 ForeColor = Color.FromArgb(166, 176, 198),
                 AutoEllipsis = true
             };
@@ -1483,6 +1526,7 @@ internal static class BuildsPageFactory
             card.Controls.Add(info);
             card.Controls.Add(loaderRow);
             card.Controls.Add(header);
+            _ = UpdateStorageUsageAsync(card, info, build.GameDirectory, info.Text);
             return card;
         }
 
