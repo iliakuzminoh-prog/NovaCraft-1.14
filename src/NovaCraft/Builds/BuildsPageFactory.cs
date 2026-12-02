@@ -1106,7 +1106,13 @@ internal static class BuildsPageFactory
                     Pinned = item.Pinned,
                     Group = item.Group,
                     LastPlayedUtc = item.LastPlayedUtc,
-                    TotalPlayTimeSeconds = item.TotalPlayTimeSeconds
+                    TotalPlayTimeSeconds = item.TotalPlayTimeSeconds,
+                    JavaPathOverride = item.JavaPathOverride,
+                    ExtraJvmArguments = item.ExtraJvmArguments,
+                    ScreenWidth = item.ScreenWidth,
+                    ScreenHeight = item.ScreenHeight,
+                    FullScreen = item.FullScreen,
+                    RuntimeSettingsInitialized = item.RuntimeSettingsInitialized
                 }).ToList();
                 var previousIds = beforeBuilds
                     .Select(item => item.Id)
@@ -2114,6 +2120,19 @@ internal static class BuildsPageFactory
         {
             var changed = false;
 
+            // One-time migration: existing profiles inherit the current common runtime
+            // settings before becoming independent per-build settings.
+            foreach (var build in builds.Where(item => !item.RuntimeSettingsInitialized))
+            {
+                build.JavaPathOverride = settings.JavaPathOverride;
+                build.ExtraJvmArguments = settings.ExtraJvmArguments;
+                build.ScreenWidth = settings.ScreenWidth;
+                build.ScreenHeight = settings.ScreenHeight;
+                build.FullScreen = settings.FullScreen;
+                build.RuntimeSettingsInitialized = true;
+                changed = true;
+            }
+
             // Adopt any legacy game directory not already represented by a saved build.
             if (Directory.Exists(settings.GameDirectory) &&
                 Directory.EnumerateFileSystemEntries(settings.GameDirectory).Any())
@@ -2141,7 +2160,13 @@ internal static class BuildsPageFactory
                             Loader = legacyMain.Loader,
                             GameDirectory = instanceStore.GameDir(legacyMain),
                             MaximumRamMb = settings.MaximumRamMb,
-                            FpsBoost = settings.FpsBoost
+                            FpsBoost = settings.FpsBoost,
+                            JavaPathOverride = settings.JavaPathOverride,
+                            ExtraJvmArguments = settings.ExtraJvmArguments,
+                            ScreenWidth = settings.ScreenWidth,
+                            ScreenHeight = settings.ScreenHeight,
+                            FullScreen = settings.FullScreen,
+                            RuntimeSettingsInitialized = true
                         });
                         changed = true;
                     }
@@ -2181,7 +2206,13 @@ internal static class BuildsPageFactory
                         Loader = LoaderIds.Normalize(instance.Loader),
                         GameDirectory = instanceDirectory,
                         MaximumRamMb = settings.MaximumRamMb,
-                        FpsBoost = settings.FpsBoost
+                        FpsBoost = settings.FpsBoost,
+                        JavaPathOverride = settings.JavaPathOverride,
+                        ExtraJvmArguments = settings.ExtraJvmArguments,
+                        ScreenWidth = settings.ScreenWidth,
+                        ScreenHeight = settings.ScreenHeight,
+                        FullScreen = settings.FullScreen,
+                        RuntimeSettingsInitialized = true
                     });
                     changed = true;
                 }
@@ -2314,7 +2345,13 @@ internal static class BuildsPageFactory
                     LoaderVersion = createdInstance.LoaderVersion,
                     GameDirectory = instanceStore.GameDir(createdInstance),
                     MaximumRamMb = selection.Value.RamMb,
-                    FpsBoost = selection.Value.FpsBoost
+                    FpsBoost = selection.Value.FpsBoost,
+                    JavaPathOverride = settings.JavaPathOverride,
+                    ExtraJvmArguments = settings.ExtraJvmArguments,
+                    ScreenWidth = settings.ScreenWidth,
+                    ScreenHeight = settings.ScreenHeight,
+                    FullScreen = settings.FullScreen,
+                    RuntimeSettingsInitialized = true
                 };
 
                 store.Add(builds, createdProfile);
