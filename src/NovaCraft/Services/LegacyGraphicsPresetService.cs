@@ -215,7 +215,12 @@ public static class LegacyGraphicsPresetService
 
     private static void RejectReparsePoint(string path, string displayName)
     {
-        if (!File.Exists(path) && !Directory.Exists(path))
+        if (Directory.Exists(path))
+            throw new IOException(
+                "NovaCraft не изменил " + displayName +
+                ": вместо обычного файла обнаружена папка.");
+
+        if (!File.Exists(path))
             return;
 
         var attributes = File.GetAttributes(path);
