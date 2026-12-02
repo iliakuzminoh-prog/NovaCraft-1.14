@@ -220,7 +220,13 @@ public sealed class BuildProfileStore
                 FpsBoost = source.FpsBoost,
                 Favorite = false,
                 Pinned = false,
-                Group = source.Group
+                Group = source.Group,
+                JavaPathOverride = source.JavaPathOverride,
+                ExtraJvmArguments = source.ExtraJvmArguments,
+                ScreenWidth = source.ScreenWidth,
+                ScreenHeight = source.ScreenHeight,
+                FullScreen = source.FullScreen,
+                RuntimeSettingsInitialized = source.RuntimeSettingsInitialized
             });
         }
         catch (Exception addException)
@@ -304,7 +310,13 @@ public sealed class BuildProfileStore
             Pinned = false,
             Group = build.Group,
             LastPlayedUtc = build.LastPlayedUtc,
-            TotalPlayTimeSeconds = build.TotalPlayTimeSeconds
+            TotalPlayTimeSeconds = build.TotalPlayTimeSeconds,
+            JavaPathOverride = build.JavaPathOverride,
+            ExtraJvmArguments = build.ExtraJvmArguments,
+            ScreenWidth = build.ScreenWidth,
+            ScreenHeight = build.ScreenHeight,
+            FullScreen = build.FullScreen,
+            RuntimeSettingsInitialized = build.RuntimeSettingsInitialized
         };
 
         var targetName = string.IsNullOrWhiteSpace(newName) ? build.Name : newName.Trim();
@@ -419,6 +431,21 @@ public sealed class BuildProfileStore
         if (source.TotalPlayTimeSeconds < 0 || source.TotalPlayTimeSeconds > 10L * 365 * 24 * 60 * 60)
             throw new ArgumentOutOfRangeException(nameof(source.TotalPlayTimeSeconds), "Build playtime is outside the supported range.");
 
+        var javaPathOverride = source.JavaPathOverride?.Trim() ?? "";
+        if (javaPathOverride.Length > 2048 ||
+            (javaPathOverride.Length > 0 && !Path.IsPathRooted(javaPathOverride)) ||
+            javaPathOverride.Any(char.IsControl))
+            throw new ArgumentException("Custom Java path must be an absolute path of at most 2048 printable characters.", nameof(source.JavaPathOverride));
+
+        var extraJvmArguments = source.ExtraJvmArguments ?? "";
+        if (extraJvmArguments.Length > 4096 || extraJvmArguments.Contains('\0'))
+            throw new ArgumentException("Extra JVM arguments exceed the 4096-character limit or contain a null character.", nameof(source.ExtraJvmArguments));
+
+        if (source.ScreenWidth is < 800 or > 7680)
+            throw new ArgumentOutOfRangeException(nameof(source.ScreenWidth), "Screen width must be between 800 and 7680 pixels.");
+        if (source.ScreenHeight is < 600 or > 4320)
+            throw new ArgumentOutOfRangeException(nameof(source.ScreenHeight), "Screen height must be between 600 and 4320 pixels.");
+
         if (source.MaximumRamMb < 512)
             throw new ArgumentOutOfRangeException(nameof(source.MaximumRamMb), "RAM limit must be at least 512 MB.");
 
@@ -436,7 +463,13 @@ public sealed class BuildProfileStore
             Pinned = source.Pinned,
             Group = group,
             LastPlayedUtc = source.LastPlayedUtc,
-            TotalPlayTimeSeconds = source.TotalPlayTimeSeconds
+            TotalPlayTimeSeconds = source.TotalPlayTimeSeconds,
+            JavaPathOverride = javaPathOverride,
+            ExtraJvmArguments = extraJvmArguments,
+            ScreenWidth = source.ScreenWidth,
+            ScreenHeight = source.ScreenHeight,
+            FullScreen = source.FullScreen,
+            RuntimeSettingsInitialized = source.RuntimeSettingsInitialized
         };
     }
 }
