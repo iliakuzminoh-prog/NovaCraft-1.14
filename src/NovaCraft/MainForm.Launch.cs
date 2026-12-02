@@ -309,17 +309,7 @@ async Task LaunchAsync()
             SetBusy(true, "Подготовка игры…");
             launchVersion = await InstallSelectedLoaderAsync(v);
             var process = await GetLauncher().BuildProcessAsync(launchVersion, CreateLaunchOptions());
-            process.EnableRaisingEvents = true;
-            process.Exited += (_, _) => BeginInvoke(new Action(() =>
-            {
-                status.Text = process.ExitCode == 0
-                    ? "Minecraft завершён"
-                    : "Minecraft завершился с кодом " + process.ExitCode;
-                WriteLog("Minecraft завершился. ExitCode=" + process.ExitCode);
-            }));
-            process.Start();
-            WriteLog("Minecraft запущен: " + launchVersion);
-            status.Text = "Игра запущена";
+            StartTrackedBuildProcess(process, launchVersion);
             if (settings.CloseAfterLaunch) BeginInvoke(new Action(Close));
         }
         catch (Exception ex)
@@ -343,7 +333,7 @@ async Task LaunchAsync()
                     SettingsService.Save(settings);
                     await GetLauncher().InstallAsync(launchVersion);
                     var repaired = await GetLauncher().BuildProcessAsync(launchVersion, CreateLaunchOptions());
-                    repaired.Start();
+                    StartTrackedBuildProcess(repaired, launchVersion);
                     status.Text = "Файлы восстановлены, игра запущена";
                     WriteLog("Автоисправление завершено: " + launchVersion);
                     if (settings.CloseAfterLaunch) BeginInvoke(new Action(Close));
@@ -358,6 +348,72 @@ async Task LaunchAsync()
             else Fail("Minecraft не удалось запустить", ex);
         }
         finally { SetBusy(false); }
+    }
+
+void StartTrackedBuildProcess(Process process, string versionId)
+    {
+        ArgumentNullException.ThrowIfNull(process);
+        var buildId = string.IsNullOrWhiteSpace(settings.ActiveBuildId)
+            ? settings.ActiveInstanceId
+            : settings.ActiveBuildId;
+        var startedUtc = DateTimeOffset.UtcNow;
+        var storePath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft",
+            "builds.json");
+
+        process.EnableRaisingEvents = true;
+        process.Exited += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(buildId))
+            {
+                try
+                {
+                    if (BuildPlaytimeRecorder.RecordEnded(
+                        storePath, buildId, startedUtc, DateTimeOffset.UtcNow))
+                        WriteLog("Сохранено время игры для сборки " + buildId + ".");
+                }
+                catch (Exception statsError)
+                {
+                    WriteLog("Не удалось сохранить длительность игровой сессии: " + statsError);
+                }
+            }
+
+            try
+            {
+                if (IsDisposed || !IsHandleCreated)
+                    return;
+
+                BeginInvoke(new Action(() =>
+                {
+                    if (IsDisposed)
+                        return;
+                    status.Text = process.ExitCode == 0
+                        ? "Minecraft завершён"
+                        : "Minecraft завершился с кодом " + process.ExitCode;
+                    WriteLog("Minecraft завершился. ExitCode=" + process.ExitCode);
+                }));
+            }
+            catch (InvalidOperationException) { }
+            catch (ObjectDisposedException) { }
+        };
+
+        process.Start();
+
+        if (!string.IsNullOrWhiteSpace(buildId))
+        {
+            try
+            {
+                BuildPlaytimeRecorder.RecordStarted(storePath, buildId, startedUtc);
+            }
+            catch (Exception statsError)
+            {
+                WriteLog("Не удалось сохранить дату последнего запуска: " + statsError);
+            }
+        }
+
+        WriteLog("Minecraft запущен: " + versionId);
+        status.Text = "Игра запущена";
     }
 
 MinecraftPath GetMinecraftPath()
