@@ -31,7 +31,13 @@ public sealed class BuildProfileStoreTests
             Group = "Модовые",
             Pinned = true,
             LastPlayedUtc = DateTimeOffset.UtcNow.AddDays(-2),
-            TotalPlayTimeSeconds = 12_345
+            TotalPlayTimeSeconds = 12_345,
+            JavaPathOverride = Path.Combine(Path.GetTempPath(), "java", "bin", "javaw.exe"),
+            ExtraJvmArguments = "-XX:+UseG1GC -Dprofile=copy",
+            ScreenWidth = 1600,
+            ScreenHeight = 900,
+            FullScreen = true,
+            RuntimeSettingsInitialized = true
         };
         var builds = new List<BuildProfile> { original };
 
@@ -51,6 +57,12 @@ public sealed class BuildProfileStoreTests
         Assert.False(copy.Pinned);
         Assert.Null(copy.LastPlayedUtc);
         Assert.Equal(0, copy.TotalPlayTimeSeconds);
+        Assert.Equal(original.JavaPathOverride, copy.JavaPathOverride);
+        Assert.Equal(original.ExtraJvmArguments, copy.ExtraJvmArguments);
+        Assert.Equal(original.ScreenWidth, copy.ScreenWidth);
+        Assert.Equal(original.ScreenHeight, copy.ScreenHeight);
+        Assert.Equal(original.FullScreen, copy.FullScreen);
+        Assert.True(copy.RuntimeSettingsInitialized);
         Assert.True(instanceStore.Exists(copy.Id));
         Assert.Equal(copy.GameDirectory, instanceStore.GameDir(instanceStore.Load(copy.Id)!));
         Assert.True(File.Exists(marker));
@@ -73,7 +85,13 @@ public sealed class BuildProfileStoreTests
             Pinned = true,
             Favorite = true,
             LastPlayedUtc = played,
-            TotalPlayTimeSeconds = 987_654
+            TotalPlayTimeSeconds = 987_654,
+            JavaPathOverride = Path.Combine(Path.GetTempPath(), "java", "bin", "javaw.exe"),
+            ExtraJvmArguments = "-XX:+UseG1GC -Dprofile=stored",
+            ScreenWidth = 1920,
+            ScreenHeight = 1080,
+            FullScreen = true,
+            RuntimeSettingsInitialized = true
         };
 
         store.Save(new[] { profile });
@@ -84,6 +102,12 @@ public sealed class BuildProfileStoreTests
         Assert.True(loaded.Favorite);
         Assert.Equal(played, loaded.LastPlayedUtc);
         Assert.Equal(987_654, loaded.TotalPlayTimeSeconds);
+        Assert.Equal(Path.Combine(Path.GetTempPath(), "java", "bin", "javaw.exe"), loaded.JavaPathOverride);
+        Assert.Equal("-XX:+UseG1GC -Dprofile=stored", loaded.ExtraJvmArguments);
+        Assert.Equal(1920, loaded.ScreenWidth);
+        Assert.Equal(1080, loaded.ScreenHeight);
+        Assert.True(loaded.FullScreen);
+        Assert.True(loaded.RuntimeSettingsInitialized);
     }
 
     [Fact]
@@ -104,6 +128,29 @@ public sealed class BuildProfileStoreTests
         profile.Group = "Valid";
         profile.TotalPlayTimeSeconds = -1;
         Assert.Throws<ArgumentOutOfRangeException>(() => store.Save(new[] { profile }));
+    }
+
+    [Fact]
+    public void Save_RejectsInvalidPerBuildJavaAndDisplaySettings()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var profile = new BuildProfile
+        {
+            Name = "Invalid runtime",
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric",
+            GameDirectory = Path.Combine(temp.Path, "instance"),
+            JavaPathOverride = "relative\\javaw.exe"
+        };
+
+        Assert.Throws<ArgumentException>(() => store.Save(new[] { profile }));
+        profile.JavaPathOverride = Path.Combine(Path.GetTempPath(), "javaw.exe");
+        profile.ScreenWidth = 799;
+        Assert.Throws<ArgumentOutOfRangeException>(() => store.Save(new[] { profile }));
+        profile.ScreenWidth = 1280;
+        profile.ExtraJvmArguments = new string('x', 4097);
+        Assert.Throws<ArgumentException>(() => store.Save(new[] { profile }));
     }
 
     [Fact]
