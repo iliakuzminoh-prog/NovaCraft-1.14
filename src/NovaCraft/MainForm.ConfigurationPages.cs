@@ -201,14 +201,14 @@ internal sealed partial class MainForm
             pageHeader.Location = new Point(24, 12);
             pageHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             p.Controls.Add(pageHeader);
-            var active = new Label { Text = "Текущий профиль: " + (settings.FpsBoost ? "FPS BOOST" : "Сбалансированный"), AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold), Location = new Point(28,105) };
+            var active = new Label { Text = "Профиль Java: " + (settings.FpsBoost ? "Оптимизированный" : "Сбалансированный"), AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12, FontStyle.Bold), Location = new Point(28,105) };
             p.Controls.Add(active);
             var balanced = ModernCard(410, 180, "СБАЛАНСИРОВАННЫЙ", Color.FromArgb(23, 27, 42));
             balanced.Location = new Point(24, 145);
             balanced.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             var balancedDescription = new Label
             {
-                Text = "Для обычной игры и слабых ПК.\nДо 2 ГБ; лимит зависит от свободной ОЗУ.\nFPS Boost: выключен",
+                Text = "Для обычной игры и слабых ПК.\nДо 2 ГБ; лимит зависит от свободной ОЗУ.\nОптимизированный профиль Java: выключен",
                 AutoSize = false,
                 ForeColor = Color.FromArgb(190, 198, 215),
                 Location = new Point(18, 50),
@@ -231,12 +231,12 @@ internal sealed partial class MainForm
                 status.Text = "Профиль применён";
             };
             balanced.Controls.Add(b1);
-            var boostCard = ModernCard(410, 180, "FPS BOOST", Color.FromArgb(27, 25, 45));
+            var boostCard = ModernCard(410, 180, "JAVA PERFORMANCE", Color.FromArgb(27, 25, 45));
             boostCard.Location = new Point(455, 145);
             boostCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             var boostDescription = new Label
             {
-                Text = "Параметры JVM для совместимых сборок.\nДо 3 ГБ; лимит зависит от свободной ОЗУ.\nЭто не устанавливает FPS-мод.",
+                Text = "Параметры JVM для совместимых сборок.\nДо 3 ГБ; лимит зависит от свободной ОЗУ.\nЭто меняет параметры Java и сборщика мусора, но само по себе не увеличивает FPS.",
                 AutoSize = false,
                 ForeColor = Color.FromArgb(190, 198, 215),
                 Location = new Point(18, 50),
@@ -255,8 +255,8 @@ internal sealed partial class MainForm
                 ram.Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
                 boost.Checked = true;
                 SettingsService.Save(settings);
-                active.Text = "Текущий профиль: FPS BOOST";
-                status.Text = "FPS Boost включён";
+                active.Text = "Профиль Java: Оптимизированный";
+                status.Text = "Оптимизированный профиль Java включён";
             };
             boostCard.Controls.Add(b2);
             var safe = ModernCard(841, 175, "БЕЗОПАСНОСТЬ", Color.FromArgb(22, 25, 39));
@@ -264,14 +264,14 @@ internal sealed partial class MainForm
             safe.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             var safeDescription = new Label
             {
-                Text = "JVM-профиль меняет только параметры запуска. Кнопка ниже отдельно устанавливает оптимизационный мод из Modrinth с проверкой SHA-512.",
+                Text = "Профиль Java настраивает память и сборщик мусора. Кнопка ниже устанавливает совместимые оптимизации из Modrinth; файлы проверяются по SHA-512 и добавляются в список обновлений.",
                 AutoSize = false,
                 Size = new Size(800, 44),
                 ForeColor = Color.FromArgb(181, 190, 207),
                 Location = new Point(18, 48)
             };
             safe.Controls.Add(safeDescription);
-            var installMod = ModernButton("Установить FPS-мод", 190, 38);
+            var installMod = ModernButton("Установить набор оптимизаций", 220, 38);
             installMod.Location = new Point(18, 112);
             installMod.Click += async (_, _) => await InstallPerformanceModAsync();
             safe.Controls.Add(installMod);
