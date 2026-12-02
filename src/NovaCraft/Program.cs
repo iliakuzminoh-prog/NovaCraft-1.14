@@ -843,11 +843,23 @@ internal sealed partial class MainForm : Form
             navigationButtons[i].ForeColor = selected
                 ? Color.White
                 : Color.FromArgb(183, 193, 212);
-            navigationButtons[i].FlatAppearance.BorderSize = selected ? 1 : 0;
-            navigationButtons[i].FlatAppearance.BorderColor = Color.FromArgb(112, 88, 226);
+            navigationButtons[i].FlatAppearance.BorderSize = 0;
             navigationButtons[i].FlatAppearance.MouseOverBackColor = selected
-                ? Color.FromArgb(51, 42, 81)
+                ? Color.FromArgb(48, 40, 73)
                 : Color.FromArgb(32, 36, 52);
+
+            var iconKey = navigationButtons[i].AccessibleDescription;
+            if (!string.IsNullOrWhiteSpace(iconKey))
+            {
+                var oldIcon = navigationButtons[i].Image;
+                navigationButtons[i].Image = CreateShellIconBitmap(
+                    iconKey,
+                    selected
+                        ? Color.FromArgb(214, 203, 255)
+                        : Color.FromArgb(160, 177, 207),
+                    24);
+                oldIcon?.Dispose();
+            }
         }
 
         if (index < ShellPageMetadata.Length)
