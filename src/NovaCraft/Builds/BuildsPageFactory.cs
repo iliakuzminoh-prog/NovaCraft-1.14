@@ -332,6 +332,16 @@ internal static class BuildsPageFactory
             ram.Value = Math.Clamp(build.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
             boost.Checked = build.FpsBoost;
             gameDir.Text = build.GameDirectory;
+            if (widthInput is not null)
+                widthInput.Value = Math.Clamp((decimal)build.ScreenWidth, widthInput.Minimum, widthInput.Maximum);
+            if (heightInput is not null)
+                heightInput.Value = Math.Clamp((decimal)build.ScreenHeight, heightInput.Minimum, heightInput.Maximum);
+            if (fullScreenInput is not null)
+                fullScreenInput.Checked = build.FullScreen;
+            if (javaPathOverrideInput is not null)
+                javaPathOverrideInput.Text = build.JavaPathOverride;
+            if (jvmArgsInput is not null)
+                jvmArgsInput.Text = build.ExtraJvmArguments;
 
             BuildProfileLaunch.Apply(settings, build);
             Persist();
@@ -2443,6 +2453,12 @@ internal static class BuildsPageFactory
             {
                 var imported = await importMrpackAsync();
                 if (imported is null) return;
+                imported.JavaPathOverride = settings.JavaPathOverride;
+                imported.ExtraJvmArguments = settings.ExtraJvmArguments;
+                imported.ScreenWidth = settings.ScreenWidth;
+                imported.ScreenHeight = settings.ScreenHeight;
+                imported.FullScreen = settings.FullScreen;
+                imported.RuntimeSettingsInitialized = true;
                 store.AddImportedAndSave(builds, imported, instanceStore);
 
                 try
@@ -2471,6 +2487,12 @@ internal static class BuildsPageFactory
             {
                 var imported = await importCurseForgePackAsync();
                 if (imported is null) return;
+                imported.JavaPathOverride = settings.JavaPathOverride;
+                imported.ExtraJvmArguments = settings.ExtraJvmArguments;
+                imported.ScreenWidth = settings.ScreenWidth;
+                imported.ScreenHeight = settings.ScreenHeight;
+                imported.FullScreen = settings.FullScreen;
+                imported.RuntimeSettingsInitialized = true;
                 store.AddImportedAndSave(builds, imported, instanceStore);
 
                 try
