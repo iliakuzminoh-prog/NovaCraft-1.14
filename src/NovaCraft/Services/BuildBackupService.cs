@@ -345,7 +345,7 @@ public static class BuildBackupService
                 if (!File.Exists(currentPath) && !Directory.Exists(currentPath))
                     continue;
 
-                RejectReparsePointIfExists(currentPath);
+                RejectReparsePoint(currentPath);
                 Directory.CreateDirectory(rollback);
                 var rollbackPath = Path.Combine(rollback, rootName);
                 if (Directory.Exists(currentPath))
@@ -696,9 +696,14 @@ public static class BuildBackupService
     {
         if (Directory.Exists(path))
             throw new IOException("По пути резервной копии обнаружена папка вместо файла: " + path);
-        if (File.Exists(path) &&
+        RejectReparsePoint(path);
+    }
+
+    private static void RejectReparsePoint(string path)
+    {
+        if ((File.Exists(path) || Directory.Exists(path)) &&
             (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-            throw new IOException("Резервное копирование не использует символические ссылки: " + path);
+            throw new IOException("Операция резервного копирования не использует символические ссылки: " + path);
     }
 
     private static void EnsureNoReparsePointsInPath(string root, string directory)
