@@ -130,6 +130,7 @@ internal sealed partial class MainForm : Form
     ComboBox? homeQuickVersion;
     bool versionsLoading;
     Button? profileHeaderButton;
+    Action? refreshAccountProfileSelection;
     ComboBox? homeQuickLoader;
     Button? homeQuickPlay;
     readonly HttpClient http = new(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromMinutes(3) };
@@ -1022,6 +1023,12 @@ internal sealed partial class MainForm : Form
         return card;
     }
 
+    void RefreshActiveAccountProfileUi()
+    {
+        RefreshShellProfileSummary();
+        refreshAccountProfileSelection?.Invoke();
+    }
+
     TabPage BuildsPage() =>
         BuildsPageFactory.Create(
             settings,
@@ -1043,7 +1050,7 @@ internal sealed partial class MainForm : Form
             ChooseAndImportMrpackAsync,
             ChooseAndImportCurseForgePackAsync,
             ExportBuildMrpackAsync,
-            RefreshShellProfileSummary);
+            RefreshActiveAccountProfileUi);
 
     
 

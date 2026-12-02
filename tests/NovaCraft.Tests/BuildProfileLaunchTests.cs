@@ -5,6 +5,34 @@ namespace NovaCraft.Tests;
 public sealed class BuildProfileLaunchTests
 {
     [Fact]
+    public void Apply_FallsBackToFirstExistingAccountWhenSavedAccountWasDeleted()
+    {
+        var firstProfile = new OfflineProfile
+        {
+            Id = "11111111111111111111111111111111",
+            Username = "NovaTester"
+        };
+        var settings = new LauncherSettings
+        {
+            OfflineProfiles = new List<OfflineProfile> { firstProfile },
+            ActiveProfileId = "22222222222222222222222222222222",
+            Username = "OldName"
+        };
+        var build = new BuildProfile
+        {
+            Id = "33333333333333333333333333333333",
+            AccountProfileId = "44444444444444444444444444444444",
+            AccountProfileInitialized = true
+        };
+
+        BuildProfileLaunch.Apply(settings, build);
+
+        Assert.Equal(firstProfile.Id, settings.ActiveProfileId);
+        Assert.Equal(firstProfile.Username, settings.Username);
+        Assert.Equal(firstProfile.Id, build.AccountProfileId);
+    }
+
+    [Fact]
     public void Capture_StoresCurrentRuntimeAndAccountSettingsInBuild()
     {
         var settings = new LauncherSettings

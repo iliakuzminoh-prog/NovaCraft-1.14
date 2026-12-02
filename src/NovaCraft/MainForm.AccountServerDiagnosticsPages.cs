@@ -678,6 +678,30 @@ TabPage AccountPage()
             info.SetBounds(24, 870, Math.Max(520, width - 48), 72);
         }
 
+        refreshAccountProfileSelection = () =>
+        {
+            EnsureProfiles();
+            var activeIndex = settings.OfflineProfiles.FindIndex(profile =>
+                string.Equals(profile.Id, settings.ActiveProfileId, StringComparison.OrdinalIgnoreCase));
+            if (activeIndex < 0 && settings.OfflineProfiles.Count > 0)
+                activeIndex = 0;
+
+            renderingProfiles = true;
+            try
+            {
+                if (profileList.SelectedIndex != activeIndex)
+                    profileList.SelectedIndex = activeIndex;
+            }
+            finally
+            {
+                renderingProfiles = false;
+            }
+
+            // The skin-preview listener has already reacted to SelectedIndexChanged.
+            // Refresh the profile labels without writing the selection back to a build.
+            SelectProfile(updateActiveBuild: false);
+        };
+
         p.Resize += (_, _) => LayoutAccountCards();
         LayoutAccountCards();
         return p;
