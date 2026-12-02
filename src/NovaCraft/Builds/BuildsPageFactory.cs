@@ -625,7 +625,7 @@ internal static class BuildsPageFactory
             };
             var fpsChoice = new CheckBox
             {
-                Text = "Использовать FPS Boost",
+                Text = "Оптимизированные параметры Java",
                 Checked = settings.FpsBoost,
                 AutoSize = false,
                 ForeColor = Color.FromArgb(225, 233, 247),
@@ -656,7 +656,7 @@ internal static class BuildsPageFactory
                     "Выбрано: " + (versionChoice.SelectedItem?.ToString() ?? "версия не выбрана") +
                     " · " + (loaderChoice.SelectedItem?.ToString() ?? "загрузчик не выбран") +
                     " · " + (int)ramChoice.Value + " МБ RAM" +
-                    (fpsChoice.Checked ? " · FPS Boost" : "");
+                    (fpsChoice.Checked ? " · Java performance" : "");
             }
             buildNameInput.TextChanged += (_, _) => RefreshSummary();
             versionChoice.SelectedIndexChanged += (_, _) => RefreshSummary();
@@ -871,7 +871,7 @@ internal static class BuildsPageFactory
 
             var info = new Label
             {
-                Text = $"Minecraft {build.MinecraftVersion}\nОЗУ: {build.MaximumRamMb} МБ  •  FPS Boost: {(build.FpsBoost ? "вкл." : "выкл.")}\n{build.GameDirectory}",
+                Text = $"Minecraft {build.MinecraftVersion}\nОЗУ: {build.MaximumRamMb} МБ  •  Java-профиль: {(build.FpsBoost ? "оптимизированный" : "сбалансированный")}\n{build.GameDirectory}",
                 Dock = DockStyle.Top,
                 Height = 68,
                 ForeColor = Color.FromArgb(166, 176, 198),
@@ -1529,7 +1529,7 @@ internal static class BuildsPageFactory
             };
             var fps = new CheckBox
             {
-                Text = "Включить FPS Boost",
+                Text = "Оптимизировать параметры Java",
                 Checked = build.FpsBoost,
                 AutoSize = true,
                 ForeColor = Color.FromArgb(227, 235, 248),
