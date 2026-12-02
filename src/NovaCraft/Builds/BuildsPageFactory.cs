@@ -314,6 +314,8 @@ internal static class BuildsPageFactory
         root.Controls.Add(toolbar, 0, 1);
         root.Controls.Add(buildContent, 0, 2);
         p.Controls.Add(root);
+        p.Resize += (_, _) => UpdatePinnedSidebarVisibility();
+        UpdatePinnedSidebarVisibility();
 
         void RefreshGroupFilter()
         {
