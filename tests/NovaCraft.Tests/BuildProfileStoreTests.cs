@@ -93,7 +93,9 @@ public sealed class BuildProfileStoreTests
             ScreenWidth = 1920,
             ScreenHeight = 1080,
             FullScreen = true,
-            RuntimeSettingsInitialized = true
+            RuntimeSettingsInitialized = true,
+            AccountProfileId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            AccountProfileInitialized = true
         };
 
         store.Save(new[] { profile });

@@ -26,7 +26,8 @@ internal static class BuildsPageFactory
         Func<Task> launchAsync,
         Func<Task<BuildProfile?>> importMrpackAsync,
         Func<Task<BuildProfile?>> importCurseForgePackAsync,
-        Func<BuildProfile, Task> exportMrpackAsync)
+        Func<BuildProfile, Task> exportMrpackAsync,
+        Action? refreshProfileSummary = null)
     {
         var p = new TabPage("Сборки")
         {
@@ -349,6 +350,7 @@ internal static class BuildsPageFactory
                 jvmArgsInput.Text = build.ExtraJvmArguments;
 
             BuildProfileLaunch.Apply(settings, build);
+            refreshProfileSummary?.Invoke();
             Persist();
         }
 
@@ -1139,6 +1141,8 @@ internal static class BuildsPageFactory
                 {
                     settings.ActiveBuildId,
                     settings.ActiveInstanceId,
+                    settings.ActiveProfileId,
+                    settings.Username,
                     settings.LastVersion,
                     settings.ModLoader,
                     settings.GameDirectory,
@@ -1201,6 +1205,8 @@ internal static class BuildsPageFactory
 
                     settings.ActiveBuildId = previousSettings.ActiveBuildId;
                     settings.ActiveInstanceId = previousSettings.ActiveInstanceId;
+                    settings.ActiveProfileId = previousSettings.ActiveProfileId;
+                    settings.Username = previousSettings.Username;
                     settings.LastVersion = previousSettings.LastVersion;
                     settings.ModLoader = previousSettings.ModLoader;
                     settings.GameDirectory = previousSettings.GameDirectory;
@@ -1232,6 +1238,7 @@ internal static class BuildsPageFactory
                         javaPathOverrideInput.Text = settings.JavaPathOverride;
                     if (jvmArgsInput is not null)
                         jvmArgsInput.Text = settings.ExtraJvmArguments;
+                    refreshProfileSummary?.Invoke();
                     Refresh();
 
                     setStatus(cleanupFailures.Count == 0
@@ -2283,6 +2290,7 @@ internal static class BuildsPageFactory
                     if (isActiveAfterEdit)
                     {
                         BuildProfileLaunch.Apply(settings, build);
+                        refreshProfileSummary?.Invoke();
                         gameDir.Text = build.GameDirectory;
                         ram.Value = Math.Clamp((decimal)build.MaximumRamMb, ram.Minimum, ram.Maximum);
                         boost.Checked = build.FpsBoost;
@@ -2542,6 +2550,8 @@ internal static class BuildsPageFactory
                 imported.ScreenHeight = settings.ScreenHeight;
                 imported.FullScreen = settings.FullScreen;
                 imported.RuntimeSettingsInitialized = true;
+                imported.AccountProfileId = settings.ActiveProfileId;
+                imported.AccountProfileInitialized = true;
                 store.AddImportedAndSave(builds, imported, instanceStore);
 
                 try

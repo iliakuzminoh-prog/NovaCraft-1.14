@@ -1042,7 +1042,8 @@ internal sealed partial class MainForm : Form
             LaunchAsync,
             ChooseAndImportMrpackAsync,
             ChooseAndImportCurseForgePackAsync,
-            ExportBuildMrpackAsync);
+            ExportBuildMrpackAsync,
+            RefreshShellProfileSummary);
 
     
 
