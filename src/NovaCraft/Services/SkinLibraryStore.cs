@@ -20,7 +20,6 @@ public sealed class SkinLibraryStore
 {
     private const int MaximumEntries = 500;
     private const int MaximumManifestBytes = 1024 * 1024;
-    private readonly string root;
     private readonly string libraryDirectory;
     private readonly string manifestPath;
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -33,7 +32,7 @@ public sealed class SkinLibraryStore
     public SkinLibraryStore(string novaCraftRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(novaCraftRoot);
-        root = Path.GetFullPath(novaCraftRoot);
+        var root = Path.GetFullPath(novaCraftRoot);
         libraryDirectory = Path.Combine(root, "skins", "library");
         manifestPath = Path.Combine(root, "skins", "library.json");
     }
@@ -88,6 +87,10 @@ public sealed class SkinLibraryStore
         RejectReparsePoint(sourcePath);
         if (!File.Exists(sourcePath))
             throw new FileNotFoundException("Исходный PNG скина не найден.", sourcePath);
+
+        var info = new FileInfo(sourcePath);
+        if (info.Length is < 1 or > 2_000_000)
+            throw new InvalidDataException("Исходный PNG скина должен занимать от 1 байта до 2 МБ.");
 
         var bytes = File.ReadAllBytes(sourcePath);
         MinecraftSkinService.ValidateSkinPng(bytes);
