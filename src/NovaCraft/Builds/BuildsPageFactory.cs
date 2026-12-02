@@ -269,8 +269,15 @@ internal static class BuildsPageFactory
         };
         list.SizeChanged += (_, _) =>
         {
-            if (!isGridView && list.Controls.Count > 0)
-                Refresh();
+            if (isGridView || list.IsDisposed)
+                return;
+
+            var targetWidth = Math.Max(620, list.ClientSize.Width - 30);
+            foreach (Control child in list.Controls)
+            {
+                if (child is PremiumSurfacePanel card && card.Width != targetWidth)
+                    card.Width = targetWidth;
+            }
         };
 
         void RefreshPendingCopiesButton()
@@ -914,7 +921,7 @@ internal static class BuildsPageFactory
             var card = new PremiumSurfacePanel
             {
                 Width = isGridView ? 376 : Math.Max(620, list.ClientSize.Width - 30),
-                Height = 326,
+                Height = 350,
                 Margin = new Padding(0, 0, 12, 12),
                 BackColor = Color.FromArgb(24, 31, 49),
                 TopColor = Color.FromArgb(31, 40, 62),
@@ -1053,7 +1060,7 @@ internal static class BuildsPageFactory
             {
                 Text = $"Minecraft {build.MinecraftVersion}\nОЗУ: {build.MaximumRamMb} МБ  •  Java: {(build.FpsBoost ? "оптимизированная" : "сбалансированная")}\nВ игре: {playTimeText}  •  Последний запуск: {lastPlayedText}\n{build.GameDirectory}",
                 Dock = DockStyle.Top,
-                Height = 86,
+                Height = 108,
                 ForeColor = Color.FromArgb(166, 176, 198),
                 AutoEllipsis = true
             };
