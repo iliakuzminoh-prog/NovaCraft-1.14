@@ -999,9 +999,16 @@ internal static class BuildsPageFactory
             };
             loaderRow.Controls.Add(groupBadge);
 
+            var totalMinutes = Math.Max(0, build.TotalPlayTimeSeconds) / 60;
+            var playTimeText = totalMinutes >= 1440
+                ? $"{totalMinutes / 1440} д. {totalMinutes % 1440 / 60:D2}:{totalMinutes % 60:D2}"
+                : $"{totalMinutes / 60:D2}:{totalMinutes % 60:D2}";
+            var lastPlayedText = build.LastPlayedUtc is null
+                ? "ещё не запускалась"
+                : build.LastPlayedUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
             var info = new Label
             {
-                Text = $"Minecraft {build.MinecraftVersion}\nОЗУ: {build.MaximumRamMb} МБ  •  Java: {(build.FpsBoost ? "оптимизированная" : "сбалансированная")}\nВ игре: {TimeSpan.FromSeconds(Math.Max(0, build.TotalPlayTimeSeconds)):d\\d\\ hh\\:mm}  •  Последний запуск: {(build.LastPlayedUtc is null ? "ещё не запускалась" : build.LastPlayedUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm"))}\n{build.GameDirectory}",
+                Text = $"Minecraft {build.MinecraftVersion}\nОЗУ: {build.MaximumRamMb} МБ  •  Java: {(build.FpsBoost ? "оптимизированная" : "сбалансированная")}\nВ игре: {playTimeText}  •  Последний запуск: {lastPlayedText}\n{build.GameDirectory}",
                 Dock = DockStyle.Top,
                 Height = isGridView ? 68 : 82,
                 ForeColor = Color.FromArgb(166, 176, 198),
