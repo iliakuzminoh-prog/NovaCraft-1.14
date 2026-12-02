@@ -118,7 +118,7 @@ string? FindOfflineVersionId(string vanillaVersion)
                 return storedId;
         }
 
-        var versionsDirectory = Path.Combine(settings.GameDirectory, "versions");
+        var versionsDirectory = GetMinecraftPath().Versions;
         if (!Directory.Exists(versionsDirectory))
             return null;
 
@@ -158,7 +158,7 @@ string? FindOfflineVersionId(string vanillaVersion)
         try
         {
             var jsonPath = Path.Combine(
-                settings.GameDirectory, "versions", versionId, versionId + ".json");
+                GetMinecraftPath().Versions, versionId, versionId + ".json");
             var info = new FileInfo(jsonPath);
             if (!info.Exists || info.Length is <= 0 or > 2 * 1024 * 1024)
                 return false;
@@ -230,7 +230,14 @@ string? FindOfflineVersionId(string vanillaVersion)
                         Size = assetIndex.Size
                     }
                 },
-                settings.GameDirectory);
+                new[]
+                {
+                    settings.GameDirectory,
+                    gamePath.Library,
+                    gamePath.Versions,
+                    gamePath.Assets,
+                    gamePath.Runtime
+                });
 
             if (!indexValidation.CanLaunch)
                 throw new InvalidDataException(
@@ -246,7 +253,15 @@ string? FindOfflineVersionId(string vanillaVersion)
         }
 
         var validation = await OfflineGameFilesValidator.ValidateAsync(
-            requiredFiles, settings.GameDirectory);
+            requiredFiles,
+            new[]
+            {
+                settings.GameDirectory,
+                gamePath.Library,
+                gamePath.Versions,
+                gamePath.Assets,
+                gamePath.Runtime
+            });
         if (!validation.CanLaunch)
         {
             var details = string.Join(
