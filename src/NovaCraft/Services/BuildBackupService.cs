@@ -75,6 +75,17 @@ public static class BuildBackupService
 
     private sealed record SourceFile(string FullPath, string ArchivePath, long Length);
 
+    private static CompressionLevel GetCompressionLevel(string archivePath)
+    {
+        var extension = Path.GetExtension(archivePath);
+        return extension.ToLowerInvariant() switch
+        {
+            ".jar" or ".zip" or ".png" or ".jpg" or ".jpeg" or ".webp" or
+            ".ogg" or ".mp3" or ".mp4" or ".gz" or ".7z" => CompressionLevel.NoCompression,
+            _ => CompressionLevel.Optimal
+        };
+    }
+
     public static async Task<BuildBackupResult> CreateAsync(
         string gameDirectory,
         string buildName,
@@ -139,7 +150,7 @@ public static class BuildBackupService
                     if (!currentInfo.Exists || currentInfo.Length != source.Length)
                         throw new IOException("Файл изменился во время подготовки резервной копии: " + source.ArchivePath);
 
-                    var entry = archive.CreateEntry(source.ArchivePath, CompressionLevel.Optimal);
+                    var entry = archive.CreateEntry(source.ArchivePath, GetCompressionLevel(source.ArchivePath));
                     var fileTimestamp = new DateTimeOffset(currentInfo.LastWriteTimeUtc, TimeSpan.Zero);
                     var zipMinimum = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
                     var zipMaximum = new DateTimeOffset(2107, 12, 31, 23, 59, 58, TimeSpan.Zero);
