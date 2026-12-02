@@ -28,10 +28,13 @@ public static class BuildGroupPalette
             return Color.FromArgb(145, 158, 180);
 
         uint hash = 2166136261;
-        foreach (var character in normalized)
+        unchecked
         {
-            hash ^= character;
-            hash *= 16777619;
+            foreach (var character in normalized)
+            {
+                hash ^= character;
+                hash *= 16777619;
+            }
         }
 
         return Accents[hash % (uint)Accents.Length];

@@ -439,6 +439,7 @@ internal static class BuildsPageFactory
             BuildProfileLaunch.Apply(settings, build);
             refreshProfileSummary?.Invoke();
             Persist();
+            Refresh();
         }
 
         void RefreshPinnedRail(IReadOnlyCollection<BuildProfile> readyBuilds)
