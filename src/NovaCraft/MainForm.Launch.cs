@@ -395,7 +395,6 @@ void StartTrackedBuildProcess(Process process, string versionId)
                 }));
             }
             catch (InvalidOperationException) { }
-            catch (ObjectDisposedException) { }
         };
 
         process.Start();
