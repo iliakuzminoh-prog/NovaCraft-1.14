@@ -72,6 +72,7 @@ public sealed class LegacyGraphicsPresetServiceTests
     [InlineData("1.12.2", "fancyGraphics:false", "renderClouds:false", "ao:0")]
     [InlineData("1.16.5", "graphicsMode:0", "entityDistanceScaling:0.5", "renderClouds:false")]
     [InlineData("1.21.11", "graphicsPreset:fast", "simulationDistance:5", "biomeBlendRadius:0")]
+    [InlineData("26.3", "graphicsPreset:fast", "simulationDistance:5", "entityDistanceScaling:0.5")]
     public void Apply_UsesVersionAppropriateOptionKeys(
         string version,
         string expectedFirst,
