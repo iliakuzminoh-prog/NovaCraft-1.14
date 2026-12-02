@@ -423,11 +423,22 @@ internal sealed partial class MainForm
                 Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold),
                 Cursor = Cursors.Hand,
                 AccessibleName = item.Name,
+                AccessibleDescription = item.Icon,
                 UseVisualStyleBackColor = false
             };
             button.FlatAppearance.BorderSize = 0;
             button.FlatAppearance.MouseOverBackColor = Color.FromArgb(28, 34, 53);
             var index = navigationPages.Count - 1;
+            button.Paint += (_, e) =>
+            {
+                if (pageHost.SelectedIndex != index)
+                    return;
+
+                using var indicator = new SolidBrush(Color.FromArgb(168, 139, 255));
+                e.Graphics.FillRectangle(
+                    indicator,
+                    new Rectangle(4, 11, 3, Math.Max(12, button.ClientSize.Height - 22)));
+            };
             var tooltip = new ToolTip { AutoPopDelay = 5000, InitialDelay = 300, ReshowDelay = 100 };
             tooltip.SetToolTip(button, item.Name);
             button.Click += (_, _) => ShowNavigationPage(index);
