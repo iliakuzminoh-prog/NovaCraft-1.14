@@ -21,17 +21,35 @@ public static class OfflineGameFilesValidator
     private const int MaximumFiles = 100_000;
     private const int MaximumReportedIssues = 20;
 
-    public static async Task<OfflineFileValidationResult> ValidateAsync(
+    public static Task<OfflineFileValidationResult> ValidateAsync(
         IEnumerable<GameFile> files,
         string gameDirectory,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(files);
         ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
+        return ValidateAsync(files, new[] { gameDirectory }, cancellationToken);
+    }
 
-        var root = Path.GetFullPath(gameDirectory)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var rootPrefix = root + Path.DirectorySeparatorChar;
+    public static async Task<OfflineFileValidationResult> ValidateAsync(
+        IEnumerable<GameFile> files,
+        IEnumerable<string> allowedDirectories,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(allowedDirectories);
+
+        var allowedRoots = allowedDirectories
+            .Where(directory => !string.IsNullOrWhiteSpace(directory))
+            .Select(directory => Path.GetFullPath(directory)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (allowedRoots.Length == 0)
+            throw new ArgumentException("Нужно указать хотя бы одну разрешённую папку.", nameof(allowedDirectories));
+
+        var allowedPrefixes = allowedRoots
+            .Select(root => root + Path.DirectorySeparatorChar)
+            .ToArray();
         var uniquePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var issues = new List<OfflineFileIssue>();
         var checkedFiles = 0;
@@ -67,9 +85,10 @@ public static class OfflineGameFilesValidator
                 continue;
             }
 
-            if (!fullPath.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+            if (!allowedPrefixes.Any(prefix =>
+                fullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
             {
-                AddIssue(file.Name, "Путь выходит за пределы папки Minecraft.");
+                AddIssue(file.Name, "Путь выходит за пределы разрешённых папок Minecraft.");
                 continue;
             }
 
