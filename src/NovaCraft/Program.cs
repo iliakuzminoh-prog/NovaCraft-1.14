@@ -1051,44 +1051,52 @@ internal sealed partial class MainForm : Form
     {
         try
         {
+            SaveSettings();
             var game = version.SelectedItem?.ToString() ?? settings.LastVersion;
-            var loader = settings.ModLoader;
+            if (string.IsNullOrWhiteSpace(game))
+                throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+            var loader = LoaderIds.Normalize(settings.ModLoader);
             if (loader == "vanilla")
-                throw new InvalidOperationException("Для локальных скинов через Skin Bridge нужен Fabric, Forge или Quilt.");
-            var versionsUrl = "https://api.modrinth.com/v2/project/customskinloader/version?game_versions=" +
-                              Uri.EscapeDataString(JsonSerializer.Serialize(new[] { game })) +
-                              "&loaders=" + Uri.EscapeDataString(JsonSerializer.Serialize(new[] { loader })) +
-                              "&include_changelog=false";
-            var versions = JsonNode.Parse(await http.GetStringAsync(versionsUrl))?.AsArray();
-            var file = versions?.FirstOrDefault()?["files"]?.AsArray()?.FirstOrDefault();
-            var url = file?["url"]?.ToString();
-            var sha = file?["hashes"]?["sha512"]?.ToString();
-            var filename = file?["filename"]?.ToString();
-            if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(sha) || string.IsNullOrWhiteSpace(filename))
-                throw new InvalidOperationException("Для выбранной версии Minecraft и загрузчика совместимый CustomSkinLoader не найден.");
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
-                throw new SecurityException("Некорректная ссылка Skin Bridge.");
-            result.Text = "Скачиваю Skin Bridge и проверяю SHA-512…";
-            var mods = Path.Combine(settings.GameDirectory, "mods");
-            await DownloadService.DownloadVerifiedAsync(
-                http, uri, sha, mods, filename, new[] { ".jar" }, 50L * 1024 * 1024,
-                null, CancellationToken.None,
-                name => MessageBox.Show(
-                    "Установить Skin Bridge: " + name + "?",
-                    "Подтверждение установки",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes);
-            foreach (var profile in settings.OfflineProfiles)
-            {
-                if (string.IsNullOrWhiteSpace(profile.SkinPath) || !File.Exists(profile.SkinPath)) continue;
-                var destination = GetProfileSkinPath(profile);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                File.Copy(profile.SkinPath, destination, true);
-            }
-            SettingsService.Save(settings);
-            result.Text = "Skin Bridge установлен. Локальный скин будет загружаться через CustomSkinLoader.";
+                throw new InvalidOperationException(
+                    "CustomSkinLoader требует Fabric, Forge или Quilt. Для Vanilla этот мод не подходит.");
+
+            ResolveActiveInstance();
+            var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
+            SetBusy(true, "Проверяю совместимость CustomSkinLoader…");
+            result.Text = "Запрашиваю стабильную версию CustomSkinLoader в Modrinth…";
+
+            var installResult = await ModrinthModInstallWorkflow.InstallAsync(
+                this,
+                http,
+                "customskinloader",
+                "CustomSkinLoader",
+                game,
+                loader,
+                modsDirectory,
+                message => result.Text = message,
+                message => WriteLog(message));
+
+            SyncActiveProfileSkinToGame();
+            result.Text = installResult.InstalledFiles > 0
+                ? "CustomSkinLoader установлен и добавлен в манифест обновлений. Активный скин подготовлен."
+                : "CustomSkinLoader уже установлен. Активный скин подготовлен.";
             status.Text = "Skin Bridge готов";
         }
-        catch (Exception ex) { Fail("Не удалось установить Skin Bridge", ex); }
+        catch (OperationCanceledException)
+        {
+            result.Text = "Установка Skin Bridge отменена.";
+            status.Text = "Установка Skin Bridge отменена";
+        }
+        catch (Exception ex)
+        {
+            result.Text = "Не удалось установить Skin Bridge: " + ex.Message;
+            Fail("Не удалось установить локальный Skin Bridge", ex);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
     }
 
     string GetProfileSkinPath(OfflineProfile profile) =>
@@ -1097,14 +1105,38 @@ internal sealed partial class MainForm : Form
 
     void SyncActiveProfileSkinToGame()
     {
-        var profile = settings.OfflineProfiles?.FirstOrDefault(x => x.Id == settings.ActiveProfileId);
-        if (profile == null || string.IsNullOrWhiteSpace(profile.SkinPath) || !File.Exists(profile.SkinPath))
+        var profile = settings.OfflineProfiles?.FirstOrDefault(x =>
+            string.Equals(x.Id, settings.ActiveProfileId, StringComparison.OrdinalIgnoreCase));
+        if (profile is null || string.IsNullOrWhiteSpace(profile.SkinPath))
             return;
 
-        var targetDir = Path.Combine(settings.GameDirectory, "CustomSkinLoader", "LocalSkin", "skins");
+        var nickname = NickValidator.Validate(profile.Username);
+        if (!nickname.ok)
+            throw new InvalidDataException("Для локального скина указан некорректный ник: " + nickname.error);
+
+        var source = Path.GetFullPath(profile.SkinPath);
+        if (!File.Exists(source))
+            throw new FileNotFoundException("Сохранённый скин выбранного профиля не найден.", source);
+
+        var sourceInfo = new FileInfo(source);
+        if (sourceInfo.Length is < 1 or > 2_000_000)
+            throw new InvalidDataException("Размер локального скина недопустим.");
+
+        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Синхронизация скина остановлена: исходный PNG является символической ссылкой.");
+
+        var bytes = File.ReadAllBytes(source);
+        MinecraftSkinService.ValidateSkinPng(bytes);
+
+        var targetDir = Path.Combine(
+            Path.GetFullPath(settings.GameDirectory),
+            "CustomSkinLoader",
+            "LocalSkin",
+            "skins");
         Directory.CreateDirectory(targetDir);
         var target = Path.Combine(targetDir, profile.Username + ".png");
-        File.Copy(profile.SkinPath, target, true);
+        MinecraftSkinService.SavePngAtomically(bytes, target);
+        WriteLog("Скин профиля " + profile.Username + " синхронизирован с активной сборкой: " + target);
     }
 
     static void CreatePresetSkin(string path, string preset)
