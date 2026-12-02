@@ -27,7 +27,11 @@ public sealed class BuildProfileStoreTests
             GameDirectory = originalDirectory,
             MaximumRamMb = 4096,
             FpsBoost = true,
-            Favorite = true
+            Favorite = true,
+            Group = "Модовые",
+            Pinned = true,
+            LastPlayedUtc = DateTimeOffset.UtcNow.AddDays(-2),
+            TotalPlayTimeSeconds = 12_345
         };
         var builds = new List<BuildProfile> { original };
 
@@ -43,10 +47,63 @@ public sealed class BuildProfileStoreTests
         Assert.Equal(original.MaximumRamMb, copy.MaximumRamMb);
         Assert.Equal(original.FpsBoost, copy.FpsBoost);
         Assert.False(copy.Favorite);
+        Assert.Equal("Модовые", copy.Group);
+        Assert.False(copy.Pinned);
+        Assert.Null(copy.LastPlayedUtc);
+        Assert.Equal(0, copy.TotalPlayTimeSeconds);
         Assert.True(instanceStore.Exists(copy.Id));
         Assert.Equal(copy.GameDirectory, instanceStore.GameDir(instanceStore.Load(copy.Id)!));
         Assert.True(File.Exists(marker));
         Assert.Equal("original", File.ReadAllText(marker));
+    }
+
+    [Fact]
+    public void SaveAndLoad_PreservesBuildGroupPinAndPlaytime()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var played = DateTimeOffset.UtcNow.AddHours(-3);
+        var profile = new BuildProfile
+        {
+            Name = "Техническая",
+            MinecraftVersion = "1.21.11",
+            Loader = "fabric",
+            GameDirectory = Path.Combine(temp.Path, "instance"),
+            Group = "Тесты",
+            Pinned = true,
+            Favorite = true,
+            LastPlayedUtc = played,
+            TotalPlayTimeSeconds = 987_654
+        };
+
+        store.Save(new[] { profile });
+        var loaded = Assert.Single(store.Load());
+
+        Assert.Equal("Тесты", loaded.Group);
+        Assert.True(loaded.Pinned);
+        Assert.True(loaded.Favorite);
+        Assert.Equal(played, loaded.LastPlayedUtc);
+        Assert.Equal(987_654, loaded.TotalPlayTimeSeconds);
+    }
+
+    [Fact]
+    public void Save_RejectsInvalidBuildGroupAndNegativePlaytime()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new BuildProfileStore(Path.Combine(temp.Path, "builds.json"));
+        var profile = new BuildProfile
+        {
+            Name = "Invalid",
+            MinecraftVersion = "1.21.1",
+            Loader = "fabric",
+            GameDirectory = Path.Combine(temp.Path, "instance"),
+            Group = "bad\nname"
+        };
+
+        Assert.Throws<ArgumentException>(() => store.Save(new[] { profile }));
+        profile.Group = "Valid";
+        profile.TotalPlayTimeSeconds = -1;
+        Assert.Throws<ArgumentOutOfRangeException>(() => store.Save(new[] { profile }));
     }
 
     [Fact]
