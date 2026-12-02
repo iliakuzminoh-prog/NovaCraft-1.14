@@ -43,6 +43,12 @@ internal sealed class MinecraftSkinPreviewControl : Control
         Invalidate();
     }
 
+    public void SetSlim(bool useSlimArms)
+    {
+        slim = useSlimArms;
+        Invalidate();
+    }
+
     public void ClearSkin()
     {
         var old = skin;
@@ -254,7 +260,9 @@ internal sealed class MinecraftSkinPreviewControl : Control
             source.Right > image.Width || source.Bottom > image.Height)
             return Color.FromArgb(75, 89, 113);
 
-        using var bitmap = image as Bitmap ?? new Bitmap(image);
+        var existingBitmap = image as Bitmap;
+        using var ownedBitmap = existingBitmap is null ? new Bitmap(image) : null;
+        var bitmap = existingBitmap ?? ownedBitmap!;
         long r = 0, g = 0, b = 0, count = 0;
         var stepX = Math.Max(1, source.Width / 4);
         var stepY = Math.Max(1, source.Height / 4);
