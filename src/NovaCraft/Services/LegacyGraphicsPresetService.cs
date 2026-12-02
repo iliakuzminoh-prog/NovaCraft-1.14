@@ -132,7 +132,7 @@ public static class LegacyGraphicsPresetService
 
         var match = Regex.Match(
             versionId,
-            @"^1\.(?<minor>\d+)(?:\.(?<patch>\d+))?",
+            @"^(?:1\.(?<minor>\d+)(?:\.(?<patch>\d+))?|(?<year>2[6-9])\.(?<yearDrop>\d+))",
             RegexOptions.CultureInvariant);
 
         if (!match.Success)
@@ -141,10 +141,17 @@ public static class LegacyGraphicsPresetService
             return settings;
         }
 
-        var minor = int.Parse(match.Groups["minor"].Value, System.Globalization.CultureInfo.InvariantCulture);
-        var patch = match.Groups["patch"].Success
-            ? int.Parse(match.Groups["patch"].Value, System.Globalization.CultureInfo.InvariantCulture)
-            : 0;
+        // Mojang switched Java Edition to year-based versioning in 2026.
+        // 26.x keeps the modern video-options schema introduced by late 1.21.x.
+        var yearVersion = match.Groups["year"].Success;
+        var minor = yearVersion
+            ? 21
+            : int.Parse(match.Groups["minor"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var patch = yearVersion
+            ? 11
+            : match.Groups["patch"].Success
+                ? int.Parse(match.Groups["patch"].Value, System.Globalization.CultureInfo.InvariantCulture)
+                : 0;
 
         settings[minor < 7 ? "viewDistance" : "renderDistance"] = "6";
 
