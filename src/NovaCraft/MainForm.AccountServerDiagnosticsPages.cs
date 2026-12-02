@@ -168,56 +168,132 @@ TabPage AccountPage()
         profileCard.Controls.AddRange(new Control[] { profileList, profileName, addProfile, renameProfile, deleteProfile, uuidLabel });
         p.Controls.Add(profileCard);
 
-        var skinCard = ModernCard(860, 305, "ЛОКАЛЬНЫЙ СКИН", Color.FromArgb(22, 25, 39));
+        var appRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NovaCraft");
+        var skinLibraryStore = new SkinLibraryStore(appRoot);
+        List<SkinLibraryEntry> libraryEntries = new();
+
+        var skinCard = ModernCard(860, 305, "СКИН ПРОФИЛЯ · JAVA EDITION", Color.FromArgb(22, 25, 39));
         skinCard.Location = new Point(24, 320);
         skinCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        var preview = new PictureBox { Location = new Point(18, 48), Size = new Size(220, 220), BackColor = Color.FromArgb(15,18,29), SizeMode = PictureBoxSizeMode.Zoom };
-        var skinStatus = new Label { Location = new Point(260, 55), Size = new Size(560, 70), ForeColor = Color.FromArgb(175,185,205), Text = "Выбери PNG. NovaCraft сохранит его в формате LocalSkin, который может использовать CustomSkinLoader." };
-        var choose = ModernButton("Выбрать PNG…", 160, 40); choose.Location = new Point(260, 140);
-        var bridge = ModernButton("Установить Skin Bridge", 210, 40); bridge.Location = new Point(430, 140);
-        var model = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(260, 195), Width = 190, Height = 36 };
-        model.Items.AddRange(new object[] { "Classic · 4px", "Slim · 3px" }); model.SelectedIndex = 0;
-        var openFolder = ModernButton("Открыть папку скинов", 190, 38); openFolder.Location = new Point(260, 240);
 
-        void ClearPreview()
+        var preview = new MinecraftSkinPreviewControl
         {
-            var old = preview.Image;
-            preview.Image = null;
-            old?.Dispose();
-        }
+            Location = new Point(18, 42),
+            Size = new Size(220, 245),
+            AccessibleName = "Интерактивный 3D-просмотр скина Minecraft"
+        };
+        var skinStatus = new Label
+        {
+            Location = new Point(260, 48),
+            Size = new Size(560, 48),
+            ForeColor = Color.FromArgb(175, 185, 205),
+            Text = "Скин можно скачать по публичному Java-нику Mojang или импортировать PNG 64×64 / 64×32."
+        };
+        var skinLookupName = new TextBox
+        {
+            PlaceholderText = "Публичный Java-ник, например Steve",
+            Location = new Point(260, 106),
+            Width = 350,
+            Height = 34
+        };
+        var downloadByNick = ModernButton("Скачать по нику", 180, 36);
+        downloadByNick.Location = new Point(620, 104);
+        var choose = ModernButton("Импорт PNG…", 160, 38);
+        choose.Location = new Point(260, 158);
+        var bridge = ModernButton("Установить Skin Bridge", 210, 38);
+        bridge.Location = new Point(430, 158);
+        var model = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(260, 215),
+            Width = 190,
+            Height = 36
+        };
+        model.Items.AddRange(new object[] { "Classic · 4px", "Slim · 3px" });
+        model.SelectedIndex = 0;
+        var openFolder = ModernButton("Папка Skin Bridge", 190, 36);
+        openFolder.Location = new Point(470, 213);
+
+        void ClearPreview() => preview.ClearSkin();
 
         void LoadPreview(string path)
         {
             var info = new FileInfo(path);
-            if (!info.Exists || info.Length is < 1 or > 8_000_000)
-                throw new InvalidDataException("Файл скина отсутствует или превышает 8 МБ.");
+            if (!info.Exists || info.Length is < 1 or > 2_000_000)
+                throw new InvalidDataException("Файл скина отсутствует или превышает 2 МБ.");
 
-            using var stream = new FileStream(
-                path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using var image = Image.FromStream(stream, false, true);
-            if (!((image.Width == 64 && image.Height == 64) ||
-                  (image.Width == 64 && image.Height == 32)))
-                throw new InvalidDataException("Сохранённый скин имеет неверный размер. Нужен PNG 64×64 или 64×32.");
-
-            var copy = new Bitmap(image);
-            var old = preview.Image;
-            preview.Image = copy;
-            old?.Dispose();
+            var bytes = File.ReadAllBytes(path);
+            MinecraftSkinService.ValidateSkinPng(bytes);
+            using var stream = new MemoryStream(bytes, writable: false);
+            using var image = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: true);
+            preview.SetSkin(image, model.SelectedIndex == 1);
         }
-
-        preview.Disposed += (_, _) =>
-        {
-            preview.Image?.Dispose();
-            preview.Image = null;
-        };
 
         string GetSkinDestination(OfflineProfile profile)
         {
-            var folder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "NovaCraft", "skins");
+            var folder = Path.Combine(appRoot, "skins");
             Directory.CreateDirectory(folder);
             return Path.Combine(folder, profile.Id + ".png");
+        }
+
+        void RefreshSkinLibrary()
+        {
+            libraryEntries = skinLibraryStore.Load().ToList();
+            libraryList.Items.Clear();
+            foreach (var entry in libraryEntries)
+            {
+                var source = string.IsNullOrWhiteSpace(entry.SourceUsername)
+                    ? "локальный"
+                    : entry.SourceUsername;
+                libraryList.Items.Add(entry.Name + "  ·  " + (entry.Slim ? "Slim" : "Classic") + "  ·  " + source);
+            }
+
+            libraryCount.Text = libraryEntries.Count + " / 500";
+            var selected = libraryEntries.FindIndex(entry =>
+                profileList.SelectedIndex >= 0 &&
+                string.Equals(
+                    entry.Sha256,
+                    HashFileOrEmpty(settings.OfflineProfiles[profileList.SelectedIndex].SkinPath),
+                    StringComparison.OrdinalIgnoreCase));
+            libraryList.SelectedIndex = selected;
+            applyLibrarySkin.Enabled = libraryEntries.Count > 0;
+            deleteLibrarySkin.Enabled = libraryEntries.Count > 0;
+        }
+
+        static string HashFileOrEmpty(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                return string.Empty;
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return string.Empty;
+            }
+        }
+
+        void SaveCurrentSkinToLibrary()
+        {
+            if (profileList.SelectedIndex < 0)
+                return;
+            var profile = settings.OfflineProfiles[profileList.SelectedIndex];
+            if (string.IsNullOrWhiteSpace(profile.SkinPath) || !File.Exists(profile.SkinPath))
+            {
+                MessageBox.Show(this, "Сначала скачай скин или импортируй PNG для выбранного профиля.",
+                    "Библиотека скинов", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            var label = profile.Username + " · " + DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+            var entry = skinLibraryStore.Add(profile.SkinPath, label, profile.Slim, profile.Username);
+            RefreshSkinLibrary();
+            skinStatus.Text = "Скин добавлен в библиотеку: " + entry.Name;
+            status.Text = "Библиотека скинов обновлена";
         }
 
         EnsureProfiles();
@@ -226,35 +302,107 @@ TabPage AccountPage()
         choose.Click += (_, _) =>
         {
             if (profileList.SelectedIndex < 0) return;
-            using var dialog = new OpenFileDialog { Title = "Выбери PNG-скин Minecraft", Filter = "Minecraft skin (*.png)|*.png", CheckFileExists = true };
+            using var dialog = new OpenFileDialog
+            {
+                Title = "Выбери PNG-скин Minecraft Java",
+                Filter = "Minecraft skin (*.png)|*.png",
+                CheckFileExists = true,
+                Multiselect = false
+            };
             if (dialog.ShowDialog() != DialogResult.OK) return;
+
             try
             {
                 var profile = settings.OfflineProfiles[profileList.SelectedIndex];
-                var info = new FileInfo(dialog.FileName);
-                if (info.Length is < 1 or > 8_000_000) throw new InvalidDataException("PNG должен занимать от 1 байта до 8 МБ.");
-                using var stream = File.OpenRead(dialog.FileName);
-                using var image = Image.FromStream(stream, false, true);
-                if (!((image.Width == 64 && image.Height == 64) || (image.Width == 64 && image.Height == 32)))
-                    throw new InvalidDataException("Для Java Edition нужен PNG 64×64 или 64×32.");
+                var bytes = File.ReadAllBytes(dialog.FileName);
+                MinecraftSkinService.ValidateSkinPng(bytes);
                 var destination = GetSkinDestination(profile);
-                File.Copy(dialog.FileName, destination, true);
+                MinecraftSkinService.SavePngAtomically(bytes, destination);
+
                 profile.SkinPath = destination;
                 profile.Slim = model.SelectedIndex == 1;
                 settings.ActiveProfileId = profile.Id;
                 settings.Username = profile.Username;
                 SettingsService.Save(settings);
                 LoadPreview(destination);
-                skinStatus.Text = "Скин установлен для «" + profile.Username + "». Путь: " + destination;
+                RefreshSkinLibrary();
+                skinStatus.Text = "PNG установлен для «" + profile.Username + "». " +
+                                  (profile.Slim ? "Модель Slim." : "Модель Classic.");
                 status.Text = "Локальный скин сохранён";
             }
-            catch (Exception ex) { Fail("Не удалось установить локальный скин", ex); }
+            catch (Exception ex)
+            {
+                Fail("Не удалось импортировать скин", ex);
+            }
+        };
+
+        downloadByNick.Click += async (_, _) =>
+        {
+            if (profileList.SelectedIndex < 0)
+                return;
+            var requestedName = skinLookupName.Text.Trim();
+            if (!MinecraftSkinService.IsValidUsername(requestedName))
+            {
+                MessageBox.Show(
+                    this,
+                    "Введи Java-ник из 3–16 латинских букв, цифр или подчёркиваний.",
+                    "Поиск скина",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
+
+            downloadByNick.Enabled = false;
+            choose.Enabled = false;
+            try
+            {
+                skinStatus.Text = "Запрашиваю публичный профиль Mojang…";
+                var downloaded = await MinecraftSkinService.DownloadByUsernameAsync(http, requestedName);
+                var profile = settings.OfflineProfiles[profileList.SelectedIndex];
+                var destination = GetSkinDestination(profile);
+
+                MinecraftSkinService.SavePngAtomically(downloaded.PngBytes, destination);
+                profile.SkinPath = destination;
+                profile.Slim = downloaded.Slim;
+                settings.ActiveProfileId = profile.Id;
+                settings.Username = profile.Username;
+                SettingsService.Save(settings);
+
+                model.SelectedIndex = downloaded.Slim ? 1 : 0;
+                LoadPreview(destination);
+                var libraryName = downloaded.ProfileName + " · Mojang";
+                skinLibraryStore.Add(downloaded.PngBytes, libraryName, downloaded.Slim, downloaded.ProfileName);
+                RefreshSkinLibrary();
+
+                skinStatus.Text = "Скин публичного профиля «" + downloaded.ProfileName +
+                                  "» скачан и привязан к «" + profile.Username + "». " +
+                                  (downloaded.Slim ? "Модель Slim · 3px." : "Модель Classic · 4px.");
+                status.Text = "Скин получен с официального Texture Server";
+            }
+            catch (KeyNotFoundException ex)
+            {
+                skinStatus.Text = ex.Message;
+                MessageBox.Show(this, ex.Message, "Публичный скин не найден",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                skinStatus.Text = "Не удалось скачать скин: " + ex.Message;
+                Fail("Не удалось скачать публичный скин", ex);
+            }
+            finally
+            {
+                downloadByNick.Enabled = true;
+                choose.Enabled = true;
+            }
         };
 
         model.SelectedIndexChanged += (_, _) =>
         {
             if (profileList.SelectedIndex < 0) return;
-            settings.OfflineProfiles[profileList.SelectedIndex].Slim = model.SelectedIndex == 1;
+            var profile = settings.OfflineProfiles[profileList.SelectedIndex];
+            profile.Slim = model.SelectedIndex == 1;
+            preview.SetSlim(profile.Slim);
             SettingsService.Save(settings);
         };
 
@@ -271,7 +419,7 @@ TabPage AccountPage()
             }
             catch (Exception ex)
             {
-                Fail("Не удалось открыть папку скинов", ex);
+                Fail("Не удалось открыть папку Skin Bridge", ex);
             }
         };
 
@@ -279,13 +427,14 @@ TabPage AccountPage()
         {
             if (profileList.SelectedIndex < 0) return;
             var profile = settings.OfflineProfiles[profileList.SelectedIndex];
+            skinLookupName.Text = profile.Username;
             model.SelectedIndex = profile.Slim ? 1 : 0;
             if (!string.IsNullOrWhiteSpace(profile.SkinPath) && File.Exists(profile.SkinPath))
             {
                 try
                 {
                     LoadPreview(profile.SkinPath);
-                    skinStatus.Text = "Локальный скин загружен для «" + profile.Username + "».";
+                    skinStatus.Text = "Скин загружен для «" + profile.Username + "». Перетащи модель, чтобы повернуть.";
                 }
                 catch (Exception ex)
                 {
@@ -297,21 +446,151 @@ TabPage AccountPage()
             {
                 ClearPreview();
                 skinStatus.Text = string.IsNullOrWhiteSpace(profile.SkinPath)
-                    ? "Для этого профиля локальный скин ещё не выбран."
+                    ? "Для этого профиля скин ещё не выбран. Можно скачать его по нику или импортировать PNG."
                     : "Файл скина не найден. Выбери PNG заново.";
+            }
+
+            try { RefreshSkinLibrary(); }
+            catch (Exception ex)
+            {
+                libraryEntries.Clear();
+                libraryList.Items.Clear();
+                libraryCount.Text = "Ошибка";
+                skinStatus.Text += Environment.NewLine + "Библиотека: " + ex.Message;
             }
         };
 
-        p.Controls.Add(skinCard);
-        skinCard.Controls.AddRange(new Control[] { preview, skinStatus, choose, bridge, model, openFolder });
+        var libraryCard = ModernCard(860, 210, "БИБЛИОТЕКА СКИНОВ", Color.FromArgb(22, 25, 39));
+        libraryCard.Location = new Point(24, 645);
+        libraryCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        var libraryList = new ListBox
+        {
+            Location = new Point(18, 48),
+            Size = new Size(360, 140),
+            BackColor = Color.FromArgb(16, 21, 33),
+            ForeColor = Color.White,
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Segoe UI", 9f),
+            IntegralHeight = false
+        };
+        var libraryCount = new Label
+        {
+            Text = "0 / 500",
+            AutoSize = true,
+            Location = new Point(18, 190),
+            ForeColor = Color.FromArgb(145, 164, 194),
+            Font = new Font("Segoe UI", 8f)
+        };
+        var saveLibrarySkin = ModernButton("Сохранить текущий", 185, 36);
+        saveLibrarySkin.Location = new Point(400, 48);
+        var applyLibrarySkin = ModernButton("Применить к профилю", 205, 36);
+        applyLibrarySkin.Location = new Point(400, 94);
+        var deleteLibrarySkin = ModernButton("Удалить из библиотеки", 205, 36);
+        deleteLibrarySkin.Location = new Point(400, 140);
+        deleteLibrarySkin.BackColor = Color.FromArgb(42, 46, 62);
+
+        saveLibrarySkin.Click += (_, _) =>
+        {
+            try { SaveCurrentSkinToLibrary(); }
+            catch (Exception ex) { Fail("Не удалось сохранить скин в библиотеку", ex); }
+        };
+
+        applyLibrarySkin.Click += (_, _) =>
+        {
+            if (profileList.SelectedIndex < 0 ||
+                libraryList.SelectedIndex < 0 ||
+                libraryList.SelectedIndex >= libraryEntries.Count)
+                return;
+
+            try
+            {
+                var profile = settings.OfflineProfiles[profileList.SelectedIndex];
+                var entry = libraryEntries[libraryList.SelectedIndex];
+                var destination = GetSkinDestination(profile);
+                var applied = skinLibraryStore.Apply(entry.Id, destination);
+                profile.SkinPath = destination;
+                profile.Slim = applied.Slim;
+                settings.ActiveProfileId = profile.Id;
+                settings.Username = profile.Username;
+                SettingsService.Save(settings);
+                model.SelectedIndex = applied.Slim ? 1 : 0;
+                LoadPreview(destination);
+                skinStatus.Text = "Применён скин «" + applied.Name + "» к профилю «" + profile.Username + "».";
+                status.Text = "Скин из библиотеки применён";
+                RefreshSkinLibrary();
+            }
+            catch (Exception ex) { Fail("Не удалось применить скин из библиотеки", ex); }
+        };
+
+        deleteLibrarySkin.Click += (_, _) =>
+        {
+            if (libraryList.SelectedIndex < 0 || libraryList.SelectedIndex >= libraryEntries.Count)
+                return;
+            var entry = libraryEntries[libraryList.SelectedIndex];
+            if (MessageBox.Show(
+                    this,
+                    "Удалить «" + entry.Name + "» из библиотеки? Активные копии скина в профилях останутся.",
+                    "Удаление скина",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
+            try
+            {
+                skinLibraryStore.Delete(entry.Id);
+                RefreshSkinLibrary();
+                skinStatus.Text = "Скин удалён из библиотеки. Активные копии профилей не затронуты.";
+            }
+            catch (Exception ex) { Fail("Не удалось удалить скин из библиотеки", ex); }
+        };
+
+        libraryList.SelectedIndexChanged += (_, _) =>
+        {
+            applyLibrarySkin.Enabled = libraryList.SelectedIndex >= 0;
+            deleteLibrarySkin.Enabled = libraryList.SelectedIndex >= 0;
+        };
 
         var info = new Label
         {
-            Text = "Важно: сам Minecraft Java не умеет показывать произвольный локальный PNG в обычном offline-профиле. Поэтому NovaCraft использует официальный для этой задачи механизм CustomSkinLoader: он читает LocalSkin/<USERNAME>.png. Другие игроки увидят такой скин только если их клиент тоже поддерживает этот механизм.",
-            AutoSize = false, Size = new Size(850, 90), Location = new Point(24, 645),
+            Text = "Публичные скины скачиваются по нику через Mojang Session Server и textures.minecraft.net. Для показа локального PNG в игре нужен CustomSkinLoader в конкретной сборке. Другие игроки увидят этот локальный скин только при поддержке CustomSkinLoader на их стороне. Загрузка скина по нику не меняет скин владельца аккаунта.",
+            AutoSize = false,
+            Size = new Size(850, 72),
+            Location = new Point(24, 870),
             ForeColor = Color.FromArgb(145, 155, 178)
         };
+
+        skinCard.Controls.AddRange(new Control[]
+        {
+            preview, skinStatus, skinLookupName, downloadByNick,
+            choose, bridge, model, openFolder
+        });
+        libraryCard.Controls.AddRange(new Control[]
+        {
+            libraryList, libraryCount, saveLibrarySkin, applyLibrarySkin, deleteLibrarySkin
+        });
+        p.Controls.Add(skinCard);
+        p.Controls.Add(libraryCard);
         p.Controls.Add(info);
+
+        profileList.SelectedIndex = settings.OfflineProfiles.FindIndex(profile =>
+            string.Equals(profile.Id, settings.ActiveProfileId, StringComparison.OrdinalIgnoreCase));
+        if (profileList.SelectedIndex >= 0)
+        {
+            var active = settings.OfflineProfiles[profileList.SelectedIndex];
+            skinLookupName.Text = active.Username;
+            model.SelectedIndex = active.Slim ? 1 : 0;
+            if (!string.IsNullOrWhiteSpace(active.SkinPath) && File.Exists(active.SkinPath))
+            {
+                try { LoadPreview(active.SkinPath); }
+                catch (Exception ex) { skinStatus.Text = "Не удалось открыть скин профиля: " + ex.Message; }
+            }
+        }
+        try { RefreshSkinLibrary(); }
+        catch (Exception ex)
+        {
+            libraryCount.Text = "Ошибка";
+            skinStatus.Text = "Не удалось прочитать библиотеку скинов: " + ex.Message;
+        }
 
         void LayoutAccountCards()
         {
@@ -319,6 +598,7 @@ TabPage AccountPage()
             pageHeader.Width = width;
             profileCard.Width = width;
             skinCard.Width = width;
+            libraryCard.Width = width;
 
             var cardWidth = profileCard.ClientSize.Width;
             var actionX = cardWidth - 138;
@@ -333,8 +613,24 @@ TabPage AccountPage()
             renameProfile.Location = new Point(actionX, 91);
             deleteProfile.Location = new Point(actionX, 135);
 
-            skinStatus.SetBounds(260, 55, Math.Max(180, skinCard.ClientSize.Width - 290), 70);
-            info.SetBounds(24, 645, Math.Max(520, width - 48), 90);
+            var skinWidth = skinCard.ClientSize.Width;
+            preview.SetBounds(18, 42, 220, 245);
+            skinStatus.SetBounds(260, 48, Math.Max(180, skinWidth - 282), 48);
+            skinLookupName.SetBounds(260, 106, Math.Max(170, skinWidth - 470), 34);
+            downloadByNick.Location = new Point(skinWidth - 198, 104);
+            choose.Location = new Point(260, 158);
+            bridge.Location = new Point(430, 158);
+            model.SetBounds(260, 215, 190, 34);
+            openFolder.Location = new Point(470, 213);
+
+            var libraryWidth = libraryCard.ClientSize.Width;
+            var buttonX = Math.Max(390, libraryWidth - 238);
+            libraryList.SetBounds(18, 48, Math.Max(220, buttonX - 34), 135);
+            libraryCount.Location = new Point(18, 188);
+            saveLibrarySkin.Location = new Point(buttonX, 48);
+            applyLibrarySkin.Location = new Point(buttonX, 94);
+            deleteLibrarySkin.Location = new Point(buttonX, 140);
+            info.SetBounds(24, 870, Math.Max(520, width - 48), 72);
         }
 
         p.Resize += (_, _) => LayoutAccountCards();
