@@ -17,6 +17,12 @@ public sealed class BuildProfile
     public string Group { get; set; } = "";
     public DateTimeOffset? LastPlayedUtc { get; set; }
     public long TotalPlayTimeSeconds { get; set; }
+    public string JavaPathOverride { get; set; } = "";
+    public string ExtraJvmArguments { get; set; } = "";
+    public int ScreenWidth { get; set; } = 1280;
+    public int ScreenHeight { get; set; } = 720;
+    public bool FullScreen { get; set; }
+    public bool RuntimeSettingsInitialized { get; set; }
 
     [JsonIgnore]
     public string DisplayLoader => Loader switch
