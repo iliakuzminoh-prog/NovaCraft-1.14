@@ -1227,7 +1227,7 @@ internal sealed partial class MainForm : Form
                     status.Text = "Проверяю " + recommendation.Name + " для Minecraft " + game + "…";
                     try
                     {
-                        var result = await ModrinthModInstallWorkflow.InstallAsync(
+                        var installResult = await ModrinthModInstallWorkflow.InstallAsync(
                             this,
                             http,
                             recommendation.ProjectId,
@@ -1238,10 +1238,10 @@ internal sealed partial class MainForm : Form
                             message => status.Text = message,
                             message => WriteLog(message));
 
-                        installedFiles += result.InstalledFiles;
-                        alreadyInstalled += result.AlreadyInstalledFiles;
-                        if (!string.IsNullOrWhiteSpace(result.CleanupWarning))
-                            failures.Add(recommendation.Name + ": " + result.CleanupWarning);
+                        installedFiles += installResult.InstalledFiles;
+                        alreadyInstalled += installResult.AlreadyInstalledFiles;
+                        if (!string.IsNullOrWhiteSpace(installResult.CleanupWarning))
+                            failures.Add(recommendation.Name + ": " + installResult.CleanupWarning);
                     }
                     catch (OperationCanceledException)
                     {
