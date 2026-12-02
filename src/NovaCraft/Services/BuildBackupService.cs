@@ -140,11 +140,14 @@ public static class BuildBackupService
                         throw new IOException("Файл изменился во время подготовки резервной копии: " + source.ArchivePath);
 
                     var entry = archive.CreateEntry(source.ArchivePath, CompressionLevel.Optimal);
-                    entry.LastWriteTime = new DateTimeOffset(
-                        Math.Clamp(currentInfo.LastWriteTimeUtc.Ticks,
-                            DateTimeOffset.MinValue.Ticks,
-                            DateTimeOffset.MaxValue.Ticks),
-                        TimeSpan.Zero);
+                    var fileTimestamp = new DateTimeOffset(currentInfo.LastWriteTimeUtc, TimeSpan.Zero);
+                    var zipMinimum = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+                    var zipMaximum = new DateTimeOffset(2107, 12, 31, 23, 59, 58, TimeSpan.Zero);
+                    entry.LastWriteTime = fileTimestamp < zipMinimum
+                        ? zipMinimum
+                        : fileTimestamp > zipMaximum
+                            ? zipMaximum
+                            : fileTimestamp;
 
                     using var entryStream = entry.Open();
                     await using var input = new FileStream(
@@ -589,8 +592,8 @@ public static class BuildBackupService
         long total = 0;
         foreach (var file in manifest.Files)
         {
-            if (file is null || file.Size < 0 || file.Sha256.Length != 64 ||
-                !file.Sha256.All(Uri.IsHexDigit))
+            if (file is null || file.Size < 0 || string.IsNullOrWhiteSpace(file.Sha256) ||
+                file.Sha256.Length != 64 || !file.Sha256.All(Uri.IsHexDigit))
                 throw new InvalidDataException("В манифесте найдена некорректная запись файла.");
 
             ValidateArchivePath(file.Path);
