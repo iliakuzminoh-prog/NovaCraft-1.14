@@ -1185,95 +1185,127 @@ internal sealed partial class MainForm : Form
             if (string.IsNullOrWhiteSpace(game))
                 throw new InvalidOperationException("Сначала выбери версию Minecraft.");
 
-            var loader = settings.ModLoader;
-            var (projectId, projectName, slug) = PerformanceModCatalog.ForLoader(loader);
+            var loader = settings.ModLoader?.Trim().ToLowerInvariant() ?? "";
             ResolveActiveInstance();
+            var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
 
             var hardware = HardwareDiagnosticsService.Detect();
             var compatibilityIssue = HardwareDiagnosticsService.GetModernRendererCompatibilityIssue(hardware);
             if (compatibilityIssue is not null)
-                throw new NotSupportedException(
-                    projectName + " не будет установлен: " + compatibilityIssue);
+            {
+                var recommendations = PerformanceModCatalog.ForLegacyOpenGl(loader);
+                var preview = string.Join(
+                    Environment.NewLine,
+                    recommendations.Select(item => "• " + item.Name + " — " + item.Benefit));
 
-            var gameFilter = Uri.EscapeDataString(JsonSerializer.Serialize(new[] { game }));
-            var loaderFilter = Uri.EscapeDataString(JsonSerializer.Serialize(new[] { loader }));
-            var endpoint = $"https://api.modrinth.com/v2/project/{projectId}/version?game_versions={gameFilter}&loaders={loaderFilter}&include_changelog=false";
+                var approval = MessageBox.Show(
+                    this,
+                    "NovaCraft не будет устанавливать Sodium или Embeddium на неподтверждённой графике.\n\n" +
+                    compatibilityIssue + "\n\n" +
+                    "Вместо замены рендерера доступен набор более осторожных оптимизаций для старых видеокарт:\n" +
+                    preview + "\n\n" +
+                    "Каждый проект будет отдельно проверен Modrinth на точную версию Minecraft и загрузчик. " +
+                    "Устанавливаются только стабильные релизы с официального CDN и проверкой SHA-512. " +
+                    "Моды будут записаны в манифест NovaCraft и попадут в дальнейшую проверку обновлений.\n\n" +
+                    "Это может уменьшить задержки, расход памяти и лишнюю отрисовку, но не гарантирует прирост FPS, " +
+                    "особенно если упор именно в мощность видеокарты. Продолжить?",
+                    "Профиль старой видеокарты",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning);
+                if (approval != DialogResult.Yes)
+                    return;
 
-            SetBusy(true, "Ищу стабильную версию " + projectName + " для Minecraft " + game + "…");
-            var versions = JsonNode.Parse(await http.GetStringAsync(endpoint))?.AsArray();
-            var release = versions?.FirstOrDefault(x =>
-                string.Equals(x?["version_type"]?.ToString(), "release", StringComparison.OrdinalIgnoreCase));
+                var installedFiles = 0;
+                var alreadyInstalled = 0;
+                var failures = new List<string>();
+                var cancelled = false;
 
-            if (release is null)
-                throw new InvalidOperationException(
-                    projectName + " не имеет стабильной версии для Minecraft " + game +
-                    " и загрузчика " + loader + ". Несовместимый файл не будет установлен.");
+                foreach (var recommendation in recommendations)
+                {
+                    status.Text = "Проверяю " + recommendation.Name + " для Minecraft " + game + "…";
+                    try
+                    {
+                        var result = await ModrinthModInstallWorkflow.InstallAsync(
+                            this,
+                            http,
+                            recommendation.ProjectId,
+                            recommendation.Name,
+                            game,
+                            loader,
+                            modsDirectory,
+                            message => status.Text = message,
+                            message => WriteLog(message));
 
-            var file = release["files"]?.AsArray()?.FirstOrDefault(x => x?["primary"]?.GetValue<bool>() == true)
-                ?? release["files"]?.AsArray()?.FirstOrDefault()
-                ?? throw new InvalidDataException("Modrinth не вернул файл оптимизационного мода.");
+                        installedFiles += result.InstalledFiles;
+                        alreadyInstalled += result.AlreadyInstalledFiles;
+                        if (!string.IsNullOrWhiteSpace(result.CleanupWarning))
+                            failures.Add(recommendation.Name + ": " + result.CleanupWarning);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        cancelled = true;
+                        break;
+                    }
+                    catch (Exception installError)
+                    {
+                        failures.Add(recommendation.Name + ": " + installError.Message);
+                        WriteLog("Не удалось установить оптимизацию " + recommendation.Name + ": " + installError);
+                    }
+                }
 
-            var filename = Path.GetFileName(file["filename"]?.ToString() ?? "");
-            var download = file["url"]?.ToString() ?? "";
-            var hash = file["hashes"]?["sha512"]?.ToString();
+                var summary = "Новых файлов установлено: " + installedFiles +
+                    "\nУже присутствовали: " + alreadyInstalled;
+                if (cancelled)
+                    summary += "\nУстановка остановлена пользователем.";
+                if (failures.Count > 0)
+                    summary += "\n\nНе установлено или требуется внимание:\n" +
+                        string.Join(Environment.NewLine, failures.Take(10));
 
-            if (string.IsNullOrWhiteSpace(filename) ||
-                !filename.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Modrinth вернул некорректное имя JAR.");
-            if (!Uri.TryCreate(download, UriKind.Absolute, out var uri) ||
-                uri.Scheme != "https" ||
-                !string.Equals(uri.Host, "cdn.modrinth.com", StringComparison.OrdinalIgnoreCase))
-                throw new SecurityException("Загрузка разрешена только с официального HTTPS CDN Modrinth.");
-            if (string.IsNullOrWhiteSpace(hash) || hash.Length != 128 || !hash.All(Uri.IsHexDigit))
-                throw new InvalidDataException("У файла отсутствует корректный SHA-512.");
+                status.Text = cancelled
+                    ? "Установка набора оптимизаций остановлена."
+                    : "Проверка набора оптимизаций завершена.";
+                MessageBox.Show(
+                    this,
+                    summary,
+                    "Результат оптимизаций",
+                    MessageBoxButtons.OK,
+                    failures.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+                return;
+            }
 
-            var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
-            Directory.CreateDirectory(modsDirectory);
-
-            var sameMod = Directory.EnumerateFiles(modsDirectory, "*.jar")
-                .FirstOrDefault(path => Path.GetFileName(path).Contains(slug, StringComparison.OrdinalIgnoreCase));
-            if (sameMod is not null)
-                throw new IOException(
-                    projectName + " уже найден в папке mods: " + Path.GetFileName(sameMod) +
-                    ". Чтобы не создавать конфликт версий, автоматическая замена отключена.");
-
-            var versionName = release["version_number"]?.ToString() ?? "стабильная версия";
-            var approval = MessageBox.Show(
-                "Мод: " + projectName + "\nВерсия: " + versionName +
-                "\nMinecraft: " + game + "\nЗагрузчик: " + loader +
-                "\nПапка: " + modsDirectory +
-                "\nИсточник: Modrinth CDN\nПроверка: SHA-512." +
-                "\n\nВажно: старые видеокарты могут не поддерживаться Sodium. Для AMD Radeon HD 6900 Series совместимость не гарантируется." +
-                "\n\nУстановить мод?",
-                "FPS-мод NovaCraft",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning);
-            if (approval != DialogResult.Yes) return;
-
-            SetBusy(true, "Загружаю и проверяю " + projectName + "…");
-            var installedPath = await DownloadService.DownloadVerifiedAsync(
+            var (projectId, projectName, _) = PerformanceModCatalog.ForLoader(loader);
+            SetBusy(true, "Проверяю стабильную версию " + projectName + " в Modrinth…");
+            var result = await ModrinthModInstallWorkflow.InstallAsync(
+                this,
                 http,
-                uri,
-                hash,
+                projectId,
+                projectName,
+                game,
+                loader,
                 modsDirectory,
-                filename,
-                new[] { ".jar" },
-                200L * 1024 * 1024,
-                null,
-                CancellationToken.None,
-                _ => true);
+                message => status.Text = message,
+                message => WriteLog(message));
 
-            WriteLog("Установлен FPS-мод " + projectName + ": " + installedPath);
-            status.Text = projectName + " установлен. Он будет загружен при следующем запуске Minecraft.";
+            status.Text = result.InstalledFiles > 0
+                ? projectName + " установлен и добавлен в список обновлений."
+                : projectName + " уже установлен.";
             MessageBox.Show(
-                projectName + " установлен и проверен по SHA-512.\n\nМод включится при следующем запуске Minecraft.",
-                "NovaCraft",
+                this,
+                "Новых файлов: " + result.InstalledFiles +
+                "\nУже присутствовали: " + result.AlreadyInstalledFiles +
+                "\n\nФайлы проверены по SHA-512 и записаны в манифест NovaCraft. " +
+                "Их можно обновлять через раздел «Проверить обновления».",
+                "Результат установки",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
         }
+        catch (OperationCanceledException)
+        {
+            status.Text = "Установка оптимизации отменена; незавершённые файлы очищены.";
+        }
         catch (Exception ex)
         {
-            Fail("Не удалось установить FPS-мод", ex);
+            Fail("Не удалось установить оптимизации производительности", ex);
         }
         finally
         {
@@ -1281,11 +1313,7 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    
-
-    
-
-    async Task<string> QueryMinecraftServerAsync(string host, int port)
+        async Task<string> QueryMinecraftServerAsync(string host, int port)
     {
         using var tcp = new System.Net.Sockets.TcpClient();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
