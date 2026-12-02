@@ -166,7 +166,7 @@ internal sealed class ModrinthUpdateSelectionDialog : Form
         grid.Columns.Add(new DataGridViewTextBoxColumn
         {
             Name = "Project",
-            HeaderText = "Проект",
+            HeaderText = "Установленный мод",
             FillWeight = 21,
             MinimumWidth = 130,
             ReadOnly = true,
@@ -213,9 +213,12 @@ internal sealed class ModrinthUpdateSelectionDialog : Form
         {
             var update = plan.Update;
             var requiredCount = plan.Resolution.RequiredFiles.Count(file => file.InstalledAsDependency);
+            var readableName = Path.GetFileNameWithoutExtension(update.CurrentFileName);
+            if (string.IsNullOrWhiteSpace(readableName))
+                readableName = update.ProjectId;
             var rowIndex = grid.Rows.Add(
                 true,
-                update.ProjectId,
+                readableName,
                 update.CurrentVersionNumber + "  →  " + update.NewVersionNumber,
                 update.NewFileName,
                 requiredCount,
@@ -372,9 +375,10 @@ internal sealed class ModrinthUpdateSelectionDialog : Form
 
         var update = plan.Update;
         var text = new StringBuilder();
-        text.AppendLine(update.ProjectId);
+        text.AppendLine("Modrinth project ID: " + update.ProjectId);
         text.AppendLine(update.CurrentVersionNumber + "  →  " + update.NewVersionNumber);
-        text.AppendLine("Файл: " + update.NewFileName);
+        text.AppendLine("Текущий файл: " + update.CurrentFileName);
+        text.AppendLine("Новый файл: " + update.NewFileName);
         text.AppendLine();
         text.AppendLine("CHANGELOG");
         text.AppendLine(string.IsNullOrWhiteSpace(update.Changelog)
