@@ -238,7 +238,8 @@ public sealed class SkinLibraryStore
             !string.Equals(entry.FileName, entry.Id + ".png", StringComparison.OrdinalIgnoreCase) ||
             string.IsNullOrWhiteSpace(entry.Name) || entry.Name.Length > 64 ||
             entry.Name.Any(char.IsControl) ||
-            entry.SourceUsername.Length > 16 ||
+            (entry.SourceUsername?.Length ?? 0) > 16 ||
+            string.IsNullOrWhiteSpace(entry.Sha256) ||
             entry.Sha256.Length != 64 ||
             !entry.Sha256.All(Uri.IsHexDigit))
             throw new InvalidDataException("В библиотеке скинов найдена недопустимая запись.");
