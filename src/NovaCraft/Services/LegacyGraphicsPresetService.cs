@@ -29,8 +29,10 @@ public static class LegacyGraphicsPresetService
 
         var optionsPath = Path.Combine(root, "options.txt");
         var backupPath = optionsPath + BackupSuffix;
+        var absentMarkerPath = optionsPath + ".novacraft-absent";
         RejectReparsePoint(optionsPath, "options.txt");
         RejectReparsePoint(backupPath, "резервная копия options.txt");
+        RejectReparsePoint(absentMarkerPath, "маркер отсутствовавшего options.txt");
         var existed = File.Exists(optionsPath);
         string original = string.Empty;
 
@@ -85,10 +87,17 @@ public static class LegacyGraphicsPresetService
             updated += newline;
 
         var backupCreated = false;
-        if (existed && !File.Exists(backupPath))
+        if (existed && !File.Exists(backupPath) && !File.Exists(absentMarkerPath))
         {
             File.Copy(optionsPath, backupPath, overwrite: false);
             backupCreated = true;
+        }
+        else if (!existed && !File.Exists(backupPath) && !File.Exists(absentMarkerPath))
+        {
+            using var marker = new FileStream(
+                absentMarkerPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            var markerBytes = Encoding.UTF8.GetBytes("NovaCraft: options.txt did not exist before the first preset application.");
+            marker.Write(markerBytes, 0, markerBytes.Length);
         }
 
         WriteAtomically(optionsPath, updated);
@@ -112,18 +121,30 @@ public static class LegacyGraphicsPresetService
 
         var optionsPath = Path.Combine(root, "options.txt");
         var backupPath = optionsPath + BackupSuffix;
+        var absentMarkerPath = optionsPath + ".novacraft-absent";
         RejectReparsePoint(optionsPath, "options.txt");
         RejectReparsePoint(backupPath, "резервная копия options.txt");
-        if (!File.Exists(backupPath))
-            return false;
+        RejectReparsePoint(absentMarkerPath, "маркер отсутствовавшего options.txt");
 
-        var info = new FileInfo(backupPath);
-        if (info.Length > MaximumOptionsBytes)
-            throw new InvalidDataException("Резервная копия options.txt больше 2 МБ; восстановление отменено.");
+        if (File.Exists(backupPath))
+        {
+            var info = new FileInfo(backupPath);
+            if (info.Length > MaximumOptionsBytes)
+                throw new InvalidDataException("Резервная копия options.txt больше 2 МБ; восстановление отменено.");
 
-        var original = File.ReadAllText(backupPath, new UTF8Encoding(false, true));
-        WriteAtomically(optionsPath, original);
-        return true;
+            var original = File.ReadAllText(backupPath, new UTF8Encoding(false, true));
+            WriteAtomically(optionsPath, original);
+            return true;
+        }
+
+        if (File.Exists(absentMarkerPath))
+        {
+            if (File.Exists(optionsPath))
+                File.Delete(optionsPath);
+            return true;
+        }
+
+        return false;
     }
 
     private static Dictionary<string, string> BuildSettings(string versionId)
