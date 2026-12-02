@@ -196,7 +196,7 @@ internal sealed partial class MainForm
             var p = new TabPage("Производительность") { BackColor = Color.FromArgb(13,15,25), Padding = new Padding(24), AutoScroll = true };
             var pageHeader = CreatePremiumPageHeader(
                 "Производительность",
-                "Профили Java и проверка оборудования без рискованных изменений Windows.",
+                "Профили Java, проверка оборудования и обратимый графический профиль для старых видеокарт.",
                 "performance");
             pageHeader.Location = new Point(24, 12);
             pageHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -276,6 +276,105 @@ internal sealed partial class MainForm
             installMod.Click += async (_, _) => await InstallPerformanceModAsync();
             safe.Controls.Add(installMod);
     
+
+            var graphicsCard = ModernCard(841, 184, "LEGACY OPENGL · ГРАФИКА", Color.FromArgb(25, 29, 45));
+            graphicsCard.Location = new Point(24, 735);
+            graphicsCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            var graphicsDescription = new Label
+            {
+                Text = "Для старых видеокарт: 6 чанков прорисовки, минимум частиц, быстрые эффекты, отключённые тени и меньшая дальность симуляции. Меняется только options.txt; миры, моды, серверный список и драйверы не затрагиваются. Закрой Minecraft перед применением.",
+                AutoSize = false,
+                Size = new Size(800, 58),
+                ForeColor = Color.FromArgb(181, 190, 207),
+                Location = new Point(18, 48)
+            };
+            graphicsCard.Controls.Add(graphicsDescription);
+
+            var applyGraphics = ModernButton("Применить профиль", 165, 36);
+            applyGraphics.Location = new Point(18, 126);
+            applyGraphics.Click += (_, _) =>
+            {
+                try
+                {
+                    var gameVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+                    if (string.IsNullOrWhiteSpace(gameVersion))
+                        throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+                    var approval = MessageBox.Show(
+                        this,
+                        "Перед изменением закрой Minecraft. NovaCraft сохранит первую исходную копию options.txt рядом с файлом, изменит только графические параметры и сохранит остальные настройки. " +
+                        "Профиль рассчитан на снижение нагрузки, но не гарантирует конкретный прирост FPS. Продолжить?",
+                        "Профиль графики для старой видеокарты",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning);
+                    if (approval != DialogResult.Yes)
+                        return;
+
+                    ResolveActiveInstance();
+                    var result = LegacyGraphicsPresetService.Apply(settings.GameDirectory, gameVersion);
+                    var backupState = File.Exists(result.BackupPath)
+                        ? "Исходная копия: " + result.BackupPath
+                        : "До применения options.txt отсутствовал; резервная копия не требовалась.";
+                    status.Text = "Графический профиль применён. Изменено параметров: " + result.UpdatedSettings;
+                    MessageBox.Show(
+                        this,
+                        "Изменено параметров: " + result.UpdatedSettings + Environment.NewLine + backupState +
+                        Environment.NewLine + Environment.NewLine +
+                        "Вернуть исходные настройки можно кнопкой «Восстановить».",
+                        "Legacy OpenGL",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    Fail("Не удалось применить графический профиль", ex);
+                }
+            };
+            graphicsCard.Controls.Add(applyGraphics);
+
+            var restoreGraphics = ModernButton("Восстановить", 145, 36);
+            restoreGraphics.Location = new Point(194, 126);
+            restoreGraphics.BackColor = Color.FromArgb(49, 57, 78);
+            restoreGraphics.Click += (_, _) =>
+            {
+                try
+                {
+                    var approval = MessageBox.Show(
+                        this,
+                        "Minecraft должен быть закрыт. Восстановить исходный options.txt из резервной копии NovaCraft?",
+                        "Восстановление графики",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Question);
+                    if (approval != DialogResult.Yes)
+                        return;
+
+                    ResolveActiveInstance();
+                    if (!LegacyGraphicsPresetService.Restore(settings.GameDirectory))
+                    {
+                        MessageBox.Show(
+                            this,
+                            "Резервная копия не найдена. NovaCraft не изменил options.txt.",
+                            "Восстановление",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Information);
+                        return;
+                    }
+
+                    status.Text = "Исходные графические настройки восстановлены.";
+                    MessageBox.Show(
+                        this,
+                        "Исходный options.txt восстановлен. Резервная копия сохранена для повторного восстановления.",
+                        "Восстановление завершено",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    Fail("Не удалось восстановить исходные настройки", ex);
+                }
+            };
+            graphicsCard.Controls.Add(restoreGraphics);
+
             var hardwareCard = ModernCard(841, 172, "ОБОРУДОВАНИЕ И ДРАЙВЕР", Color.FromArgb(22, 25, 39));
             hardwareCard.Location = new Point(24, 540);
             hardwareCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -339,9 +438,13 @@ internal sealed partial class MainForm
                 hardwareCard.Location = new Point(24, stack ? 730 : 540);
                 hardwareDetails.Width = Math.Max(260, hardwareCard.ClientSize.Width - 190);
                 inspectHardware.Location = new Point(hardwareCard.ClientSize.Width - 146, 104);
+
+                graphicsCard.Width = width;
+                graphicsCard.Location = new Point(24, stack ? 925 : 735);
+                graphicsDescription.Width = Math.Max(300, graphicsCard.ClientSize.Width - 36);
             }
 
-            p.Controls.AddRange(new Control[] { balanced, boostCard, safe, hardwareCard });
+            p.Controls.AddRange(new Control[] { balanced, boostCard, safe, hardwareCard, graphicsCard });
             p.Resize += (_, _) => LayoutPerformanceCards();
             LayoutPerformanceCards();
             return p;
