@@ -115,9 +115,51 @@ internal static class BuildsPageFactory
         };
         buildSort.Items.AddRange(new object[]
         {
-            "Избранные сначала", "Название А–Я", "Версия Minecraft", "Загрузчик", "Память RAM"
+            "Закреплённые и избранные", "Название А–Я", "Версия Minecraft", "Загрузчик",
+            "Память RAM", "Последний запуск", "Время игры"
         });
         buildSort.SelectedIndex = 0;
+
+        var groupFilter = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Width = 142,
+            BackColor = Color.FromArgb(20, 27, 42),
+            ForeColor = Color.FromArgb(229, 236, 248),
+            Font = new Font("Segoe UI", 8.8f),
+            Margin = new Padding(0, 0, 7, 0)
+        };
+        groupFilter.Items.Add("Все группы");
+        foreach (var group in builds.Select(item => item.Group.Trim())
+                     .Where(value => value.Length > 0)
+                     .Distinct(StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(value => value, StringComparer.CurrentCultureIgnoreCase))
+            groupFilter.Items.Add(group);
+        groupFilter.SelectedIndex = 0;
+
+        var pinnedOnly = new CheckBox
+        {
+            Text = "Только закреплённые",
+            AutoSize = true,
+            ForeColor = Color.Gainsboro,
+            Margin = new Padding(8, 8, 0, 0)
+        };
+
+        var viewMode = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Width = 120,
+            BackColor = Color.FromArgb(20, 27, 42),
+            ForeColor = Color.FromArgb(229, 236, 248),
+            Font = new Font("Segoe UI", 8.8f),
+            Margin = new Padding(0, 0, 7, 0)
+        };
+        viewMode.Items.AddRange(new object[] { "Карточки", "Список" });
+        viewMode.SelectedIndex = 0;
+        var isGridView = true;
+        var refreshingGroups = false;
 
         var favoriteOnly = new CheckBox
         {
@@ -152,8 +194,11 @@ internal static class BuildsPageFactory
 
         toolbar.Controls.Add(buildSearch);
         toolbar.Controls.Add(buildLoaderFilter);
+        toolbar.Controls.Add(groupFilter);
         toolbar.Controls.Add(buildSort);
         toolbar.Controls.Add(favoriteOnly);
+        toolbar.Controls.Add(pinnedOnly);
+        toolbar.Controls.Add(viewMode);
         toolbar.Controls.Add(buildCount);
         toolbar.Controls.Add(name);
         toolbar.Controls.Add(add);
@@ -176,6 +221,57 @@ internal static class BuildsPageFactory
         root.Controls.Add(toolbar, 0, 1);
         root.Controls.Add(list, 0, 2);
         p.Controls.Add(root);
+
+        void RefreshGroupFilter()
+        {
+            var selected = groupFilter.SelectedItem?.ToString() ?? "Все группы";
+            var groups = builds.Select(item => item.Group.Trim())
+                .Where(value => value.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(value => value, StringComparer.CurrentCultureIgnoreCase)
+                .ToArray();
+
+            refreshingGroups = true;
+            try
+            {
+                groupFilter.BeginUpdate();
+                groupFilter.Items.Clear();
+                groupFilter.Items.Add("Все группы");
+                foreach (var group in groups)
+                    groupFilter.Items.Add(group);
+                groupFilter.SelectedItem = groupFilter.Items.Contains(selected)
+                    ? selected
+                    : "Все группы";
+            }
+            finally
+            {
+                groupFilter.EndUpdate();
+                refreshingGroups = false;
+            }
+        }
+
+        viewMode.SelectedIndexChanged += (_, _) =>
+        {
+            isGridView = viewMode.SelectedIndex == 0;
+            list.WrapContents = isGridView;
+            list.FlowDirection = isGridView ? FlowDirection.LeftToRight : FlowDirection.TopDown;
+            Refresh();
+        };
+        buildSearch.TextChanged += (_, _) => Refresh();
+        buildLoaderFilter.SelectedIndexChanged += (_, _) => Refresh();
+        buildSort.SelectedIndexChanged += (_, _) => Refresh();
+        favoriteOnly.CheckedChanged += (_, _) => Refresh();
+        pinnedOnly.CheckedChanged += (_, _) => Refresh();
+        groupFilter.SelectedIndexChanged += (_, _) =>
+        {
+            if (!refreshingGroups)
+                Refresh();
+        };
+        list.SizeChanged += (_, _) =>
+        {
+            if (!isGridView && list.Controls.Count > 0)
+                Refresh();
+        };
 
         void RefreshPendingCopiesButton()
         {
@@ -253,18 +349,24 @@ internal static class BuildsPageFactory
 
             list.SuspendLayout();
 
+            RefreshGroupFilter();
             var readyBuilds = builds
                 .Where(build => !instanceStore.IsPending(build.Id))
                 .ToList();
             var selectedLoaderId = buildLoaderFilter.SelectedIndex <= 0
                 ? null
                 : LoaderIds.FromDisplay(buildLoaderFilter.SelectedItem?.ToString() ?? "");
+            var selectedGroup = groupFilter.SelectedIndex <= 0
+                ? null
+                : groupFilter.SelectedItem?.ToString();
             var sortOrder = buildSort.SelectedIndex switch
             {
                 1 => BuildSortOrder.Name,
                 2 => BuildSortOrder.MinecraftVersion,
                 3 => BuildSortOrder.Loader,
                 4 => BuildSortOrder.MaximumRam,
+                5 => BuildSortOrder.LastPlayed,
+                6 => BuildSortOrder.PlayTime,
                 _ => BuildSortOrder.FavoritesFirst
             };
             var visible = BuildProfileQuery.FilterAndSort(
@@ -272,7 +374,9 @@ internal static class BuildsPageFactory
                 buildSearch.Text,
                 selectedLoaderId,
                 favoriteOnly.Checked,
-                sortOrder);
+                sortOrder,
+                selectedGroup,
+                pinnedOnly.Checked);
 
             buildCount.Text = "Показано " + visible.Count + " из " + readyBuilds.Count;
 
@@ -284,9 +388,13 @@ internal static class BuildsPageFactory
                         ? "По запросу ничего не найдено."
                         : favoriteOnly.Checked
                             ? "Нет избранных сборок с выбранными условиями."
-                            : buildLoaderFilter.SelectedIndex > 0
-                                ? "Сборок с этим загрузчиком не найдено."
-                                : "Нет сборок, подходящих под выбранные фильтры.";
+                            : pinnedOnly.Checked
+                                ? "Нет закреплённых сборок с выбранными условиями."
+                                : selectedGroup is not null
+                                    ? "В этой группе нет сборок с выбранными условиями."
+                                    : buildLoaderFilter.SelectedIndex > 0
+                                        ? "Сборок с этим загрузчиком не найдено."
+                                        : "Нет сборок, подходящих под выбранные фильтры.";
 
                 list.Controls.Add(new Label
                 {
@@ -762,8 +870,8 @@ internal static class BuildsPageFactory
         {
             var card = new PremiumSurfacePanel
             {
-                Width = 376,
-                Height = 274,
+                Width = isGridView ? 376 : Math.Max(620, list.ClientSize.Width - 30),
+                Height = isGridView ? 274 : 236,
                 Margin = new Padding(0, 0, 12, 12),
                 BackColor = Color.FromArgb(24, 31, 49),
                 TopColor = Color.FromArgb(31, 40, 62),
@@ -777,12 +885,13 @@ internal static class BuildsPageFactory
             {
                 Dock = DockStyle.Top,
                 Height = 42,
-                ColumnCount = 2,
+                ColumnCount = 3,
                 RowCount = 1,
                 BackColor = Color.Transparent
             };
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 38));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 38));
 
             var title = new Label
             {
@@ -800,9 +909,18 @@ internal static class BuildsPageFactory
                 Persist();
                 Refresh();
             };
+            var pin = MakeButton(build.Pinned ? "◆" : "◇", SystemIcons.Application, 36);
+            pin.ToolTipText = build.Pinned ? "Открепить сборку" : "Закрепить сборку";
+            pin.Click += (_, _) =>
+            {
+                build.Pinned = !build.Pinned;
+                Persist();
+                Refresh();
+            };
 
             header.Controls.Add(title, 0, 0);
-            header.Controls.Add(star, 1, 0);
+            header.Controls.Add(pin, 1, 0);
+            header.Controls.Add(star, 2, 0);
 
             var loaderId = build.Loader.Trim().ToLowerInvariant();
             var loaderIconKey = loaderId switch
@@ -868,12 +986,24 @@ internal static class BuildsPageFactory
             loaderBadge.Controls.Add(loaderIcon);
             loaderBadge.Controls.Add(loaderName);
             loaderRow.Controls.Add(loaderBadge);
+            var groupBadge = new Label
+            {
+                Text = string.IsNullOrWhiteSpace(build.Group) ? "БЕЗ ГРУППЫ" : build.Group.ToUpperInvariant(),
+                AutoEllipsis = true,
+                Location = new Point(150, 4),
+                Size = new Size(190, 22),
+                ForeColor = Color.FromArgb(190, 174, 255),
+                BackColor = Color.FromArgb(34, 39, 61),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Segoe UI Semibold", 7.7f, FontStyle.Bold)
+            };
+            loaderRow.Controls.Add(groupBadge);
 
             var info = new Label
             {
-                Text = $"Minecraft {build.MinecraftVersion}\nОЗУ: {build.MaximumRamMb} МБ  •  Java-профиль: {(build.FpsBoost ? "оптимизированный" : "сбалансированный")}\n{build.GameDirectory}",
+                Text = $"Minecraft {build.MinecraftVersion}\nОЗУ: {build.MaximumRamMb} МБ  •  Java: {(build.FpsBoost ? "оптимизированная" : "сбалансированная")}\nВ игре: {TimeSpan.FromSeconds(Math.Max(0, build.TotalPlayTimeSeconds)):d\\d\\ hh\\:mm}  •  Последний запуск: {(build.LastPlayedUtc is null ? "ещё не запускалась" : build.LastPlayedUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm"))}\n{build.GameDirectory}",
                 Dock = DockStyle.Top,
-                Height = 68,
+                Height = isGridView ? 68 : 82,
                 ForeColor = Color.FromArgb(166, 176, 198),
                 AutoEllipsis = true
             };
@@ -915,7 +1045,11 @@ internal static class BuildsPageFactory
                     GameDirectory = item.GameDirectory,
                     MaximumRamMb = item.MaximumRamMb,
                     FpsBoost = item.FpsBoost,
-                    Favorite = item.Favorite
+                    Favorite = item.Favorite,
+                    Pinned = item.Pinned,
+                    Group = item.Group,
+                    LastPlayedUtc = item.LastPlayedUtc,
+                    TotalPlayTimeSeconds = item.TotalPlayTimeSeconds
                 }).ToList();
                 var previousIds = beforeBuilds
                     .Select(item => item.Id)
