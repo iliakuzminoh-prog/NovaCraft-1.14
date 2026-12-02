@@ -223,9 +223,96 @@ internal static class BuildsPageFactory
             BackColor = Color.Transparent
         };
 
+        var pinnedSidebar = new PremiumSurfacePanel
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 12, 0),
+            Padding = new Padding(10),
+            BackColor = Color.FromArgb(19, 26, 42),
+            TopColor = Color.FromArgb(29, 39, 60),
+            BottomColor = Color.FromArgb(17, 24, 39),
+            OutlineColor = Color.FromArgb(47, 63, 91),
+            CornerRadius = 16
+        };
+        var pinnedLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        pinnedLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        pinnedLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var pinnedHeader = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = new Padding(3, 0, 3, 4)
+        };
+        pinnedHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        pinnedHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        pinnedHeader.Controls.Add(new Label
+        {
+            Text = "ЗАКРЕПЛЕНО",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(197, 208, 227),
+            Font = new Font("Segoe UI Semibold", 8.2f, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, 0);
+        var pinnedCount = new Label
+        {
+            Text = "0",
+            AutoSize = true,
+            ForeColor = Color.FromArgb(158, 177, 205),
+            Font = new Font("Segoe UI Semibold", 8.2f, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleRight,
+            Margin = new Padding(3, 0, 0, 0)
+        };
+        pinnedHeader.Controls.Add(pinnedCount, 1, 0);
+        var pinnedList = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            WrapContents = false,
+            FlowDirection = FlowDirection.TopDown,
+            BackColor = Color.Transparent,
+            Padding = new Padding(1, 2, 1, 8),
+            Margin = Padding.Empty
+        };
+        pinnedLayout.Controls.Add(pinnedHeader, 0, 0);
+        pinnedLayout.Controls.Add(pinnedList, 0, 1);
+        pinnedSidebar.Controls.Add(pinnedLayout);
+
+        var buildContent = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        buildContent.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 192));
+        buildContent.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        buildContent.Controls.Add(pinnedSidebar, 0, 0);
+        buildContent.Controls.Add(list, 1, 0);
+
+        void UpdatePinnedSidebarVisibility()
+        {
+            var showSidebar = p.ClientSize.Width >= 1100;
+            pinnedSidebar.Visible = showSidebar;
+            buildContent.ColumnStyles[0].Width = showSidebar ? 192 : 0;
+        }
+
         root.Controls.Add(heading, 0, 0);
         root.Controls.Add(toolbar, 0, 1);
-        root.Controls.Add(list, 0, 2);
+        root.Controls.Add(buildContent, 0, 2);
         p.Controls.Add(root);
 
         void RefreshGroupFilter()
@@ -354,6 +441,107 @@ internal static class BuildsPageFactory
             Persist();
         }
 
+        void RefreshPinnedRail(IReadOnlyCollection<BuildProfile> readyBuilds)
+        {
+            pinnedList.SuspendLayout();
+            try
+            {
+                for (var index = pinnedList.Controls.Count - 1; index >= 0; index--)
+                {
+                    var child = pinnedList.Controls[index];
+                    pinnedList.Controls.RemoveAt(index);
+                    child.Dispose();
+                }
+
+                var pinned = readyBuilds
+                    .Where(build => build.Pinned)
+                    .OrderByDescending(build => build.Favorite)
+                    .ThenBy(build => build.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .ToArray();
+
+                pinnedCount.Text = pinned.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (pinned.Length == 0)
+                {
+                    pinnedList.Controls.Add(new Label
+                    {
+                        Text = "Здесь появятся сборки, которые ты закрепишь на карточках.",
+                        AutoSize = false,
+                        Size = new Size(154, 76),
+                        ForeColor = Color.FromArgb(132, 148, 173),
+                        Font = new Font("Segoe UI", 8.2f),
+                        TextAlign = ContentAlignment.TopLeft,
+                        Margin = new Padding(2, 8, 2, 4)
+                    });
+                    return;
+                }
+
+                foreach (var build in pinned)
+                {
+                    var isActive = string.Equals(
+                        settings.ActiveBuildId,
+                        build.Id,
+                        StringComparison.OrdinalIgnoreCase);
+                    var loaderAccent = LoaderAccent(build.Loader);
+                    var quickSelect = new Button
+                    {
+                        Text = (isActive ? "●  " : "◆  ") + build.Name + Environment.NewLine +
+                               build.MinecraftVersion + " · " + build.DisplayLoader,
+                        Size = new Size(160, 62),
+                        FlatStyle = FlatStyle.Flat,
+                        BackColor = isActive
+                            ? Color.FromArgb(40, 45, 70)
+                            : Color.FromArgb(24, 33, 51),
+                        ForeColor = Color.FromArgb(229, 236, 248),
+                        Font = new Font("Segoe UI Semibold", 8.1f, FontStyle.Bold),
+                        TextAlign = ContentAlignment.MiddleLeft,
+                        Padding = new Padding(8, 3, 5, 3),
+                        Margin = new Padding(0, 0, 0, 7),
+                        Cursor = Cursors.Hand,
+                        UseVisualStyleBackColor = false,
+                        AccessibleName = "Выбрать закреплённую сборку " + build.Name,
+                        AccessibleDescription = build.MinecraftVersion + " · " + build.DisplayLoader
+                    };
+                    quickSelect.FlatAppearance.BorderSize = isActive ? 2 : 1;
+                    quickSelect.FlatAppearance.BorderColor = isActive
+                        ? Color.FromArgb(139, 119, 239)
+                        : Color.FromArgb(61, 80, 111);
+                    quickSelect.FlatAppearance.MouseOverBackColor = Color.FromArgb(47, 57, 84);
+                    quickSelect.Click += (_, _) =>
+                    {
+                        try
+                        {
+                            LaunchBuild(build);
+                            setStatus("Выбрана сборка «" + build.Name + "». Нажми «Запустить», чтобы открыть Minecraft.");
+                        }
+                        catch (Exception ex)
+                        {
+                            setStatus("Не удалось выбрать сборку «" + build.Name + "»: " + ex.Message);
+                        }
+                    };
+                    quickSelect.Paint += (_, e) =>
+                    {
+                        var bounds = new Rectangle(2, 9, 3, quickSelect.Height - 18);
+                        using var brush = new SolidBrush(loaderAccent);
+                        e.Graphics.FillRectangle(brush, bounds);
+                    };
+                    pinnedList.Controls.Add(quickSelect);
+                }
+            }
+            finally
+            {
+                pinnedList.ResumeLayout();
+            }
+        }
+
+        static Color LoaderAccent(string loader) => LoaderIds.Normalize(loader) switch
+        {
+            "fabric" => Color.FromArgb(119, 207, 160),
+            "forge" => Color.FromArgb(230, 170, 119),
+            "neoforge" => Color.FromArgb(232, 139, 157),
+            "quilt" => Color.FromArgb(190, 162, 244),
+            _ => Color.FromArgb(171, 194, 224)
+        };
+
         void Refresh()
         {
             list.SuspendLayout();
@@ -377,6 +565,7 @@ internal static class BuildsPageFactory
             var readyBuilds = builds
                 .Where(build => !instanceStore.IsPending(build.Id))
                 .ToList();
+            RefreshPinnedRail(readyBuilds);
             var selectedLoaderId = buildLoaderFilter.SelectedIndex <= 0
                 ? null
                 : LoaderIds.FromDisplay(buildLoaderFilter.SelectedItem?.ToString() ?? "");
@@ -943,7 +1132,9 @@ internal static class BuildsPageFactory
                 BackColor = Color.FromArgb(24, 31, 49),
                 TopColor = Color.FromArgb(31, 40, 62),
                 BottomColor = Color.FromArgb(20, 27, 43),
-                OutlineColor = Color.FromArgb(50, 66, 96),
+                OutlineColor = string.Equals(settings.ActiveBuildId, build.Id, StringComparison.OrdinalIgnoreCase)
+                    ? Color.FromArgb(135, 116, 234)
+                    : Color.FromArgb(50, 66, 96),
                 CornerRadius = 16,
                 Padding = new Padding(14)
             };
@@ -1053,14 +1244,15 @@ internal static class BuildsPageFactory
             loaderBadge.Controls.Add(loaderIcon);
             loaderBadge.Controls.Add(loaderName);
             loaderRow.Controls.Add(loaderBadge);
+            var groupAccent = BuildGroupPalette.AccentFor(build.Group);
             var groupBadge = new Label
             {
                 Text = string.IsNullOrWhiteSpace(build.Group) ? "БЕЗ ГРУППЫ" : build.Group.ToUpperInvariant(),
                 AutoEllipsis = true,
                 Location = new Point(150, 4),
                 Size = new Size(190, 22),
-                ForeColor = Color.FromArgb(190, 174, 255),
-                BackColor = Color.FromArgb(34, 39, 61),
+                ForeColor = groupAccent,
+                BackColor = BuildGroupPalette.BackgroundFor(build.Group),
                 TextAlign = ContentAlignment.MiddleCenter,
                 Font = new Font("Segoe UI Semibold", 7.7f, FontStyle.Bold)
             };
