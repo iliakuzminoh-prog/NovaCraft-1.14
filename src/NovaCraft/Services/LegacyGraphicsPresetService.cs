@@ -29,6 +29,8 @@ public static class LegacyGraphicsPresetService
 
         var optionsPath = Path.Combine(root, "options.txt");
         var backupPath = optionsPath + BackupSuffix;
+        RejectReparsePoint(optionsPath, "options.txt");
+        RejectReparsePoint(backupPath, "резервная копия options.txt");
         var existed = File.Exists(optionsPath);
         string original = string.Empty;
 
@@ -110,6 +112,8 @@ public static class LegacyGraphicsPresetService
 
         var optionsPath = Path.Combine(root, "options.txt");
         var backupPath = optionsPath + BackupSuffix;
+        RejectReparsePoint(optionsPath, "options.txt");
+        RejectReparsePoint(backupPath, "резервная копия options.txt");
         if (!File.Exists(backupPath))
             return false;
 
@@ -186,6 +190,18 @@ public static class LegacyGraphicsPresetService
             settings["simulationDistance"] = "5";
 
         return settings;
+    }
+
+    private static void RejectReparsePoint(string path, string displayName)
+    {
+        if (!File.Exists(path) && !Directory.Exists(path))
+            return;
+
+        var attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException(
+                "NovaCraft не изменил " + displayName +
+                ": обнаружена символическая ссылка или точка повторной обработки.");
     }
 
     private static void WriteAtomically(string destination, string content)
