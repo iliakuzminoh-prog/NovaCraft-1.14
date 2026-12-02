@@ -227,7 +227,7 @@ MLaunchOption CreateLaunchOptions()
             option.JavaPath = JavaRuntimePathService.ValidateCustomPath(settings.JavaPathOverride);
 
         var extra = new List<MArgument>();
-        if (boost.Checked)
+        if (settings.FpsBoost)
         {
             extra.Add(MArgument.FromCommandLine("-XX:+UseG1GC"));
             extra.Add(MArgument.FromCommandLine("-XX:+ParallelRefProcEnabled"));
