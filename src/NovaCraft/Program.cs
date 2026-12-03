@@ -1803,6 +1803,22 @@ internal sealed partial class MainForm : Form
         };
         icon = iconTile;
 
+        var galleryImages = ProjectGalleryImageCatalog.FromModrinth(hit);
+        if (galleryImages.Count > 0)
+        {
+            iconTile.Cursor = Cursors.Hand;
+            iconTile.AccessibleDescription = "Открыть галерею изображений проекта. Изображений: " + galleryImages.Count;
+            iconTile.Click += (_, _) =>
+            {
+                using var gallery = new ProjectGalleryDialog(
+                    title,
+                    "Modrinth",
+                    ProjectImageProvider.Modrinth,
+                    galleryImages);
+                gallery.ShowDialog(this);
+            };
+        }
+
         var source = new Label
         {
             Text = "MODRINTH",
@@ -1944,6 +1960,22 @@ internal sealed partial class MainForm : Form
             picture.Image = null;
         };
         icon = picture;
+
+        var galleryImages = ProjectGalleryImageCatalog.FromCurseForge(project);
+        if (galleryImages.Count > 0)
+        {
+            picture.Cursor = Cursors.Hand;
+            picture.AccessibleDescription = "Открыть галерею изображений проекта. Изображений: " + galleryImages.Count;
+            picture.Click += (_, _) =>
+            {
+                using var gallery = new ProjectGalleryDialog(
+                    title,
+                    "CurseForge",
+                    ProjectImageProvider.CurseForge,
+                    galleryImages);
+                gallery.ShowDialog(this);
+            };
+        }
 
         var source = new Label
         {
