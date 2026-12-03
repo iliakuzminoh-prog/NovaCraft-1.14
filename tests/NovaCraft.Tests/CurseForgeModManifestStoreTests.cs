@@ -204,6 +204,142 @@ public sealed class CurseForgeModManifestStoreTests
         Assert.False(File.Exists(path));
     }
 
+
+    [Fact]
+    public async Task InspectAsync_ClassifiesVerifiedMissingModifiedAndUnmanagedFiles()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = Path.Combine(temp.Path, "mods");
+        Directory.CreateDirectory(mods);
+
+        var verifiedBytes = "verified"u8.ToArray();
+        var modifiedBytes = "tampered"u8.ToArray();
+        await File.WriteAllBytesAsync(Path.Combine(mods, "verified.jar"), verifiedBytes);
+        await File.WriteAllBytesAsync(Path.Combine(mods, "modified.jar"), modifiedBytes);
+        await File.WriteAllTextAsync(Path.Combine(mods, "manual.jar"), "user data");
+
+        var manifest = CreateManifest();
+        CurseForgeModManifestStore.Upsert(manifest, new[]
+        {
+            CreateRecord(1, 11, "verified.jar", verifiedBytes),
+            CreateRecord(2, 22, "missing.jar", "missing"u8.ToArray()),
+            CreateRecord(3, 33, "modified.jar", "original"u8.ToArray())
+        });
+        CurseForgeModManifestStore.SaveAtomic(mods, manifest);
+
+        var items = await CurseForgeModManifestStore.InspectAsync(mods, "1.21.1", "fabric");
+
+        Assert.Equal(3, items.Count);
+        Assert.Equal(CurseForgeManagedFileState.Verified, items.Single(item => item.Mod.ModId == 1).State);
+        Assert.Equal(CurseForgeManagedFileState.Missing, items.Single(item => item.Mod.ModId == 2).State);
+        Assert.Equal(CurseForgeManagedFileState.Modified, items.Single(item => item.Mod.ModId == 3).State);
+        Assert.True(File.Exists(Path.Combine(mods, "manual.jar")));
+    }
+
+    [Fact]
+    public async Task RemoveAsync_DeletesVerifiedManagedJarAndRemovesManifestRecord()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = Path.Combine(temp.Path, "mods");
+        Directory.CreateDirectory(mods);
+
+        var bytes = "verified removal"u8.ToArray();
+        var jarPath = Path.Combine(mods, "managed.jar");
+        await File.WriteAllBytesAsync(jarPath, bytes);
+
+        var manifest = CreateManifest();
+        CurseForgeModManifestStore.Upsert(manifest, new[]
+        {
+            CreateRecord(10, 20, "managed.jar", bytes)
+        });
+        CurseForgeModManifestStore.SaveAtomic(mods, manifest);
+
+        var result = await CurseForgeModManifestStore.RemoveAsync(
+            mods, "1.21.1", "fabric", 10);
+
+        Assert.NotNull(result);
+        Assert.True(result.ManifestEntryRemoved);
+        Assert.True(result.FileDeleted);
+        Assert.False(File.Exists(jarPath));
+        Assert.Empty(CurseForgeModManifestStore.Load(mods, "1.21.1", "fabric").Mods);
+        Assert.Empty(Directory.GetDirectories(mods, ".novacraft-curseforge-remove-*", SearchOption.TopDirectoryOnly));
+    }
+
+    [Fact]
+    public async Task RemoveAsync_PreservesModifiedJarAndRemovesOnlyManifestRecord()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = Path.Combine(temp.Path, "mods");
+        Directory.CreateDirectory(mods);
+
+        var original = "original"u8.ToArray();
+        var changed = "tampered"u8.ToArray();
+        var jarPath = Path.Combine(mods, "managed.jar");
+        await File.WriteAllBytesAsync(jarPath, changed);
+
+        var manifest = CreateManifest();
+        CurseForgeModManifestStore.Upsert(manifest, new[]
+        {
+            CreateRecord(10, 20, "managed.jar", original)
+        });
+        CurseForgeModManifestStore.SaveAtomic(mods, manifest);
+
+        var result = await CurseForgeModManifestStore.RemoveAsync(
+            mods, "1.21.1", "fabric", 10);
+
+        Assert.NotNull(result);
+        Assert.True(result.ManifestEntryRemoved);
+        Assert.False(result.FileDeleted);
+        Assert.NotNull(result.Warning);
+        Assert.True(File.Exists(jarPath));
+        Assert.Equal(changed, await File.ReadAllBytesAsync(jarPath));
+        Assert.Empty(CurseForgeModManifestStore.Load(mods, "1.21.1", "fabric").Mods);
+    }
+
+    [Fact]
+    public async Task RemoveAsync_RemovesStaleManifestEntryWhenJarIsMissing()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = Path.Combine(temp.Path, "mods");
+        Directory.CreateDirectory(mods);
+
+        var manifest = CreateManifest();
+        CurseForgeModManifestStore.Upsert(manifest, new[]
+        {
+            CreateRecord(10, 20, "missing.jar", "expected bytes"u8.ToArray())
+        });
+        CurseForgeModManifestStore.SaveAtomic(mods, manifest);
+
+        var result = await CurseForgeModManifestStore.RemoveAsync(
+            mods, "1.21.1", "fabric", 10);
+
+        Assert.NotNull(result);
+        Assert.True(result.ManifestEntryRemoved);
+        Assert.False(result.FileDeleted);
+        Assert.Empty(CurseForgeModManifestStore.Load(mods, "1.21.1", "fabric").Mods);
+    }
+
+    [Fact]
+    public async Task RemoveAsync_ReturnsNullForUnknownProviderModId()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = Path.Combine(temp.Path, "mods");
+        Directory.CreateDirectory(mods);
+
+        var manifest = CreateManifest();
+        CurseForgeModManifestStore.Upsert(manifest, new[]
+        {
+            CreateRecord(10, 20, "managed.jar", "expected"u8.ToArray())
+        });
+        CurseForgeModManifestStore.SaveAtomic(mods, manifest);
+
+        var result = await CurseForgeModManifestStore.RemoveAsync(
+            mods, "1.21.1", "fabric", 999);
+
+        Assert.Null(result);
+        Assert.Single(CurseForgeModManifestStore.Load(mods, "1.21.1", "fabric").Mods);
+    }
+
     private static CurseForgeInstalledModManifest CreateManifest() =>
         new()
         {

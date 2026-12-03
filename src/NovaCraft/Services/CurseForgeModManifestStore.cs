@@ -24,6 +24,25 @@ public sealed class CurseForgeInstalledModManifest
     public List<CurseForgeInstalledMod> Mods { get; set; } = new();
 }
 
+public enum CurseForgeManagedFileState
+{
+    Verified,
+    Missing,
+    Modified,
+    Unsafe
+}
+
+public sealed record CurseForgeManagedModInfo(
+    CurseForgeInstalledMod Mod,
+    CurseForgeManagedFileState State,
+    string Detail);
+
+public sealed record CurseForgeModRemovalResult(
+    CurseForgeInstalledMod Mod,
+    bool ManifestEntryRemoved,
+    bool FileDeleted,
+    string? Warning);
+
 /// <summary>
 /// Tracks only CurseForge files that NovaCraft downloaded, verified and committed.
 /// Files found in mods/ without a matching manifest record are never claimed,
@@ -349,6 +368,283 @@ public static class CurseForgeModManifestStore
 
         File.Delete(path);
         return true;
+    }
+
+    public static async Task<IReadOnlyList<CurseForgeManagedModInfo>> InspectAsync(
+        string modsDirectory,
+        string minecraftVersion,
+        string loader,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modsDirectory);
+        var manifest = Load(modsDirectory, minecraftVersion, loader);
+        var root = Path.GetFullPath(modsDirectory);
+
+        var results = new List<CurseForgeManagedModInfo>(manifest.Mods.Count);
+        foreach (var record in manifest.Mods.OrderBy(
+            item => item.DisplayName,
+            StringComparer.CurrentCultureIgnoreCase))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            results.Add(await InspectRecordAsync(root, record, cancellationToken));
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Removes one CurseForge ownership record. A verified JAR is moved to a
+    /// same-volume staging folder before the manifest is committed. It is
+    /// permanently deleted only after that commit succeeds. Changed or unsafe
+    /// files are never deleted.
+    /// </summary>
+    public static async Task<CurseForgeModRemovalResult?> RemoveAsync(
+        string modsDirectory,
+        string minecraftVersion,
+        string loader,
+        int modId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modsDirectory);
+        if (modId <= 0)
+            throw new ArgumentOutOfRangeException(nameof(modId));
+
+        await ModrinthModFileOperationGate.Gate.WaitAsync(cancellationToken);
+        try
+        {
+            var root = Path.GetFullPath(modsDirectory);
+            var manifest = Load(root, minecraftVersion, loader);
+            var record = manifest.Mods.SingleOrDefault(item => item.ModId == modId);
+            if (record is null)
+                return null;
+
+            var inspection = await InspectRecordAsync(root, record, cancellationToken);
+            string? stagingDirectory = null;
+            string? stagedFile = null;
+            var staged = false;
+
+            if (inspection.State == CurseForgeManagedFileState.Verified)
+            {
+                stagingDirectory = Path.Combine(
+                    root,
+                    ".novacraft-curseforge-remove-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(stagingDirectory);
+
+                var sourcePath = SafeCombine(root, record.FileName);
+                stagedFile = Path.Combine(stagingDirectory, record.FileName);
+
+                try
+                {
+                    File.Move(sourcePath, stagedFile, overwrite: false);
+                    staged = true;
+
+                    var stagedInspection = await InspectSingleFileAsync(
+                        stagedFile, record, cancellationToken);
+                    if (stagedInspection.State != CurseForgeManagedFileState.Verified)
+                    {
+                        RestoreStagedFile(stagedFile, sourcePath);
+                        staged = false;
+                        throw new InvalidDataException(
+                            "Содержимое CurseForge JAR изменилось во время удаления. " +
+                            "Файл восстановлен и запись не изменена.");
+                    }
+                }
+                catch
+                {
+                    if (staged && File.Exists(stagedFile))
+                    {
+                        try
+                        {
+                            RestoreStagedFile(stagedFile, sourcePath);
+                            staged = false;
+                        }
+                        catch (Exception restoreError)
+                        {
+                            throw new IOException(
+                                "Не удалось восстановить JAR после остановки удаления. " +
+                                "Временное расположение: " + stagedFile,
+                                restoreError);
+                        }
+                    }
+
+                    throw;
+                }
+            }
+
+            manifest.Mods.RemoveAll(item => item.ModId == modId);
+            manifest.UpdatedUtc = DateTimeOffset.UtcNow;
+
+            try
+            {
+                SaveAtomic(root, manifest);
+            }
+            catch
+            {
+                if (staged && !string.IsNullOrWhiteSpace(stagedFile))
+                {
+                    var originalPath = SafeCombine(root, record.FileName);
+                    if (!EntryExists(originalPath))
+                    {
+                        try
+                        {
+                            RestoreStagedFile(stagedFile, originalPath);
+                            staged = false;
+                        }
+                        catch (Exception restoreError)
+                        {
+                            throw new IOException(
+                                "Не удалось сохранить манифест и восстановить исходный JAR. " +
+                                "Файл сохранён во временной папке: " + stagedFile,
+                                restoreError);
+                        }
+                    }
+                    else
+                    {
+                        throw new IOException(
+                            "Манифест не изменён. Исходный путь занят другим файлом; " +
+                            "проверенный JAR сохранён во временной папке: " + stagedFile);
+                    }
+                }
+
+                throw;
+            }
+
+            string? warning = null;
+            var fileDeleted = false;
+
+            if (staged && !string.IsNullOrWhiteSpace(stagedFile))
+            {
+                try
+                {
+                    File.Delete(stagedFile);
+                    fileDeleted = true;
+                    if (!string.IsNullOrWhiteSpace(stagingDirectory)
+                        && Directory.Exists(stagingDirectory))
+                        Directory.Delete(stagingDirectory, recursive: false);
+                }
+                catch (Exception cleanupError) when (
+                    cleanupError is IOException or UnauthorizedAccessException)
+                {
+                    warning =
+                        "Запись CurseForge удалена, но временный проверенный JAR не удалось окончательно удалить: " +
+                        stagedFile + ". " + cleanupError.Message;
+                }
+            }
+            else if (inspection.State is CurseForgeManagedFileState.Modified or CurseForgeManagedFileState.Unsafe)
+            {
+                warning =
+                    "Запись CurseForge удалена из манифеста, но файл оставлен на диске, " +
+                    "поскольку он изменён или небезопасен. Проверь вручную: " + record.FileName;
+            }
+
+            return new CurseForgeModRemovalResult(
+                record,
+                ManifestEntryRemoved: true,
+                FileDeleted: fileDeleted,
+                Warning: warning);
+        }
+        finally
+        {
+            ModrinthModFileOperationGate.Gate.Release();
+        }
+    }
+
+    private static async Task<CurseForgeManagedModInfo> InspectRecordAsync(
+        string root,
+        CurseForgeInstalledMod record,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var path = SafeCombine(root, record.FileName);
+            if (!EntryExists(path))
+                return new CurseForgeManagedModInfo(
+                    record,
+                    CurseForgeManagedFileState.Missing,
+                    "Файл отсутствует; запись сохранена до решения пользователя.");
+
+            return await InspectSingleFileAsync(path, record, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (
+            ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            return new CurseForgeManagedModInfo(
+                record,
+                CurseForgeManagedFileState.Unsafe,
+                ex.Message);
+        }
+    }
+
+    private static async Task<CurseForgeManagedModInfo> InspectSingleFileAsync(
+        string path,
+        CurseForgeInstalledMod record,
+        CancellationToken cancellationToken)
+    {
+        var attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReparsePoint) != 0
+            || (attributes & FileAttributes.Directory) != 0)
+        {
+            return new CurseForgeManagedModInfo(
+                record,
+                CurseForgeManagedFileState.Unsafe,
+                "Путь указывает на ссылку или папку, а не на обычный JAR.");
+        }
+
+        var info = new FileInfo(path);
+        if (info.Length != record.Size)
+        {
+            return new CurseForgeManagedModInfo(
+                record,
+                CurseForgeManagedFileState.Modified,
+                "Размер на диске не совпадает с манифестом.");
+        }
+
+        byte[] actual;
+        await using (var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            128 * 1024,
+            FileOptions.Asynchronous | FileOptions.SequentialScan))
+        {
+            actual = await SHA1.HashDataAsync(stream, cancellationToken);
+        }
+
+        if (!CryptographicOperations.FixedTimeEquals(
+            actual,
+            Convert.FromHexString(record.Sha1)))
+        {
+            return new CurseForgeManagedModInfo(
+                record,
+                CurseForgeManagedFileState.Modified,
+                "SHA-1 на диске не совпадает с официальным хешем файла.");
+        }
+
+        return new CurseForgeManagedModInfo(
+            record,
+            CurseForgeManagedFileState.Verified,
+            "Размер и SHA-1 совпадают с манифестом CurseForge.");
+    }
+
+    private static void RestoreStagedFile(string stagedFile, string originalPath)
+    {
+        if (EntryExists(originalPath))
+            throw new IOException(
+                "Исходное имя JAR уже занято; автоматическое восстановление не перезаписывает существующий файл.");
+
+        File.Move(stagedFile, originalPath, overwrite: false);
+        var directory = Path.GetDirectoryName(stagedFile);
+        if (!string.IsNullOrWhiteSpace(directory)
+            && Directory.Exists(directory)
+            && !Directory.EnumerateFileSystemEntries(directory).Any())
+        {
+            Directory.Delete(directory, recursive: false);
+        }
     }
 
     private static CurseForgeInstalledModManifest CreateEmpty(

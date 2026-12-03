@@ -952,18 +952,29 @@ TabPage ModsPage()
             {
                 ResolveActiveInstance();
                 var selectedGame = version.SelectedItem?.ToString() ?? settings.LastVersion;
-                using var dialog = new ModrinthInstalledModsDialog(
-                    Path.Combine(settings.GameDirectory, "mods"),
-                    selectedGame,
-                    settings.ModLoader);
-                dialog.ShowDialog(this);
+                if (string.IsNullOrWhiteSpace(selectedGame))
+                    throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+                var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
+                if (source.SelectedIndex == 1)
+                {
+                    using var dialog = new CurseForgeInstalledModsDialog(
+                        modsDirectory, selectedGame, settings.ModLoader);
+                    dialog.ShowDialog(this);
+                }
+                else
+                {
+                    using var dialog = new ModrinthInstalledModsDialog(
+                        modsDirectory, selectedGame, settings.ModLoader);
+                    dialog.ShowDialog(this);
+                }
             }
             catch (Exception ex)
             {
                 Fail("Не удалось открыть список установленных модов", ex);
             }
         };
-        manageInstalled.Enabled = source.SelectedIndex == 0;
+        manageInstalled.Enabled = true;
 
         var checkUpdates = ModernButton("Проверить обновления", 178, 34);
         checkUpdates.Margin = new Padding(0, 0, 8, 8);
@@ -1346,7 +1357,7 @@ TabPage ModsPage()
         sort.SelectedIndexChanged += async (_, _) => await Reload();
         source.SelectedIndexChanged += async (_, _) =>
         {
-            manageInstalled.Enabled = source.SelectedIndex == 0;
+            manageInstalled.Enabled = true;
             checkUpdates.Enabled = source.SelectedIndex == 0;
             await Reload();
         };
