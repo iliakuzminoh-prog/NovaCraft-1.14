@@ -271,35 +271,43 @@ public static class CurseForgePackService
                 if (response.Content.Headers.ContentLength is long declared && declared != expectedSize)
                     throw new InvalidDataException("Размер файла CurseForge не совпадает с API.");
 
-                await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
-                await using var output = new FileStream(
-                    temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                    128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
-                var buffer = new byte[128 * 1024];
+                string actual;
                 long total = 0;
-
-                while (true)
+                await using (var input = await response.Content.ReadAsStreamAsync(cancellationToken))
                 {
-                    var read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
-                    if (read == 0) break;
-                    total += read;
-                    if (total > expectedSize || total > MaximumFileBytes)
-                        throw new InvalidDataException("Загруженный файл CurseForge больше заявленного размера.");
-                    hash.AppendData(buffer, 0, read);
-                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+                    var buffer = new byte[128 * 1024];
+
+                    await using (var output = new FileStream(
+                        temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                        128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                    {
+                        while (true)
+                        {
+                            var read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
+                            if (read == 0) break;
+                            total += read;
+                            if (total > expectedSize || total > MaximumFileBytes)
+                                throw new InvalidDataException("Загруженный файл CurseForge больше заявленного размера.");
+                            hash.AppendData(buffer, 0, read);
+                            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                        }
+
+                        await output.FlushAsync(cancellationToken);
+                    }
+
+                    if (total != expectedSize)
+                        throw new InvalidDataException("Загружен неполный файл CurseForge.");
+
+                    actual = Convert.ToHexString(hash.GetHashAndReset());
                 }
 
-                await output.FlushAsync(cancellationToken);
-                if (total != expectedSize)
-                    throw new InvalidDataException("Загружен неполный файл CurseForge.");
-
-                var actual = Convert.ToHexString(hash.GetHashAndReset());
                 if (!CryptographicOperations.FixedTimeEquals(
                     Convert.FromHexString(actual),
                     Convert.FromHexString(expectedSha1)))
                     throw new CryptographicException("SHA-1 CurseForge-файла не совпадает с API.");
 
+                // The download stream is closed before the signature validator opens the file.
                 await ValidateZipSignatureAsync(temporary, cancellationToken);
                 File.Move(temporary, destination, overwrite: false);
             }
