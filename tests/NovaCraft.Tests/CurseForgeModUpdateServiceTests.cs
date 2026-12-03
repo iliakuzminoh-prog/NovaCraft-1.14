@@ -178,6 +178,230 @@ public sealed class CurseForgeModUpdateServiceTests
             mods, ".novacraft-curseforge-update-*", SearchOption.TopDirectoryOnly));
     }
 
+
+    [Fact]
+    public async Task CheckAsync_ReportsConflictWithAlreadyInstalledCurseForgeProject()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = Path.Combine(temp.Path, "mods");
+        Directory.CreateDirectory(mods);
+
+        var firstBytes = "first-mod"u8.ToArray();
+        var secondBytes = "second-mod"u8.ToArray();
+        await File.WriteAllBytesAsync(Path.Combine(mods, "first.jar"), firstBytes);
+        await File.WriteAllBytesAsync(Path.Combine(mods, "second.jar"), secondBytes);
+
+        var manifest = CreateManifest();
+        CurseForgeModManifestStore.Upsert(manifest, new[]
+        {
+            CreateRecord(10, 20, "first.jar", firstBytes, "2026-12-01T10:00:00Z"),
+            CreateRecord(20, 30, "second.jar", secondBytes, "2026-12-01T10:00:00Z")
+        });
+        CurseForgeModManifestStore.SaveAtomic(mods, manifest);
+
+        var candidate = CreateFileJson(
+            10,
+            21,
+            "first-new.jar",
+            "candidate"u8.ToArray(),
+            "2026-12-02T10:00:00Z",
+            "1.21.1",
+            1,
+            new JsonArray(Dependency(20, 5)));
+
+        using var apiHttp = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/v1/mods/10/files")
+            {
+                return JsonResponse(new JsonObject
+                {
+                    ["data"] = new JsonArray(candidate.DeepClone())
+                });
+            }
+
+            if (request.RequestUri.AbsolutePath == "/v1/mods/20/files")
+                return JsonResponse(new JsonObject { ["data"] = new JsonArray() });
+
+            throw new InvalidOperationException("Unexpected API request: " + request.RequestUri);
+        }));
+
+        var plans = await CurseForgeModUpdateService.CheckAsync(
+            new CurseForgeApiClient(apiHttp),
+            "test-api-key-123456789",
+            mods,
+            "1.21.1",
+            "fabric");
+
+        var plan = Assert.Single(plans);
+        Assert.Equal(10, plan.Current.ModId);
+        Assert.Equal(new[] { 20 }, plan.InstalledIncompatibilities);
+        Assert.Empty(plan.MissingRequiredDependencies);
+        Assert.False(plan.CanApply);
+    }
+
+    [Fact]
+    public async Task ApplyAsync_WhenNewFileNameBelongsToUnmanagedJar_PreservesItAndOldMod()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = Path.Combine(temp.Path, "mods");
+        Directory.CreateDirectory(mods);
+
+        var oldBytes = "old-managed-jar"u8.ToArray();
+        var newBytes = CreateJarBytes();
+        var userBytes = "user-owned jar with the same name"u8.ToArray();
+        var oldPath = Path.Combine(mods, "old.jar");
+        var newPath = Path.Combine(mods, "new.jar");
+        await File.WriteAllBytesAsync(oldPath, oldBytes);
+        await File.WriteAllBytesAsync(newPath, userBytes);
+
+        var current = CreateRecord(
+            10, 20, "old.jar", oldBytes, "2026-12-01T10:00:00Z");
+        var candidate = CreateRecord(
+            10, 21, "new.jar", newBytes, "2026-12-02T10:00:00Z");
+
+        var manifest = CreateManifest();
+        CurseForgeModManifestStore.Upsert(manifest, new[] { current });
+        CurseForgeModManifestStore.SaveAtomic(mods, manifest);
+
+        var candidateJson = CreateFileJson(
+            10, 21, "new.jar", newBytes,
+            "2026-12-02T10:00:00Z", "1.21.1", 1);
+
+        using var apiHttp = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/v1/mods/10/files/21")
+            {
+                return JsonResponse(new JsonObject
+                {
+                    ["data"] = candidateJson.DeepClone()
+                });
+            }
+
+            if (request.RequestUri.AbsolutePath == "/v1/mods/10/files/21/download-url")
+            {
+                return JsonResponse(new JsonObject
+                {
+                    ["data"] = "https://edge.forgecdn.net/files/10/21/new.jar"
+                });
+            }
+
+            throw new InvalidOperationException("Unexpected API request: " + request.RequestUri);
+        }));
+
+        var downloadCalls = 0;
+        using var downloadHttp = new HttpClient(new StubHandler(_ =>
+        {
+            downloadCalls++;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(newBytes)
+            };
+        }));
+
+        var plan = new CurseForgeModUpdatePlan(
+            current, candidate, Array.Empty<int>(), Array.Empty<int>());
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            CurseForgeModUpdateService.ApplyAsync(
+                new CurseForgeApiClient(apiHttp),
+                downloadHttp,
+                "test-api-key-123456789",
+                mods,
+                "1.21.1",
+                "fabric",
+                plan));
+
+        Assert.Equal(0, downloadCalls);
+        Assert.Equal(oldBytes, await File.ReadAllBytesAsync(oldPath));
+        Assert.Equal(userBytes, await File.ReadAllBytesAsync(newPath));
+
+        var saved = Assert.Single(
+            CurseForgeModManifestStore.Load(mods, "1.21.1", "fabric").Mods);
+        Assert.Equal(20, saved.FileId);
+        Assert.Equal("old.jar", saved.FileName);
+    }
+
+    [Fact]
+    public async Task ApplyAsync_WhenDownloadedSha1DoesNotMatch_PreservesOldModAndManifest()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = Path.Combine(temp.Path, "mods");
+        Directory.CreateDirectory(mods);
+
+        var oldBytes = "old-managed-jar"u8.ToArray();
+        var newBytes = CreateJarBytes();
+        var wrongBytes = (byte[])newBytes.Clone();
+        wrongBytes[^1] ^= 0x5A;
+
+        var oldPath = Path.Combine(mods, "old.jar");
+        var newPath = Path.Combine(mods, "new.jar");
+        await File.WriteAllBytesAsync(oldPath, oldBytes);
+
+        var current = CreateRecord(
+            10, 20, "old.jar", oldBytes, "2026-12-01T10:00:00Z");
+        var candidate = CreateRecord(
+            10, 21, "new.jar", newBytes, "2026-12-02T10:00:00Z");
+
+        var manifest = CreateManifest();
+        CurseForgeModManifestStore.Upsert(manifest, new[] { current });
+        CurseForgeModManifestStore.SaveAtomic(mods, manifest);
+
+        var candidateJson = CreateFileJson(
+            10, 21, "new.jar", newBytes,
+            "2026-12-02T10:00:00Z", "1.21.1", 1);
+
+        using var apiHttp = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/v1/mods/10/files/21")
+            {
+                return JsonResponse(new JsonObject
+                {
+                    ["data"] = candidateJson.DeepClone()
+                });
+            }
+
+            if (request.RequestUri.AbsolutePath == "/v1/mods/10/files/21/download-url")
+            {
+                return JsonResponse(new JsonObject
+                {
+                    ["data"] = "https://edge.forgecdn.net/files/10/21/new.jar"
+                });
+            }
+
+            throw new InvalidOperationException("Unexpected API request: " + request.RequestUri);
+        }));
+
+        using var downloadHttp = new HttpClient(new StubHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(wrongBytes)
+            }));
+
+        var plan = new CurseForgeModUpdatePlan(
+            current, candidate, Array.Empty<int>(), Array.Empty<int>());
+
+        await Assert.ThrowsAsync<CryptographicException>(() =>
+            CurseForgeModUpdateService.ApplyAsync(
+                new CurseForgeApiClient(apiHttp),
+                downloadHttp,
+                "test-api-key-123456789",
+                mods,
+                "1.21.1",
+                "fabric",
+                plan));
+
+        Assert.Equal(oldBytes, await File.ReadAllBytesAsync(oldPath));
+        Assert.False(File.Exists(newPath));
+
+        var saved = Assert.Single(
+            CurseForgeModManifestStore.Load(mods, "1.21.1", "fabric").Mods);
+        Assert.Equal(20, saved.FileId);
+        Assert.Equal("old.jar", saved.FileName);
+
+        Assert.Empty(Directory.GetDirectories(
+            mods, ".novacraft-curseforge-update-*", SearchOption.TopDirectoryOnly));
+    }
+
     private static CurseForgeInstalledModManifest CreateManifest() =>
         new() { MinecraftVersion = "1.21.1", Loader = "fabric" };
 
