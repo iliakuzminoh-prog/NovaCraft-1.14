@@ -241,7 +241,64 @@ MLaunchOption CreateLaunchOptions()
         return option;
     }
 
-async Task LaunchAsync()
+async Task<bool> ConfirmConfiguredJavaCompatibilityAsync(string launchVersion)
+    {
+        if (string.IsNullOrWhiteSpace(settings.JavaPathOverride))
+            return true;
+
+        var runtime = await JavaRuntimePathService.ProbeAsync(
+            settings.JavaPathOverride,
+            timeout: TimeSpan.FromSeconds(8));
+
+        var metadata = await GetLauncher().GetVersionAsync(launchVersion);
+        var requirement = JavaRuntimePathService.ResolveRequirement(
+            System.Text.Json.JsonSerializer.Serialize(metadata),
+            launchVersion);
+        var compatibility = JavaRuntimePathService.EvaluateCompatibility(
+            runtime,
+            requirement);
+
+        var architectureWarning = runtime.DataModelBits == 32
+            ? Environment.NewLine + "Внимание: 32-битная Java ограничивает доступный размер heap."
+            : string.Empty;
+
+        WriteLog(
+            "Java runtime перед запуском: " + runtime.Version +
+            "; " + runtime.Vendor +
+            "; " + runtime.Architecture +
+            "; " + compatibility.Level + ".");
+
+        if (!compatibility.CanUse)
+        {
+            MessageBox.Show(
+                this,
+                compatibility.Message + Environment.NewLine +
+                "Открой менеджер Java и назначь runtime не ниже требуемой версии." +
+                architectureWarning,
+                "Java несовместима с Minecraft",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return false;
+        }
+
+        if (compatibility.RequiresConfirmation || runtime.DataModelBits == 32)
+        {
+            var message = compatibility.Message + architectureWarning +
+                Environment.NewLine + Environment.NewLine +
+                "Продолжить запуск Minecraft с этой Java?";
+
+            return MessageBox.Show(
+                this,
+                message,
+                "Подтверждение Java runtime",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning) == DialogResult.Yes;
+        }
+
+        return true;
+    }
+
+    async Task LaunchAsync()
     {
         if (version.SelectedItem is not string v) { MessageBox.Show("Сначала выбери версию Minecraft."); return; }
         var activeProfile = settings.OfflineProfiles?.FirstOrDefault(x => x.Id == settings.ActiveProfileId);
@@ -308,6 +365,9 @@ async Task LaunchAsync()
 
             SetBusy(true, "Подготовка игры…");
             launchVersion = await InstallSelectedLoaderAsync(v);
+            if (!await ConfirmConfiguredJavaCompatibilityAsync(launchVersion))
+                return;
+
             var process = await GetLauncher().BuildProcessAsync(launchVersion, CreateLaunchOptions());
             StartTrackedBuildProcess(process, launchVersion);
             if (settings.CloseAfterLaunch) BeginInvoke(new Action(Close));

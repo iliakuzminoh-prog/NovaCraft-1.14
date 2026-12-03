@@ -90,9 +90,10 @@ internal sealed partial class MainForm
                 BackColor = Color.Transparent
             };
     
-            var inspect = ModernButton("Проверить runtime", 190, 42);
-            var prepare = ModernButton("Подготовить Minecraft + Java", 250, 42);
-            var open = ModernButton("Открыть папку", 150, 42);
+            var inspect = ModernButton("Проверить runtime", 170, 42);
+            var prepare = ModernButton("Подготовить Minecraft + Java", 225, 42);
+            var manage = ModernButton("Управление Java", 180, 42);
+            var open = ModernButton("Открыть папку", 135, 42);
             open.Enabled = false;
     
             async Task InspectJavaAsync(bool prepareVersion)
@@ -124,19 +125,37 @@ internal sealed partial class MainForm
                     var resolvedJava = JavaRuntimePathService.ResolveForLaunch(
                         settings.JavaPathOverride, autoJava);
     
+                    var runtime = await JavaRuntimePathService.ProbeAsync(
+                        resolvedJava,
+                        timeout: TimeSpan.FromSeconds(8));
+                    var requirement = JavaRuntimePathService.ResolveRequirement(
+                        JsonSerializer.Serialize(metadata),
+                        launchVersion);
+                    var compatibility = JavaRuntimePathService.EvaluateCompatibility(
+                        runtime,
+                        requirement);
+
                     javaPath.Text = Path.GetFullPath(resolvedJava);
                     open.Enabled = true;
-    
-                    var fileVersion = FileVersionInfo.GetVersionInfo(resolvedJava);
-                    var versionText = string.IsNullOrWhiteSpace(fileVersion.ProductVersion)
-                        ? fileVersion.FileVersion ?? "версия не указана"
-                        : fileVersion.ProductVersion;
-    
-                    details.Text = "Runtime найден. Версия Java: " + versionText +
-                        Environment.NewLine + (string.IsNullOrWhiteSpace(settings.JavaPathOverride)
-                            ? "Путь выбран автоматически через CmlLib для версии " + launchVersion + "."
-                            : "Используется пользовательский Java runtime.");
-                    status.Text = "Java runtime проверен";
+                    details.Text =
+                        $"Java {runtime.Version} · {runtime.Vendor} · {runtime.Architecture}" +
+                        (runtime.DataModelBits is int bits ? $" · {bits}-bit" : string.Empty) +
+                        Environment.NewLine +
+                        compatibility.Message +
+                        Environment.NewLine +
+                        (string.IsNullOrWhiteSpace(settings.JavaPathOverride)
+                            ? "Runtime выбран автоматически через CmlLib."
+                            : "Используется пользовательский runtime.");
+
+                    if (runtime.DataModelBits == 32)
+                        details.Text += Environment.NewLine +
+                            "32-битная Java ограничивает доступный размер heap.";
+
+                    status.Text = compatibility.Level == JavaRuntimeCompatibilityLevel.Exact
+                        ? "Java runtime проверен: версия совпадает"
+                        : compatibility.Level == JavaRuntimeCompatibilityLevel.TooOld
+                            ? "Внимание: выбранная Java старее требования Minecraft"
+                            : "Java runtime проверен с предупреждением";
                 }
                 catch (Exception ex)
                 {
@@ -150,8 +169,74 @@ internal sealed partial class MainForm
                 }
             }
     
+            async Task ManageJavaAsync()
+            {
+                try
+                {
+                    var selectedVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+                    if (string.IsNullOrWhiteSpace(selectedVersion))
+                        throw new InvalidOperationException("Сначала выбери версию Minecraft.");
+
+                    SaveSettings();
+                    ResolveActiveInstance();
+                    SetBusy(true, "Получаю требование Java для выбранного Minecraft…");
+
+                    var activeLauncher = GetLauncher();
+                    var metadata = await activeLauncher.GetVersionAsync(selectedVersion);
+                    var automaticJava = activeLauncher.GetJavaPath(metadata);
+
+                    if (string.IsNullOrWhiteSpace(automaticJava) || !File.Exists(automaticJava))
+                        automaticJava = activeLauncher.GetDefaultJavaPath();
+
+                    var requirement = JavaRuntimePathService.ResolveRequirement(
+                        JsonSerializer.Serialize(metadata),
+                        selectedVersion);
+
+                    SetBusy(false);
+
+                    using var manager = new JavaRuntimeManagerDialog(
+                        requirement,
+                        settings.JavaPathOverride,
+                        automaticJava);
+
+                    if (manager.ShowDialog(this) != DialogResult.OK)
+                        return;
+
+                    var chosenPath = manager.SelectedJavaPath ?? string.Empty;
+                    settings.JavaPathOverride = chosenPath;
+
+                    if (javaPathOverrideInput is not null)
+                        javaPathOverrideInput.Text = chosenPath;
+
+                    SaveSettings();
+
+                    javaPath.Text = string.IsNullOrWhiteSpace(chosenPath)
+                        ? automaticJava ?? string.Empty
+                        : chosenPath;
+                    open.Enabled = !string.IsNullOrWhiteSpace(javaPath.Text) && File.Exists(javaPath.Text);
+
+                    details.Text = string.IsNullOrWhiteSpace(chosenPath)
+                        ? "Для активной сборки восстановлен автоматический выбор Java через CmlLib."
+                        : "Для активной сборки назначена проверенная Java:" +
+                          Environment.NewLine + chosenPath;
+
+                    status.Text = string.IsNullOrWhiteSpace(chosenPath)
+                        ? "Java: автоматический выбор CmlLib"
+                        : "Java сохранена в активной сборке";
+                }
+                catch (Exception ex)
+                {
+                    Fail("Не удалось открыть или сохранить менеджер Java", ex);
+                }
+                finally
+                {
+                    SetBusy(false);
+                }
+            }
+
             inspect.Click += async (_, _) => await InspectJavaAsync(false);
             prepare.Click += async (_, _) => await InspectJavaAsync(true);
+            manage.Click += async (_, _) => await ManageJavaAsync();
             open.Click += (_, _) =>
             {
                 var directory = Path.GetDirectoryName(javaPath.Text);
@@ -171,7 +256,7 @@ internal sealed partial class MainForm
                 }
             };
     
-            actions.Controls.AddRange(new Control[] { inspect, prepare, open });
+            actions.Controls.AddRange(new Control[] { inspect, prepare, manage, open });
             runtimeCard.Controls.Add(actions);
 
             void LayoutJavaCard()
