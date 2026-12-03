@@ -12,15 +12,25 @@ internal sealed class CurseForgeInstalledModsDialog : Form
     private readonly Label status = new();
     private readonly Button removeButton = new();
     private readonly Button refreshButton = new();
+    private readonly Button checkUpdatesButton = new();
+    private readonly Button updateSelectedButton = new();
+    private readonly CurseForgeApiClient api;
+    private readonly HttpClient downloadHttp;
+    private readonly Func<string?> apiKeyProvider;
 
     private IReadOnlyList<CurseForgeManagedModInfo> currentItems =
         Array.Empty<CurseForgeManagedModInfo>();
+    private Dictionary<int, CurseForgeModUpdatePlan> updatePlans = new();
+    private readonly bool hasApiKey;
     private bool isBusy;
 
     public CurseForgeInstalledModsDialog(
         string modsDirectory,
         string minecraftVersion,
-        string loader)
+        string loader,
+        CurseForgeApiClient api,
+        HttpClient downloadHttp,
+        Func<string?> apiKeyProvider)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modsDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(minecraftVersion);
@@ -29,6 +39,10 @@ internal sealed class CurseForgeInstalledModsDialog : Form
         this.modsDirectory = modsDirectory;
         this.minecraftVersion = minecraftVersion;
         this.loader = loader;
+        this.api = api ?? throw new ArgumentNullException(nameof(api));
+        this.downloadHttp = downloadHttp ?? throw new ArgumentNullException(nameof(downloadHttp));
+        this.apiKeyProvider = apiKeyProvider ?? throw new ArgumentNullException(nameof(apiKeyProvider));
+        hasApiKey = CanReadApiKey();
 
         Text = "Установленные моды CurseForge";
         StartPosition = FormStartPosition.CenterParent;
@@ -71,7 +85,7 @@ internal sealed class CurseForgeInstalledModsDialog : Form
         grid.DefaultCellStyle.Font = new Font("Segoe UI", 9f);
         grid.DefaultCellStyle.Padding = new Padding(8, 4, 8, 4);
         grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(20, 28, 43);
-        grid.SelectionChanged += (_, _) => UpdateRemoveEnabled();
+        grid.SelectionChanged += (_, _) => UpdateActionButtons();
         grid.Columns.Add(new DataGridViewTextBoxColumn
         {
             HeaderText = "Mod ID",
@@ -99,8 +113,14 @@ internal sealed class CurseForgeInstalledModsDialog : Form
         grid.Columns.Add(new DataGridViewTextBoxColumn
         {
             HeaderText = "Проверка файла",
-            FillWeight = 20,
-            MinimumWidth = 150
+            FillWeight = 17,
+            MinimumWidth = 140
+        });
+        grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            HeaderText = "Обновление",
+            FillWeight = 14,
+            MinimumWidth = 118
         });
 
         var root = new TableLayoutPanel
@@ -190,7 +210,7 @@ internal sealed class CurseForgeInstalledModsDialog : Form
             Padding = Padding.Empty
         };
         footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 322));
+        footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 570));
         status.Text = "Манифест загружается…";
         status.Dock = DockStyle.Fill;
         status.AutoEllipsis = true;
@@ -239,20 +259,36 @@ internal sealed class CurseForgeInstalledModsDialog : Form
         };
 
         refreshButton.Text = "Проверить файлы";
-        refreshButton.Size = new Size(144, 38);
+        refreshButton.Size = new Size(122, 38);
         refreshButton.Margin = new Padding(6, 1, 0, 1);
         StyleButton(refreshButton, "refresh");
 
+        checkUpdatesButton.Text = "Проверить обновления";
+        checkUpdatesButton.Size = new Size(133, 38);
+        checkUpdatesButton.Margin = new Padding(6, 1, 0, 1);
+        StyleButton(checkUpdatesButton, "search");
+        checkUpdatesButton.Enabled = hasApiKey;
+
+        updateSelectedButton.Text = "Обновить выбранный";
+        updateSelectedButton.Size = new Size(136, 38);
+        updateSelectedButton.Margin = new Padding(6, 1, 0, 1);
+        StyleButton(updateSelectedButton, "download");
+        updateSelectedButton.Enabled = false;
+
         removeButton.Text = "Удалить выбранный";
-        removeButton.Size = new Size(164, 38);
+        removeButton.Size = new Size(148, 38);
         removeButton.Margin = new Padding(6, 1, 0, 1);
         removeButton.Enabled = false;
         StyleButton(removeButton, "trash", danger: true);
 
         refreshButton.Click += async (_, _) => await RefreshAsync();
+        checkUpdatesButton.Click += async (_, _) => await CheckUpdatesAsync();
+        updateSelectedButton.Click += async (_, _) => await ApplySelectedUpdateAsync();
         removeButton.Click += async (_, _) => await RemoveSelectedAsync();
 
         actions.Controls.Add(removeButton);
+        actions.Controls.Add(updateSelectedButton);
+        actions.Controls.Add(checkUpdatesButton);
         actions.Controls.Add(refreshButton);
         footerLayout.Controls.Add(status, 0, 0);
         footerLayout.Controls.Add(actions, 1, 0);
@@ -266,8 +302,236 @@ internal sealed class CurseForgeInstalledModsDialog : Form
         Shown += async (_, _) => await RefreshAsync();
     }
 
+    private bool CanReadApiKey()
+    {
+        try
+        {
+            return !string.IsNullOrWhiteSpace(apiKeyProvider());
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private string ReadApiKey()
+    {
+        var key = apiKeyProvider();
+        if (string.IsNullOrWhiteSpace(key))
+            throw new InvalidOperationException(
+                "Для проверки обновлений нужен собственный одобренный API-ключ CurseForge. " +
+                "Добавь его в настройках лаунчера.");
+
+        return key;
+    }
+
+    private string BuildPlanDetails(CurseForgeModUpdatePlan plan)
+    {
+        var lines = new List<string>
+        {
+            "Доступная версия: " + plan.Candidate.VersionLabel,
+            "File ID: " + plan.Candidate.FileId,
+            "Файл: " + plan.Candidate.FileName
+        };
+
+        if (plan.MissingRequiredDependencies.Count > 0)
+        {
+            lines.Add(
+                "Не найдены обязательные зависимости: " +
+                string.Join(", ", plan.MissingRequiredDependencies));
+        }
+
+        if (plan.InstalledIncompatibilities.Count > 0)
+        {
+            lines.Add(
+                "Конфликтует с установленными CurseForge-модами: " +
+                string.Join(", ", plan.InstalledIncompatibilities));
+        }
+
+        lines.Add(plan.CanApply
+            ? "Обновление прошло проверку зависимостей."
+            : "Обновление заблокировано до устранения конфликтов.");
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private async Task CheckUpdatesAsync()
+    {
+        if (!hasApiKey)
+        {
+            MessageBox.Show(
+                this,
+                "Для проверки обновлений нужен собственный одобренный API-ключ CurseForge. " +
+                "Сохрани его в настройках лаунчера.",
+                "CurseForge API",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return;
+        }
+
+        SetBusy(true);
+        status.Text = "Проверяю стабильные обновления CurseForge для активной версии…";
+
+        try
+        {
+            var plans = await CurseForgeModUpdateService.CheckAsync(
+                api,
+                ReadApiKey(),
+                modsDirectory,
+                minecraftVersion,
+                loader);
+
+            updatePlans = plans.ToDictionary(item => item.Current.ModId);
+
+            foreach (DataGridViewRow row in grid.Rows)
+            {
+                if (row.Tag is not CurseForgeManagedModInfo item)
+                    continue;
+
+                if (!updatePlans.TryGetValue(item.Mod.ModId, out var plan))
+                {
+                    row.Cells[5].Value = "Актуально";
+                    row.Cells[5].ToolTipText =
+                        "Новая стабильная совместимая версия не найдена.";
+                    continue;
+                }
+
+                row.Cells[5].Value = plan.CanApply ? "Доступно" : "Заблокировано";
+                row.Cells[5].ToolTipText = BuildPlanDetails(plan);
+            }
+
+            var available = plans.Count(item => item.CanApply);
+            var blocked = plans.Count(item => !item.CanApply);
+
+            status.Text =
+                "Доступно обновлений: " + available +
+                "; заблокировано зависимостями/конфликтами: " + blocked +
+                "; проверены только стабильные версии для " + minecraftVersion + " / " + loader + ".";
+
+            if (plans.Count == 0)
+                status.Text = "Подходящих стабильных обновлений CurseForge не найдено.";
+
+            UpdateActionButtons();
+        }
+        catch (Exception ex)
+        {
+            updatePlans.Clear();
+            foreach (DataGridViewRow row in grid.Rows)
+            {
+                row.Cells[5].Value = "Не проверено";
+                row.Cells[5].ToolTipText = ex.Message;
+            }
+
+            status.Text = "Проверка обновлений остановлена: " + ex.Message;
+            MessageBox.Show(
+                this,
+                ex.Message,
+                "Проверка обновлений CurseForge",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task ApplySelectedUpdateAsync()
+    {
+        if (grid.SelectedRows.Count == 0
+            || grid.SelectedRows[0].Tag is not CurseForgeManagedModInfo selected)
+            return;
+
+        if (!updatePlans.TryGetValue(selected.Mod.ModId, out var plan))
+        {
+            status.Text = "Сначала проверь обновления CurseForge.";
+            return;
+        }
+
+        if (!plan.CanApply)
+        {
+            MessageBox.Show(
+                this,
+                BuildPlanDetails(plan),
+                "Обновление заблокировано",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
+
+        if (selected.State != CurseForgeManagedFileState.Verified)
+        {
+            MessageBox.Show(
+                this,
+                "Текущий JAR не прошёл проверку целостности. Сначала восстанови или переустанови его.",
+                "Обновление остановлено",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
+
+        var confirmation =
+            "Обновить CurseForge-мод " + selected.Mod.DisplayName + "?" +
+            Environment.NewLine + Environment.NewLine +
+            selected.Mod.VersionLabel + "  →  " + plan.Candidate.VersionLabel +
+            Environment.NewLine +
+            "Новый файл: " + plan.Candidate.FileName +
+            Environment.NewLine + Environment.NewLine +
+            "Старый JAR будет временно сохранён. Новый файл пройдёт проверку размера и SHA-1, " +
+            "манифест переключится только после успешной проверки." +
+            Environment.NewLine +
+            "Если операция сорвётся, NovaCraft попытается восстановить прежний JAR.";
+
+        if (MessageBox.Show(
+            this,
+            confirmation,
+            "Подтверждение обновления CurseForge",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        SetBusy(true);
+        status.Text = "Обновляю " + selected.Mod.DisplayName + "…";
+
+        try
+        {
+            var result = await CurseForgeModUpdateService.ApplyAsync(
+                api,
+                downloadHttp,
+                ReadApiKey(),
+                modsDirectory,
+                minecraftVersion,
+                loader,
+                plan);
+
+            await RefreshAsync();
+            status.Text = result.CleanupWarning
+                ?? "Обновлён " + result.Updated.DisplayName +
+                    ": " + result.Previous.VersionLabel +
+                    " → " + result.Updated.VersionLabel + ".";
+        }
+        catch (Exception ex)
+        {
+            status.Text = "Обновление остановлено: " + ex.Message;
+            MessageBox.Show(
+                this,
+                ex.Message,
+                "Обновление CurseForge",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            await RefreshAsync();
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
     private async Task RefreshAsync()
     {
+        updatePlans.Clear();
         SetBusy(true);
         status.Text = "Проверяю манифест и SHA-1 каждого управляемого JAR…";
 
@@ -286,9 +550,13 @@ internal sealed class CurseForgeInstalledModsDialog : Form
                     item.Mod.DisplayName,
                     item.Mod.VersionLabel + " / " + item.Mod.FileId,
                     item.Mod.FileName,
-                    StateText(item.State))];
+                    StateText(item.State),
+                    hasApiKey ? "Не проверено" : "Нет API-ключа")];
                 row.Tag = item;
                 row.Cells[4].ToolTipText = item.Detail;
+                row.Cells[5].ToolTipText = hasApiKey
+                    ? "Нажми «Проверить обновления», чтобы сравнить с актуальными стабильными файлами CurseForge."
+                    : "Добавь собственный API-ключ CurseForge в настройках лаунчера.";
             }
 
             var verified = currentItems.Count(item => item.State == CurseForgeManagedFileState.Verified);
@@ -298,6 +566,8 @@ internal sealed class CurseForgeInstalledModsDialog : Form
 
             summary.Text = $"{minecraftVersion} · {loader} · {currentItems.Count} записей CurseForge";
             status.Text = $"Проверено: {verified} · отсутствует: {missing} · изменено/сомнительно: {modified}";
+            if (!hasApiKey)
+                status.Text += " · обновления требуют API-ключ CurseForge";
         }
         catch (Exception ex)
         {
@@ -382,14 +652,30 @@ internal sealed class CurseForgeInstalledModsDialog : Form
     {
         isBusy = busy;
         refreshButton.Enabled = !busy;
-        UpdateRemoveEnabled();
+        checkUpdatesButton.Enabled = !busy && hasApiKey;
         grid.Enabled = !busy;
+        UpdateActionButtons();
         Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
     }
 
-    private void UpdateRemoveEnabled()
+    private void UpdateActionButtons()
     {
-        removeButton.Enabled = !isBusy && grid.SelectedRows.Count > 0;
+        var hasSelection = grid.SelectedRows.Count > 0
+            && grid.SelectedRows[0].Tag is CurseForgeManagedModInfo;
+        removeButton.Enabled = !isBusy && hasSelection;
+
+        var canUpdate = false;
+        if (!isBusy
+            && hasApiKey
+            && grid.SelectedRows.Count > 0
+            && grid.SelectedRows[0].Tag is CurseForgeManagedModInfo selected
+            && selected.State == CurseForgeManagedFileState.Verified
+            && updatePlans.TryGetValue(selected.Mod.ModId, out var plan))
+        {
+            canUpdate = plan.CanApply;
+        }
+
+        updateSelectedButton.Enabled = canUpdate;
     }
 
     private static string StateText(CurseForgeManagedFileState state) => state switch

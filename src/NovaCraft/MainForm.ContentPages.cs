@@ -959,7 +959,12 @@ TabPage ModsPage()
                 if (source.SelectedIndex == 1)
                 {
                     using var dialog = new CurseForgeInstalledModsDialog(
-                        modsDirectory, selectedGame, settings.ModLoader);
+                        modsDirectory,
+                        selectedGame,
+                        settings.ModLoader,
+                        curseForgeApi,
+                        curseForgeDownloadHttp,
+                        () => curseForgeApiKeyStore.ReadKey());
                     dialog.ShowDialog(this);
                 }
                 else
