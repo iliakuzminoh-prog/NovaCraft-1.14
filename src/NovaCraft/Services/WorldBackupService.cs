@@ -742,7 +742,7 @@ public static class WorldBackupService
             var parent = Path.GetDirectoryName(destination)
                 ?? throw new InvalidDataException("У файла мира отсутствует родительская папка.");
             Directory.CreateDirectory(parent);
-            EnsureNoReparsePointsInPath(parent);
+            RejectReparsePointsInPath(parent);
 
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             await using var input = entry.Open();
