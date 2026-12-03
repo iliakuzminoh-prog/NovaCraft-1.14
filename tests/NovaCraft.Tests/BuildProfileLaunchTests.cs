@@ -62,6 +62,49 @@ public sealed class BuildProfileLaunchTests
         Assert.True(build.AccountProfileInitialized);
     }
 
+    [Theory]
+    [InlineData(false, 2048)]
+    [InlineData(true, 3072)]
+    public void Capture_PersistsJavaPerformancePresetToBuildStore(bool optimized, int maximumRamMb)
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "NovaCraftBuildProfileLaunch",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            var store = new BuildProfileStore(Path.Combine(directory, "builds.json"));
+            var original = new BuildProfile
+            {
+                Name = "Performance preset test",
+                MaximumRamMb = 1024,
+                FpsBoost = !optimized
+            };
+            store.Save(new[] { original });
+
+            var selectedBuild = Assert.Single(store.Load());
+            var settings = new LauncherSettings
+            {
+                MaximumRamMb = maximumRamMb,
+                FpsBoost = optimized
+            };
+
+            BuildProfileLaunch.Capture(settings, selectedBuild);
+            store.Save(new[] { selectedBuild });
+
+            var reloaded = Assert.Single(store.Load());
+            Assert.Equal(maximumRamMb, reloaded.MaximumRamMb);
+            Assert.Equal(optimized, reloaded.FpsBoost);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Fact]
     public void Apply_UsesSelectedBuildDirectoryAndRuntimeSettings()
     {

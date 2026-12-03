@@ -215,21 +215,59 @@ internal sealed partial class MainForm
                 Size = new Size(374, 64)
             };
             balanced.Controls.Add(balancedDescription);
-            var b1 = ModernButton("Применить", 130, 38); b1.Location = new Point(18,125);
-            b1.Click += (_,_) =>
+            void ApplyJavaPreset(bool optimized)
             {
-                var memory = HardwareDiagnosticsService.GetPhysicalMemoryStatus();
-                var suggested = memory.Available
-                    ? HardwareDiagnosticsService.CalculateSuggestedHeapMb(memory.TotalBytes, memory.AvailableBytes)
-                    : 0;
-                settings.MaximumRamMb = suggested > 0 ? Math.Min(2048, suggested) : 2048;
-                settings.FpsBoost = false;
-                ram.Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
-                boost.Checked = false;
-                SettingsService.Save(settings);
-                active.Text = "Текущий профиль: Сбалансированный";
-                status.Text = "Профиль применён";
+                try
+                {
+                    var memory = HardwareDiagnosticsService.GetPhysicalMemoryStatus();
+                    var suggested = memory.Available
+                        ? HardwareDiagnosticsService.CalculateSuggestedHeapMb(
+                            memory.TotalBytes,
+                            memory.AvailableBytes)
+                        : 0;
+
+                    var maximumHeap = optimized ? 3072 : 2048;
+                    settings.MaximumRamMb = suggested > 0
+                        ? Math.Min(maximumHeap, suggested)
+                        : maximumHeap;
+                    settings.FpsBoost = optimized;
+
+                    ram.Value = Math.Clamp(
+                        settings.MaximumRamMb,
+                        (int)ram.Minimum,
+                        (int)ram.Maximum);
+                    boost.Checked = optimized;
+
+                    // SaveSettings also captures the runtime options into the active
+                    // BuildProfile. A global-only save would let the next build switch
+                    // restore stale FpsBoost/RAM values over this preset.
+                    SaveSettings();
+
+                    active.Text = optimized
+                        ? "Профиль Java: Оптимизированный"
+                        : "Текущий профиль: Сбалансированный";
+                    status.Text = optimized
+                        ? "Оптимизированный профиль Java сохранён для активной сборки"
+                        : "Сбалансированный профиль Java сохранён для активной сборки";
+                }
+                catch (Exception ex)
+                {
+                    Fail("Не удалось сохранить профиль Java", ex);
+                }
+            }
+
+            p.VisibleChanged += (_, _) =>
+            {
+                if (p.Visible)
+                {
+                    active.Text = "Профиль Java: " +
+                        (settings.FpsBoost ? "Оптимизированный" : "Сбалансированный");
+                }
             };
+
+            var b1 = ModernButton("Применить", 130, 38);
+            b1.Location = new Point(18, 125);
+            b1.Click += (_, _) => ApplyJavaPreset(optimized: false);
             balanced.Controls.Add(b1);
             var boostCard = ModernCard(410, 180, "JAVA PERFORMANCE", Color.FromArgb(27, 25, 45));
             boostCard.Location = new Point(455, 145);
@@ -243,21 +281,9 @@ internal sealed partial class MainForm
                 Size = new Size(374, 64)
             };
             boostCard.Controls.Add(boostDescription);
-            var b2 = ModernButton("Включить", 130, 38); b2.Location = new Point(18,125);
-            b2.Click += (_,_) =>
-            {
-                var memory = HardwareDiagnosticsService.GetPhysicalMemoryStatus();
-                var suggested = memory.Available
-                    ? HardwareDiagnosticsService.CalculateSuggestedHeapMb(memory.TotalBytes, memory.AvailableBytes)
-                    : 0;
-                settings.MaximumRamMb = suggested > 0 ? Math.Min(3072, suggested) : 3072;
-                settings.FpsBoost = true;
-                ram.Value = Math.Clamp(settings.MaximumRamMb, (int)ram.Minimum, (int)ram.Maximum);
-                boost.Checked = true;
-                SettingsService.Save(settings);
-                active.Text = "Профиль Java: Оптимизированный";
-                status.Text = "Оптимизированный профиль Java включён";
-            };
+            var b2 = ModernButton("Включить", 130, 38);
+            b2.Location = new Point(18, 125);
+            b2.Click += (_, _) => ApplyJavaPreset(optimized: true);
             boostCard.Controls.Add(b2);
             var safe = ModernCard(841, 175, "БЕЗОПАСНОСТЬ", Color.FromArgb(22, 25, 39));
             safe.Location = new Point(24, 345);
