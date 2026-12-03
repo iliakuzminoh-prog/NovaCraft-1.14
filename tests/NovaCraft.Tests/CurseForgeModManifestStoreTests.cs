@@ -130,7 +130,7 @@ public sealed class CurseForgeModManifestStoreTests
         var mods = Path.Combine(temp.Path, "mods");
         Directory.CreateDirectory(mods);
 
-        var original = "known provider bytes"u8.ToArray();
+        var original = "original"u8.ToArray();
         var path = Path.Combine(mods, "example.jar");
         await File.WriteAllBytesAsync(path, original);
 
@@ -139,9 +139,31 @@ public sealed class CurseForgeModManifestStoreTests
             manifest,
             new[] { CreateRecord(1, 2, "example.jar", original) });
 
-        await File.WriteAllTextAsync(path, "changed after install");
+        await File.WriteAllTextAsync(path, "tampered");
 
         await Assert.ThrowsAsync<CryptographicException>(() =>
+            CurseForgeModManifestStore.VerifyManagedFilesAsync(mods, manifest));
+    }
+
+    [Fact]
+    public async Task VerifyManagedFilesAsync_RejectsChangedJarSize()
+    {
+        using var temp = new TemporaryDirectory();
+        var mods = Path.Combine(temp.Path, "mods");
+        Directory.CreateDirectory(mods);
+
+        var original = "original"u8.ToArray();
+        var path = Path.Combine(mods, "example.jar");
+        await File.WriteAllBytesAsync(path, original);
+
+        var manifest = CreateManifest();
+        CurseForgeModManifestStore.Upsert(
+            manifest,
+            new[] { CreateRecord(1, 2, "example.jar", original) });
+
+        await File.WriteAllTextAsync(path, "this file is now longer");
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
             CurseForgeModManifestStore.VerifyManagedFilesAsync(mods, manifest));
     }
 
