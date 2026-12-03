@@ -1171,8 +1171,14 @@ TabPage ModsPage()
 
         async Task RefreshNewModCatalogAsync(CancellationToken cancellationToken)
         {
-            if (!pageIsActive || modCards.IsDisposed || modFeedLoading || curseForgeModFeedLoading)
+            if (!pageIsActive
+                || modCards.IsDisposed
+                || modFeedLoading
+                || curseForgeModFeedLoading
+                || sort.SelectedIndex != 1)
+            {
                 return;
+            }
 
             var knownProjectKeys = modCards.Controls
                 .Cast<Control>()
@@ -1236,6 +1242,7 @@ TabPage ModsPage()
                 }
 
                 addedCount = newProjects.Count;
+                curseForgeModFeedOffset += addedCount;
             }
             else
             {
@@ -1290,6 +1297,7 @@ TabPage ModsPage()
                 }
 
                 addedCount = newProjects.Count;
+                modFeedOffset += addedCount;
             }
 
             await Task.WhenAll(iconTasks);
