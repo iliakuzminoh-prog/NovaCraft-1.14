@@ -1,5 +1,5 @@
 #define MyAppName "NovaCraft 1.14"
-#define MyAppVersion "1.14.1"
+#define MyAppVersion "1.14.2"
 #define MyAppPublisher "NovaCraft"
 #define MyAppExeName "NovaCraft.exe"
 
@@ -35,7 +35,6 @@ Name: "desktopicon"; Description: "Создать ярлык на рабочем
 
 [Files]
 Source: "..\publish\NovaCraft.exe"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
-Source: "redist\vc_redist.x64.exe"; DestDir: "{tmp}"; DestName: "vc_redist.x64.exe"; Flags: deleteafterinstall
 
 [Dirs]
 Name: "{app}"

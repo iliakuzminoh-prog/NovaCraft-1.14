@@ -1,144 +1,116 @@
 namespace NovaCraft.Services;
 
-public sealed record BuildStorageUsageEstimate(
+public sealed record BuildStorageUsage(
     long TotalBytes,
     int FilesScanned,
-    bool Complete,
-    int EntriesSkipped);
+    int EntriesSkipped,
+    bool Complete);
 
 /// <summary>
-/// Estimates the disk usage of one Minecraft build directory without following
-/// symbolic links or junctions outside the selected directory.
+/// Read-only storage accounting for an isolated build.
+/// Directory junctions and symbolic links are never followed.
 /// </summary>
 public static class BuildStorageUsageService
 {
-    public static Task<BuildStorageUsageEstimate> EstimateAsync(
-        string directory,
+    private const int MaximumEntries = 250_000;
+    private static readonly SemaphoreSlim Gate = new(2, 2);
+
+    public static async Task<BuildStorageUsage> EstimateAsync(
+        string gameDirectory,
         CancellationToken cancellationToken = default)
     {
-        return Task.Run(
-            () => Estimate(directory, cancellationToken),
-            cancellationToken);
-    }
-
-    private static BuildStorageUsageEstimate Estimate(
-        string directory,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(directory))
-            return new BuildStorageUsageEstimate(0, 0, false, 1);
-
-        string root;
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
+        await Gate.WaitAsync(cancellationToken);
         try
         {
-            root = Path.GetFullPath(directory);
+            return await Task.Run(
+                () => Estimate(gameDirectory, cancellationToken),
+                cancellationToken);
         }
-        catch (Exception ex) when (ex is ArgumentException
-                                   or IOException
-                                   or UnauthorizedAccessException
-                                   or NotSupportedException)
+        finally
         {
-            return new BuildStorageUsageEstimate(0, 0, false, 1);
+            Gate.Release();
         }
+    }
 
+    private static BuildStorageUsage Estimate(
+        string gameDirectory,
+        CancellationToken cancellationToken)
+    {
+        var root = Path.GetFullPath(gameDirectory);
         if (!Directory.Exists(root))
-            return new BuildStorageUsageEstimate(0, 0, false, 0);
+            return new BuildStorageUsage(0, 0, 1, Complete: false);
 
+        var rootAttributes = File.GetAttributes(root);
+        if ((rootAttributes & FileAttributes.ReparsePoint) != 0)
+            return new BuildStorageUsage(0, 0, 1, Complete: false);
+
+        var pending = new Stack<string>();
+        pending.Push(root);
         long totalBytes = 0;
         var filesScanned = 0;
-        var entriesSkipped = 0;
+        var skipped = 0;
+        var entriesSeen = 0;
         var complete = true;
-        var pendingDirectories = new Stack<string>();
-        pendingDirectories.Push(root);
 
-        while (pendingDirectories.Count > 0)
+        while (pending.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var currentDirectory = pendingDirectories.Pop();
+            var directory = pending.Pop();
+            IEnumerable<string> entries;
 
             try
             {
-                var attributes = File.GetAttributes(currentDirectory);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    entriesSkipped++;
-                    complete = false;
-                    continue;
-                }
-
-                if ((attributes & FileAttributes.Directory) == 0)
-                {
-                    entriesSkipped++;
-                    complete = false;
-                    continue;
-                }
+                entries = Directory.EnumerateFileSystemEntries(directory).ToArray();
             }
-            catch (Exception ex) when (IsRecoverableFileSystemException(ex))
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                entriesSkipped++;
+                skipped++;
                 complete = false;
                 continue;
             }
 
-            try
+            foreach (var entry in entries)
             {
-                foreach (var entry in Directory.EnumerateFileSystemEntries(currentDirectory))
+                cancellationToken.ThrowIfCancellationRequested();
+                entriesSeen++;
+                if (entriesSeen > MaximumEntries)
+                    return new BuildStorageUsage(totalBytes, filesScanned, skipped + 1, Complete: false);
+
+                try
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-
-                    try
+                    var attributes = File.GetAttributes(entry);
+                    if ((attributes & FileAttributes.ReparsePoint) != 0)
                     {
-                        var attributes = File.GetAttributes(entry);
-                        if ((attributes & FileAttributes.ReparsePoint) != 0)
-                        {
-                            entriesSkipped++;
-                            complete = false;
-                            continue;
-                        }
-
-                        if ((attributes & FileAttributes.Directory) != 0)
-                        {
-                            pendingDirectories.Push(entry);
-                            continue;
-                        }
-
-                        var length = new FileInfo(entry).Length;
-                        totalBytes = checked(totalBytes + length);
-                        filesScanned++;
+                        skipped++;
+                        continue;
                     }
-                    catch (OverflowException)
+
+                    if ((attributes & FileAttributes.Directory) != 0)
                     {
-                        totalBytes = long.MaxValue;
-                        entriesSkipped++;
+                        pending.Push(entry);
+                        continue;
+                    }
+
+                    var info = new FileInfo(entry);
+                    if (!info.Exists || info.Length < 0)
+                    {
+                        skipped++;
                         complete = false;
+                        continue;
                     }
-                    catch (Exception ex) when (IsRecoverableFileSystemException(ex))
-                    {
-                        entriesSkipped++;
-                        complete = false;
-                    }
+
+                    totalBytes = checked(totalBytes + info.Length);
+                    filesScanned++;
                 }
-            }
-            catch (Exception ex) when (IsRecoverableFileSystemException(ex))
-            {
-                entriesSkipped++;
-                complete = false;
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OverflowException)
+                {
+                    skipped++;
+                    complete = false;
+                }
             }
         }
 
-        return new BuildStorageUsageEstimate(
-            totalBytes,
-            filesScanned,
-            complete,
-            entriesSkipped);
-    }
-
-    private static bool IsRecoverableFileSystemException(Exception exception)
-    {
-        return exception is IOException
-            or UnauthorizedAccessException
-            or ArgumentException
-            or NotSupportedException
-            or System.Security.SecurityException;
+        return new BuildStorageUsage(totalBytes, filesScanned, skipped, complete);
     }
 }
