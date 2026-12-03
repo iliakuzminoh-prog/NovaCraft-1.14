@@ -1533,6 +1533,32 @@ TabPage CatalogPage(string title, string projectType)
 
         var worldButton = (Button?)null;
         var worldCaption = (Label?)null;
+        Button? manageInstalledPacks = null;
+
+        if (projectType is "resourcepack" or "shader")
+        {
+            manageInstalledPacks = ModernButton("Установленные пакеты", 158, 36);
+            manageInstalledPacks.Margin = new Padding(0, 0, 8, 8);
+            manageInstalledPacks.Click += (_, _) =>
+            {
+                try
+                {
+                    ResolveActiveInstance();
+                    var kind = projectType == "resourcepack"
+                        ? InstalledContentPackKind.ResourcePack
+                        : InstalledContentPackKind.ShaderPack;
+
+                    using var manager = new ContentPackManagerDialog(
+                        settings.GameDirectory,
+                        kind);
+                    manager.ShowDialog(this);
+                }
+                catch (Exception ex)
+                {
+                    Fail("Не удалось открыть менеджер пакетов", ex);
+                }
+            };
+        }
         if (projectType == "datapack")
         {
             worldButton = new Button
@@ -1570,6 +1596,7 @@ TabPage CatalogPage(string title, string projectType)
         toolbar.Controls.AddRange(new Control[] { heading, description });
         filterRow.Controls.AddRange(new Control[] { search, find, sort });
         if (source is not null) filterRow.Controls.Add(source);
+        if (manageInstalledPacks is not null) filterRow.Controls.Add(manageInstalledPacks);
         if (worldButton != null) filterRow.Controls.Add(worldButton);
         if (worldCaption != null) filterRow.Controls.Add(worldCaption);
         toolbar.Controls.Add(filterRow);
