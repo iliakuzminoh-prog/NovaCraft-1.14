@@ -1474,6 +1474,25 @@ internal static class BuildsPageFactory
                 }
             };
 
+            var manageWorlds = MakeButton("Миры", SystemIcons.Application, 76);
+            manageWorlds.AccessibleName = "Управление мирами этой сборки";
+            manageWorlds.Click += (_, _) =>
+            {
+                try
+                {
+                    using var dialog = new WorldManagementDialog(
+                        build.GameDirectory,
+                        build.Name,
+                        build.MinecraftVersion);
+                    dialog.ShowDialog(p.FindForm());
+                    Refresh();
+                }
+                catch (Exception ex)
+                {
+                    setStatus("Не удалось открыть менеджер миров: " + ex.Message);
+                }
+            };
+
             var duplicate = MakeButton("Копия...", SystemIcons.Asterisk, 104);
             duplicate.Click += async (_, _) =>
             {
@@ -1896,7 +1915,7 @@ internal static class BuildsPageFactory
 
             actions.Controls.AddRange(new Control[]
             {
-                launch, edit, folder, duplicate, remove, exportPack, createBackup, restoreBackup
+                launch, edit, folder, manageWorlds, duplicate, remove, exportPack, createBackup, restoreBackup
             });
             card.Controls.Add(actions);
             card.Controls.Add(info);
