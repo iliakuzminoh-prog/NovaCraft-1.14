@@ -2558,6 +2558,8 @@ internal sealed partial class MainForm : Form
         if (modId <= 0) return;
 
         string? stagingDirectory = null;
+        var operationGateAcquired = false;
+
         try
         {
             SaveSettings();
@@ -2567,7 +2569,18 @@ internal sealed partial class MainForm : Form
 
             var apiKey = RequireCurseForgeApiKey();
             var game = version.SelectedItem?.ToString() ?? settings.LastVersion;
+            var loader = settings.ModLoader;
             var modsDirectory = Path.Combine(settings.GameDirectory, "mods");
+            Directory.CreateDirectory(modsDirectory);
+
+            // Serialize CurseForge and Modrinth changes to the same mods directory.
+            await ModrinthModFileOperationGate.Gate.WaitAsync();
+            operationGateAcquired = true;
+
+            var manifest = CurseForgeModManifestStore.Load(modsDirectory, game, loader);
+            await CurseForgeModManifestStore.VerifyManagedFilesAsync(modsDirectory, manifest);
+            var installedByModId = CurseForgeModManifestStore.GetInstalledByModId(manifest);
+
             var installPlan = new List<(int ModId, JsonObject File, string Title)>();
             var pending = new Queue<(int ModId, string Title)>();
             var visited = new HashSet<int>();
@@ -2582,7 +2595,7 @@ internal sealed partial class MainForm : Form
                 if (!visited.Add(item.ModId)) continue;
 
                 var selectedFile = await SelectCurseForgeFileAsync(
-                    apiKey, item.ModId, game, settings.ModLoader, ".jar");
+                    apiKey, item.ModId, game, loader, ".jar");
                 installPlan.Add((item.ModId, selectedFile, item.Title));
 
                 var dependencies = selectedFile["dependencies"] as JsonArray ?? new JsonArray();
@@ -2601,8 +2614,10 @@ internal sealed partial class MainForm : Form
                 }
             }
 
-            var plannedDownloads = new List<(string FileName, long Length, string Sha1, Uri Url, string Title)>();
+            var plannedDownloads = new List<(CurseForgeInstalledMod Record, Uri Url)>();
             var plannedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var alreadyInstalled = 0;
+
             foreach (var item in installPlan)
             {
                 var fileName = item.File["fileName"]?.ToString() ?? "";
@@ -2614,42 +2629,99 @@ internal sealed partial class MainForm : Form
                     !fileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("CurseForge вернул некорректное имя JAR.");
 
-                if (File.Exists(Path.Combine(modsDirectory, fileName)))
-                {
-                    WriteLog("Файл уже существует, не перезаписываю: " + fileName);
-                    continue;
-                }
-
-                if (!plannedNames.Add(fileName))
-                    throw new InvalidDataException(
-                        "Два файла CurseForge в этом наборе имеют одинаковое имя: " + fileName);
-
                 var length = long.TryParse(item.File["fileLength"]?.ToString(), out var size) ? size : 0;
                 var sha1 = ReadCurseForgeSha1(item.File);
                 var fileId = int.TryParse(item.File["id"]?.ToString(), out var parsedFileId) ? parsedFileId : 0;
                 if (length is <= 0 or > 250L * 1024 * 1024 || fileId <= 0)
                     throw new InvalidDataException("У файла CurseForge некорректный размер или ID.");
 
+                var displayName = item.File["displayName"]?.ToString()?.Trim();
+                if (string.IsNullOrWhiteSpace(displayName))
+                    displayName = item.Title;
+
+                var versionLabel = item.File["displayName"]?.ToString()?.Trim();
+                if (string.IsNullOrWhiteSpace(versionLabel))
+                    versionLabel = fileName;
+
+                DateTimeOffset? fileDateUtc = DateTimeOffset.TryParse(
+                    item.File["fileDate"]?.ToString(),
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                    out var parsedFileDate)
+                    ? parsedFileDate
+                    : null;
+
+                var record = new CurseForgeInstalledMod(
+                    item.ModId,
+                    fileId,
+                    displayName,
+                    versionLabel,
+                    fileName,
+                    length,
+                    sha1.ToUpperInvariant(),
+                    fileDateUtc);
+
+                if (installedByModId.TryGetValue(item.ModId, out var installed))
+                {
+                    if (installed.FileId != record.FileId)
+                    {
+                        throw new InvalidOperationException(
+                            "Мод " + displayName + " уже управляется CurseForge, но API предлагает другой file ID. " +
+                            "Автоматическая замена отключена до появления отдельной проверки обновления.");
+                    }
+
+                    if (!string.Equals(installed.FileName, record.FileName, StringComparison.OrdinalIgnoreCase)
+                        || installed.Size != record.Size
+                        || !string.Equals(installed.Sha1, record.Sha1, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidDataException(
+                            "Метаданные уже установленного CurseForge file ID изменились: " + fileName);
+                    }
+
+                    alreadyInstalled++;
+                    WriteLog("CurseForge уже установлен и проверен: " + installed.FileName + " (mod #" + item.ModId + ").");
+                    continue;
+                }
+
+                // An existing JAR without our provider manifest is user data or belongs to
+                // another installer. Never infer ownership from a matching filename.
+                var destination = Path.Combine(modsDirectory, fileName);
+                if (CurseForgeModManifestStore.EntryExists(destination))
+                {
+                    throw new IOException(
+                        "Файл " + fileName + " уже существует, но не зарегистрирован как управляемый CurseForge-мод. " +
+                        "NovaCraft не будет считать его установленным или перезаписывать его.");
+                }
+
+                if (!plannedNames.Add(fileName))
+                    throw new InvalidDataException(
+                        "Два файла CurseForge в этом наборе имеют одинаковое имя: " + fileName);
+
                 var downloadUri = await curseForgeApi.GetDownloadUrlAsync(apiKey, item.ModId, fileId);
-                plannedDownloads.Add((fileName, length, sha1, downloadUri, item.Title));
+                plannedDownloads.Add((record, downloadUri));
             }
 
             if (plannedDownloads.Count == 0)
             {
-                status.Text = "Все выбранные файлы CurseForge уже находятся в папке mods.";
+                status.Text = "Все выбранные файлы CurseForge уже установлены и сверены по SHA-1. Всего: " + alreadyInstalled + ".";
                 return;
             }
 
             var summary = string.Join(
                 Environment.NewLine,
-                plannedDownloads.Select(item => "• " + item.Title + " — " + item.FileName));
+                plannedDownloads.Select(item =>
+                    "• " + item.Record.DisplayName + " — " + item.Record.FileName +
+                    " (file #" + item.Record.FileId + ")"));
 
             var approval = MessageBox.Show(
                 "Будут установлены файлы CurseForge:" + Environment.NewLine + summary +
                 Environment.NewLine + Environment.NewLine +
-                "Minecraft: " + game + "\nЗагрузчик: " + settings.ModLoader +
+                "Уже установлено и проверено: " + alreadyInstalled +
+                Environment.NewLine +
+                "Minecraft: " + game + "\nЗагрузчик: " + loader +
                 "\nПроверка файлов: SHA-1 из официального API." +
-                "\nСначала все файлы будут проверены во временной папке; затем перенесены в mods." +
+                "\nФайлы сначала загрузятся во временную папку, затем будут перемещены и записаны в манифест CurseForge." +
+                "\nНезарегистрированные JAR с совпадающими именами не перезаписываются." +
                 "\nПапка: активный изолированный экземпляр." +
                 "\n\nПродолжить?",
                 "Установка мода CurseForge",
@@ -2657,7 +2729,6 @@ internal sealed partial class MainForm : Form
                 MessageBoxIcon.Warning);
             if (approval != DialogResult.Yes) return;
 
-            Directory.CreateDirectory(modsDirectory);
             stagingDirectory = Path.Combine(
                 settings.GameDirectory,
                 ".novacraft-curseforge-" + Guid.NewGuid().ToString("N"));
@@ -2667,52 +2738,77 @@ internal sealed partial class MainForm : Form
             var completed = 0;
             foreach (var item in plannedDownloads)
             {
-                status.Text = $"Проверяю CurseForge: {completed + 1}/{plannedDownloads.Count} — {item.FileName}";
+                status.Text = $"Проверяю CurseForge: {completed + 1}/{plannedDownloads.Count} — {item.Record.FileName}";
                 await CurseForgePackService.DownloadFileAsync(
                     curseForgeDownloadHttp,
                     apiKey,
                     item.Url,
                     stagingDirectory,
-                    item.FileName,
-                    item.Length,
-                    item.Sha1);
+                    item.Record.FileName,
+                    item.Record.Size,
+                    item.Record.Sha1);
                 completed++;
             }
 
-            // Commit the verified set only after every download is present and has a matching SHA-1.
-            // If a move fails, remove only the JARs created by this operation.
-            var committedFiles = new List<string>();
+            var committedRecords = new List<CurseForgeInstalledMod>();
             try
             {
+                // Commit only verified staged files. A second collision check closes the
+                // gap between planning and moving if another process touched mods/.
                 foreach (var item in plannedDownloads)
                 {
-                    var stagedPath = Path.Combine(stagingDirectory, item.FileName);
-                    var destination = Path.Combine(modsDirectory, item.FileName);
+                    var stagedPath = Path.Combine(stagingDirectory, item.Record.FileName);
+                    var destination = Path.Combine(modsDirectory, item.Record.FileName);
+                    if (CurseForgeModManifestStore.EntryExists(destination))
+                    {
+                        throw new IOException(
+                            "Файл появился в mods во время загрузки; существующие данные оставлены без изменений: " +
+                            item.Record.FileName);
+                    }
+
                     File.Move(stagedPath, destination, overwrite: false);
-                    committedFiles.Add(destination);
+                    committedRecords.Add(item.Record);
                 }
+
+                CurseForgeModManifestStore.Upsert(manifest, committedRecords);
+                CurseForgeModManifestStore.SaveAtomic(modsDirectory, manifest);
             }
             catch
             {
-                foreach (var path in committedFiles)
+                foreach (var record in committedRecords.AsEnumerable().Reverse())
                 {
                     try
                     {
-                        if (File.Exists(path))
-                            File.Delete(path);
+                        var deleted = await CurseForgeModManifestStore.DeleteIfHashMatchesAsync(
+                            modsDirectory,
+                            record,
+                            CancellationToken.None);
+                        if (!deleted)
+                        {
+                            WriteLog(
+                                "CurseForge rollback preserved a changed file: " + record.FileName);
+                        }
                     }
                     catch (Exception rollbackError)
                     {
-                        WriteLog("Не удалось откатить CurseForge JAR " + Path.GetFileName(path) + ": " + rollbackError.Message);
+                        WriteLog(
+                            "Не удалось безопасно откатить CurseForge JAR " +
+                            record.FileName + ": " + rollbackError.Message);
                     }
                 }
+
                 throw;
             }
 
             foreach (var item in plannedDownloads)
-                WriteLog("Установлен и проверен CurseForge JAR: " + item.FileName);
+                WriteLog(
+                    "Установлен и записан в манифест CurseForge: " +
+                    item.Record.DisplayName + " / " + item.Record.FileName +
+                    " (mod #" + item.Record.ModId + ", file #" + item.Record.FileId + ").");
 
-            status.Text = "Все файлы CurseForge и обязательные зависимости установлены.";
+            status.Text =
+                "Установлено и проверено файлов CurseForge: " + plannedDownloads.Count +
+                "; уже было установлено: " + alreadyInstalled + ".";
         }
         catch (Exception ex)
         {
@@ -2720,6 +2816,9 @@ internal sealed partial class MainForm : Form
         }
         finally
         {
+            if (operationGateAcquired)
+                ModrinthModFileOperationGate.Gate.Release();
+
             SetBusy(false);
             if (!string.IsNullOrWhiteSpace(stagingDirectory) && Directory.Exists(stagingDirectory))
             {
