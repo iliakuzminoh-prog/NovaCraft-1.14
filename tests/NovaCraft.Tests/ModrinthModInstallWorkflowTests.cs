@@ -36,6 +36,72 @@ public sealed class ModrinthModInstallWorkflowTests
     }
 
     [Fact]
+    public void BuildBlockingConflictTextStopsInstallWhenRequiredProjectConflictsWithInstalledMod()
+    {
+        var resolution = new ModrinthDependencyResolution(
+            Array.Empty<ModrinthInstallableFile>(),
+            Array.Empty<ModrinthInstallableFile>(),
+            new[] { "conflicting-mod" },
+            Array.Empty<ModrinthDependencyIssue>(),
+            Array.Empty<ModrinthDependencyIssue>(),
+            0)
+        {
+            InstalledConflicts = new[]
+            {
+                new ModrinthInstalledIncompatibility(
+                    "conflicting-mod",
+                    "Conflicting Mod",
+                    "requested-project",
+                    "installed-version")
+            }
+        };
+
+        var message = ModrinthModInstallWorkflow.BuildBlockingConflictText(resolution);
+
+        Assert.NotNull(message);
+        Assert.Contains("Установка остановлена", message);
+        Assert.Contains("conflicting-mod", message);
+        Assert.Contains("installed-version", message);
+        Assert.Contains("Файлы сборки не изменялись", message);
+    }
+
+    [Fact]
+    public void BuildBlockingConflictTextAllowsRequiredInstallWhenOnlyOptionalConflictsExist()
+    {
+        var resolution = new ModrinthDependencyResolution(
+            Array.Empty<ModrinthInstallableFile>(),
+            new[]
+            {
+                new ModrinthInstallableFile(
+                    "optional-project", "optional-version", "1.0", "optional.jar",
+                    new Uri("https://cdn.modrinth.com/optional.jar"),
+                    new string('d', 128), 512, true)
+            },
+            new[] { "conflicting-mod" },
+            Array.Empty<ModrinthDependencyIssue>(),
+            Array.Empty<ModrinthDependencyIssue>(),
+            0)
+        {
+            OptionalInstalledConflicts = new[]
+            {
+                new ModrinthInstalledIncompatibility(
+                    "conflicting-mod",
+                    "Conflicting Mod",
+                    "optional-project",
+                    "installed-version")
+            }
+        };
+
+        Assert.Null(ModrinthModInstallWorkflow.BuildBlockingConflictText(resolution));
+
+        var review = ModrinthModInstallWorkflow.BuildReviewText(
+            "Example", "1.21.1", "fabric", resolution);
+
+        Assert.Contains("Необязательные зависимости пропущены из-за конфликтов", review);
+        Assert.Contains("conflicting-mod", review);
+    }
+
+    [Fact]
     public void BuildReviewTextTruncatesLongFileLists()
     {
         var files = Enumerable.Range(0, 20)

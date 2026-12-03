@@ -103,6 +103,69 @@ public sealed class ModrinthDependencyResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_ReportsRequiredIncompatibilityWithAlreadyInstalledProject()
+    {
+        var root = CreateVersion(
+            "root-version",
+            "root",
+            new JsonArray(Dependency("incompatible", projectId: "bad-project")));
+
+        using var http = CreateClient(_ =>
+            throw new InvalidOperationException("No network request is needed for an incompatible project reference."));
+
+        var installed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["bad-project"] = "installed-bad-version"
+        };
+
+        var result = await ModrinthDependencyResolver.ResolveAsync(
+            http, "root", root, "1.21.1", "fabric", installed);
+
+        var conflict = Assert.Single(result.InstalledConflicts);
+        Assert.Equal("bad-project", conflict.ProjectId);
+        Assert.Equal("installed-bad-version", conflict.InstalledVersionId);
+        Assert.Equal("root", conflict.SourceProjectId);
+        Assert.Empty(result.OptionalInstalledConflicts);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_KeepsOptionalInstalledConflictsOutOfRequiredBlockers()
+    {
+        var root = CreateVersion(
+            "root-version",
+            "root",
+            new JsonArray(Dependency("optional", projectId: "optional-project")));
+        var optional = CreateVersion(
+            "optional-version",
+            "optional-project",
+            new JsonArray(Dependency("incompatible", projectId: "already-installed")));
+
+        using var http = CreateClient(uri =>
+        {
+            if (uri.AbsolutePath.EndsWith("/project/optional-project/version", StringComparison.Ordinal))
+                return Json(new JsonArray(optional));
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var installed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["already-installed"] = "installed-version"
+        };
+
+        var result = await ModrinthDependencyResolver.ResolveAsync(
+            http, "root", root, "1.21.1", "fabric", installed);
+
+        Assert.Single(result.OptionalFiles);
+        Assert.Empty(result.InstalledConflicts);
+
+        var optionalConflict = Assert.Single(result.OptionalInstalledConflicts);
+        Assert.Equal("already-installed", optionalConflict.ProjectId);
+        Assert.Equal("installed-version", optionalConflict.InstalledVersionId);
+        Assert.Equal("optional-project", optionalConflict.SourceProjectId);
+    }
+
+    [Fact]
     public void SelectBestCompatibleVersion_PrefersReleaseToNewerBetaAndAlpha()
     {
         var versions = new JsonArray(

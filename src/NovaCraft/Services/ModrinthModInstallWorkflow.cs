@@ -45,12 +45,32 @@ internal static class ModrinthModInstallWorkflow
                 Environment.NewLine + issues);
         }
 
+        var blockingConflict = BuildBlockingConflictText(resolution);
+        if (blockingConflict is not null)
+            throw new InvalidOperationException(blockingConflict);
+
         var review = BuildReviewText(
             projectTitle, minecraftVersion, loader, resolution);
         var includeOptional = false;
         DialogResult answer;
 
-        if (resolution.OptionalFiles.Count > 0)
+        if (resolution.OptionalFiles.Count > 0
+            && resolution.OptionalInstalledConflicts.Count > 0)
+        {
+            answer = MessageBox.Show(
+                owner,
+                review + Environment.NewLine + Environment.NewLine +
+                "Необязательные файлы будут пропущены: они конфликтуют с уже установленными модами." +
+                Environment.NewLine + Environment.NewLine +
+                "Продолжить установку только обязательных файлов?",
+                "Необязательные зависимости заблокированы",
+                MessageBoxButtons.OKCancel,
+                MessageBoxIcon.Warning);
+
+            if (answer != DialogResult.OK)
+                throw new OperationCanceledException("Установка отменена пользователем.");
+        }
+        else if (resolution.OptionalFiles.Count > 0)
         {
             answer = MessageBox.Show(
                 owner,
@@ -100,11 +120,39 @@ internal static class ModrinthModInstallWorkflow
         if (resolution.IncompatibleDependencies.Count > 0)
         {
             text.AppendLine();
-            text.AppendLine("Обнаружены несовместимости:");
+            text.AppendLine("Объявленные проектами несовместимости:");
             foreach (var item in resolution.IncompatibleDependencies.Take(12))
                 text.AppendLine("• " + item);
             if (resolution.IncompatibleDependencies.Count > 12)
                 text.AppendLine("… и ещё " + (resolution.IncompatibleDependencies.Count - 12));
+        }
+
+        if (resolution.InstalledConflicts.Count > 0)
+        {
+            text.AppendLine();
+            text.AppendLine("БЛОКИРУЮЩИЙ КОНФЛИКТ С УЖЕ УСТАНОВЛЕННЫМИ МОДАМИ:");
+            foreach (var item in resolution.InstalledConflicts.Take(10))
+            {
+                text.AppendLine(
+                    "• " + item.DisplayName + " (" + item.ProjectId + "), версия " +
+                    item.InstalledVersionId + "; конфликтует с " + item.SourceProjectId);
+            }
+            if (resolution.InstalledConflicts.Count > 10)
+                text.AppendLine("… и ещё " + (resolution.InstalledConflicts.Count - 10));
+        }
+
+        if (resolution.OptionalInstalledConflicts.Count > 0)
+        {
+            text.AppendLine();
+            text.AppendLine("Необязательные зависимости пропущены из-за конфликтов:");
+            foreach (var item in resolution.OptionalInstalledConflicts.Take(10))
+            {
+                text.AppendLine(
+                    "• " + item.DisplayName + " (" + item.ProjectId + "), версия " +
+                    item.InstalledVersionId + "; конфликтует с " + item.SourceProjectId);
+            }
+            if (resolution.OptionalInstalledConflicts.Count > 10)
+                text.AppendLine("… и ещё " + (resolution.OptionalInstalledConflicts.Count - 10));
         }
 
         if (resolution.UnresolvedOptional.Count > 0)
@@ -128,6 +176,29 @@ internal static class ModrinthModInstallWorkflow
         text.AppendLine("SHA-512 проверяет целостность загруженных файлов, но не гарантирует отсутствие вредоносного кода.");
         text.AppendLine("Установка выполняется через временную папку; при ошибке новые файлы удаляются, если их содержимое не изменилось.");
         return text.ToString();
+    }
+
+    internal static string? BuildBlockingConflictText(ModrinthDependencyResolution resolution)
+    {
+        ArgumentNullException.ThrowIfNull(resolution);
+
+        if (resolution.InstalledConflicts.Count == 0)
+            return null;
+
+        var lines = resolution.InstalledConflicts
+            .Select(item =>
+                "• " + item.DisplayName + " (" + item.ProjectId + "), установлена версия " +
+                item.InstalledVersionId + "; конфликт с " + item.SourceProjectId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(12);
+
+        return "Установка остановлена: проект объявляет несовместимость с модом, который уже записан в манифесте этой сборки."
+            + Environment.NewLine
+            + string.Join(Environment.NewLine, lines)
+            + Environment.NewLine
+            + Environment.NewLine
+            + "Удали конфликтующий мод через список установленных модов либо выбери другую версию проекта. "
+            + "Файлы сборки не изменялись.";
     }
 
     private static void AppendFiles(

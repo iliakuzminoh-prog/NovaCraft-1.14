@@ -22,13 +22,34 @@ public sealed record ModrinthDependencyIssue(
     string DependencyType,
     string Reason);
 
+public sealed record ModrinthInstalledIncompatibility(
+    string ProjectId,
+    string DisplayName,
+    string SourceProjectId,
+    string InstalledVersionId);
+
 public sealed record ModrinthDependencyResolution(
     IReadOnlyList<ModrinthInstallableFile> RequiredFiles,
     IReadOnlyList<ModrinthInstallableFile> OptionalFiles,
     IReadOnlyList<string> IncompatibleDependencies,
     IReadOnlyList<ModrinthDependencyIssue> UnresolvedRequired,
     IReadOnlyList<ModrinthDependencyIssue> UnresolvedOptional,
-    int EmbeddedDependenciesSkipped);
+    int EmbeddedDependenciesSkipped)
+{
+    /// <summary>
+    /// Conflicts declared by required projects against projects already tracked
+    /// in this instance's verified Modrinth manifest. These block installation.
+    /// </summary>
+    public IReadOnlyList<ModrinthInstalledIncompatibility> InstalledConflicts { get; init; }
+        = Array.Empty<ModrinthInstalledIncompatibility>();
+
+    /// <summary>
+    /// Conflicts declared by optional projects against already installed projects.
+    /// They block only the optional part of the plan, not the required installation.
+    /// </summary>
+    public IReadOnlyList<ModrinthInstalledIncompatibility> OptionalInstalledConflicts { get; init; }
+        = Array.Empty<ModrinthInstalledIncompatibility>();
+}
 
 /// <summary>
 /// Resolves the Modrinth dependency graph for a specific Minecraft version and loader.
@@ -133,6 +154,8 @@ public static class ModrinthDependencyResolver
         var requiredFiles = new List<ModrinthInstallableFile>();
         var optionalFiles = new List<ModrinthInstallableFile>();
         var incompatible = new List<string>();
+        var installedConflicts = new List<ModrinthInstalledIncompatibility>();
+        var optionalInstalledConflicts = new List<ModrinthInstalledIncompatibility>();
         var unresolvedRequired = new List<ModrinthDependencyIssue>();
         var unresolvedOptional = new List<ModrinthDependencyIssue>();
         var embeddedSkipped = 0;
@@ -250,6 +273,11 @@ public static class ModrinthDependencyResolver
                     case "incompatible":
                     {
                         incompatible.Add(FormatDependencyName(dependency));
+                        AddInstalledIncompatibility(
+                            dependency,
+                            current.ProjectId,
+                            installed,
+                            installedConflicts);
                         break;
                     }
 
@@ -314,6 +342,11 @@ public static class ModrinthDependencyResolver
 
                     case "incompatible":
                         incompatible.Add(FormatDependencyName(dependency));
+                        AddInstalledIncompatibility(
+                            dependency,
+                            current.ProjectId,
+                            installed,
+                            optionalInstalledConflicts);
                         break;
 
                     case "embedded":
@@ -337,7 +370,11 @@ public static class ModrinthDependencyResolver
             incompatible.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
             unresolvedRequired,
             unresolvedOptional,
-            embeddedSkipped);
+            embeddedSkipped)
+        {
+            InstalledConflicts = installedConflicts.Distinct().ToArray(),
+            OptionalInstalledConflicts = optionalInstalledConflicts.Distinct().ToArray()
+        };
     }
 
     private static void EnqueueOptional(
@@ -585,6 +622,26 @@ public static class ModrinthDependencyResolver
 
     private static bool HasPinnedVersion(JsonObject dependency) =>
         !string.IsNullOrWhiteSpace(ReadString(dependency, "version_id"));
+
+    private static void AddInstalledIncompatibility(
+        JsonObject dependency,
+        string sourceProjectId,
+        IReadOnlyDictionary<string, string> installed,
+        ICollection<ModrinthInstalledIncompatibility> conflicts)
+    {
+        var incompatibleProjectId = NullIfWhiteSpace(ReadString(dependency, "project_id"));
+        if (incompatibleProjectId is null
+            || !installed.TryGetValue(incompatibleProjectId, out var installedVersionId))
+        {
+            return;
+        }
+
+        conflicts.Add(new ModrinthInstalledIncompatibility(
+            incompatibleProjectId,
+            FormatDependencyName(dependency),
+            sourceProjectId,
+            installedVersionId));
+    }
 
     private static ModrinthDependencyIssue CreateIssue(
         JsonObject dependency,
