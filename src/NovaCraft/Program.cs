@@ -1778,7 +1778,8 @@ internal sealed partial class MainForm : Form
             TopColor = Color.FromArgb(29, 38, 59),
             BottomColor = Color.FromArgb(18, 25, 42),
             OutlineColor = Color.FromArgb(51, 67, 96),
-            CornerRadius = 18
+            CornerRadius = 18,
+            Tag = "modrinth:" + projectId
         };
 
         var iconTile = new PictureBox
@@ -1936,7 +1937,8 @@ internal sealed partial class MainForm : Form
             TopColor = Color.FromArgb(35, 37, 54),
             BottomColor = Color.FromArgb(21, 25, 40),
             OutlineColor = Color.FromArgb(74, 62, 56),
-            CornerRadius = 18
+            CornerRadius = 18,
+            Tag = "curseforge:" + modId
         };
 
         var picture = new PictureBox

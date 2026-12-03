@@ -1148,8 +1148,17 @@ TabPage ModsPage()
         modCards.ControlAdded += (_, _) => LayoutProjectCards(modCards);
         modCards.Resize += (_, _) => LayoutProjectCards(modCards);
 
+        var autoRefreshTimer = new System.Windows.Forms.Timer
+        {
+            Interval = 180_000
+        };
+        CancellationTokenSource? autoRefreshCancellation = null;
+        var pageIsActive = false;
+        var autoRefreshRunning = false;
+
         async Task Reload()
         {
+            autoRefreshCancellation?.Cancel();
             modFeedQuery = search.Text.Trim();
             modFeedSort = sort.SelectedIndex switch { 1 => "newest", 2 => "updated", _ => "downloads" };
             modFeedOffset = 0;
@@ -1159,6 +1168,170 @@ TabPage ModsPage()
             else
                 await LoadModFeedAsync(true);
         }
+
+        async Task RefreshNewModCatalogAsync(CancellationToken cancellationToken)
+        {
+            if (!pageIsActive || modCards.IsDisposed || modFeedLoading || curseForgeModFeedLoading)
+                return;
+
+            var knownProjectKeys = modCards.Controls
+                .Cast<Control>()
+                .Select(control => control.Tag?.ToString())
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value!)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var iconTasks = new List<Task>();
+            var addedCount = 0;
+
+            using var iconGate = new SemaphoreSlim(4);
+
+            if (source.SelectedIndex == 1)
+            {
+                if (!curseForgeApiKeyStore.HasKey)
+                {
+                    status.Text = "Автообновление CurseForge недоступно: в настройках нет личного API-ключа.";
+                    return;
+                }
+
+                var apiKey = RequireCurseForgeApiKey();
+                var selectedGameVersion = version.SelectedItem?.ToString() ?? settings.LastVersion;
+
+                var projects = await curseForgeApi.SearchAsync(
+                    apiKey,
+                    modFeedQuery,
+                    modpacks: false,
+                    selectedGameVersion,
+                    settings.ModLoader,
+                    index: 0,
+                    pageSize: 24,
+                    sortField: 11,
+                    cancellationToken: cancellationToken);
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var newProjects = ProjectCatalogDelta.FindNewCurseForgeProjects(
+                    projects,
+                    knownProjectKeys);
+
+                foreach (var project in newProjects.Reverse())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    var title = project["name"]?.ToString() ?? "Без названия";
+                    var projectId = project["id"]?.ToString() ?? "unknown";
+                    var card = CreateCurseForgeProjectCard(
+                        project,
+                        modpack: false,
+                        out var picture);
+
+                    modCards.Controls.Add(card);
+                    modCards.Controls.SetChildIndex(card, 0);
+                    iconTasks.Add(LoadCurseForgeIconAsync(
+                        picture,
+                        project["logo"]?["url"]?.ToString(),
+                        project["screenshots"] as JsonArray,
+                        projectId,
+                        iconGate));
+                }
+
+                addedCount = newProjects.Count;
+            }
+            else
+            {
+                var loaderFacet = settings.ModLoader switch
+                {
+                    "forge" => "categories:forge",
+                    "neoforge" => "categories:neoforge",
+                    "quilt" => "categories:quilt",
+                    _ => "categories:fabric"
+                };
+
+                var selectedVersion = version.SelectedItem?.ToString();
+                var facetGroups = new List<string[]>
+                {
+                    new[] { "project_type:mod" },
+                    new[] { loaderFacet }
+                };
+
+                if (!string.IsNullOrWhiteSpace(selectedVersion))
+                    facetGroups.Add(new[] { "versions:" + selectedVersion });
+
+                var facets = Uri.EscapeDataString(JsonSerializer.Serialize(facetGroups));
+                var query = string.IsNullOrWhiteSpace(modFeedQuery)
+                    ? ""
+                    : "&query=" + Uri.EscapeDataString(modFeedQuery);
+
+                var url = "https://api.modrinth.com/v2/search?limit=24&offset=0&index=newest"
+                    + query + "&facets=" + facets;
+
+                var responseJson = await http.GetStringAsync(url, cancellationToken);
+                var root = JsonNode.Parse(responseJson);
+                var hits = root?["hits"] as JsonArray ?? new JsonArray();
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var newProjects = ProjectCatalogDelta.FindNewModrinthProjects(
+                    hits,
+                    knownProjectKeys);
+
+                foreach (var project in newProjects.Reverse())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    var card = CreateProjectCard(project, out var picture, "mod");
+                    modCards.Controls.Add(card);
+                    modCards.Controls.SetChildIndex(card, 0);
+                    iconTasks.Add(LoadProjectIconAsync(
+                        picture,
+                        project["icon_url"]?.ToString(),
+                        iconGate,
+                        project["project_id"]?.ToString()));
+                }
+
+                addedCount = newProjects.Count;
+            }
+
+            await Task.WhenAll(iconTasks);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            status.Text = addedCount > 0
+                ? "Автоматически обнаружено новых модов: " + addedCount
+                : "Каталог проверен автоматически: новых модов пока нет.";
+        }
+
+        autoRefreshTimer.Tick += async (_, _) =>
+        {
+            if (!pageIsActive || autoRefreshRunning || modFeedLoading || curseForgeModFeedLoading)
+                return;
+
+            autoRefreshRunning = true;
+            var refreshCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(50));
+            autoRefreshCancellation = refreshCancellation;
+
+            try
+            {
+                await RefreshNewModCatalogAsync(refreshCancellation.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // A manual filter change or leaving the page cancels this refresh.
+            }
+            catch (Exception ex)
+            {
+                WriteLog("Автообновление каталога модов: " + ex.Message);
+                if (pageIsActive && !IsDisposed)
+                    status.Text = "Автообновление временно недоступно. Уже загруженные моды сохранены.";
+            }
+            finally
+            {
+                autoRefreshRunning = false;
+                if (ReferenceEquals(autoRefreshCancellation, refreshCancellation))
+                    autoRefreshCancellation = null;
+
+                refreshCancellation.Dispose();
+            }
+        };
 
         searchButton.Click += async (_, _) => await Reload();
         search.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await Reload(); } };
@@ -1181,6 +1354,8 @@ TabPage ModsPage()
         p.Controls.Add(top);
         p.Enter += async (_, _) =>
         {
+            pageIsActive = true;
+
             if (modCards.Controls.Count == 0)
             {
                 modFeedQuery = "";
@@ -1192,6 +1367,24 @@ TabPage ModsPage()
                 else
                     await LoadModFeedAsync(true);
             }
+
+            if (!autoRefreshTimer.Enabled)
+                autoRefreshTimer.Start();
+        };
+
+        p.Leave += (_, _) =>
+        {
+            pageIsActive = false;
+            autoRefreshTimer.Stop();
+            autoRefreshCancellation?.Cancel();
+        };
+
+        p.Disposed += (_, _) =>
+        {
+            pageIsActive = false;
+            autoRefreshTimer.Stop();
+            autoRefreshTimer.Dispose();
+            autoRefreshCancellation?.Cancel();
         };
         modCards.Scroll += async (_, e) =>
         {
