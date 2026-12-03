@@ -244,6 +244,56 @@ public static class CurseForgeModManifestStore
         Validate(manifest);
     }
 
+    public static void ReplaceManagedMod(
+        CurseForgeInstalledModManifest manifest,
+        CurseForgeInstalledMod expectedCurrent,
+        CurseForgeInstalledMod replacement)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(expectedCurrent);
+        ArgumentNullException.ThrowIfNull(replacement);
+        Validate(manifest);
+
+        if (expectedCurrent.ModId != replacement.ModId)
+            throw new InvalidOperationException("Обновление не может менять CurseForge mod ID.");
+
+        var index = manifest.Mods.FindIndex(item => item.ModId == expectedCurrent.ModId);
+        if (index < 0)
+            throw new InvalidOperationException("Текущий CurseForge-мод отсутствует в манифесте.");
+
+        if (manifest.Mods[index] != expectedCurrent)
+            throw new InvalidOperationException(
+                "Запись CurseForge изменилась после проверки. Повтори проверку обновлений.");
+
+        ValidateRecord(replacement);
+        var normalized = replacement with
+        {
+            Sha1 = replacement.Sha1.ToUpperInvariant(),
+            DisplayName = replacement.DisplayName.Trim(),
+            VersionLabel = replacement.VersionLabel.Trim()
+        };
+
+        for (var otherIndex = 0; otherIndex < manifest.Mods.Count; otherIndex++)
+        {
+            if (otherIndex == index)
+                continue;
+
+            if (string.Equals(
+                manifest.Mods[otherIndex].FileName,
+                normalized.FileName,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException(
+                    "Новое имя JAR уже принадлежит другому управляемому CurseForge-моду: " +
+                    normalized.FileName);
+            }
+        }
+
+        manifest.Mods[index] = normalized;
+        manifest.UpdatedUtc = DateTimeOffset.UtcNow;
+        Validate(manifest);
+    }
+
     public static bool EntryExists(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
