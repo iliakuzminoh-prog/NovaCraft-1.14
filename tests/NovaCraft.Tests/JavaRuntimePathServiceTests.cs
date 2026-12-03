@@ -193,7 +193,7 @@ public sealed class JavaRuntimePathServiceTests
 
         Assert.Null(requirement.MajorVersion);
         Assert.Contains(
-            "не удалось определить",
+            "отсутствует",
             requirement.Source,
             StringComparison.OrdinalIgnoreCase);
     }
