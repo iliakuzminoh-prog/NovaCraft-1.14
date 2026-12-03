@@ -120,7 +120,7 @@ internal static class ModrinthModInstallWorkflow
         if (resolution.IncompatibleDependencies.Count > 0)
         {
             text.AppendLine();
-            text.AppendLine("Объявленные проектами несовместимости:");
+            text.AppendLine("Обнаружены несовместимости:");
             foreach (var item in resolution.IncompatibleDependencies.Take(12))
                 text.AppendLine("• " + item);
             if (resolution.IncompatibleDependencies.Count > 12)
