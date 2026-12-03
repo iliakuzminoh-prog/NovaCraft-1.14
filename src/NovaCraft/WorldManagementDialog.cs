@@ -651,6 +651,11 @@ internal sealed class WorldManagementDialog : Form
         if (confirmation != DialogResult.Yes)
             return;
 
+        string? restoredWorldName = null;
+        long restoredBytes = 0;
+        var restoredFileCount = 0;
+        string? restoredDirectory = null;
+
         await RunOperationAsync(
             "Восстанавливаю мир " + newName + "…",
             async (progress, token) =>
@@ -662,28 +667,39 @@ internal sealed class WorldManagementDialog : Form
                     progress,
                     token);
 
-                await RefreshWorldsAsync();
-                SelectWorld(result.WorldFolderName);
-
-                statusLabel.Text =
-                    $"Мир восстановлен как «{result.WorldFolderName}»: " +
-                    $"{result.FileCount} файлов, {FormatBytes(result.RestoredBytes)}.";
-
-                MessageBox.Show(
-                    this,
-                    "Мир восстановлен как отдельное сохранение." +
-                    Environment.NewLine + Environment.NewLine +
-                    "Имя: " + result.WorldFolderName +
-                    Environment.NewLine +
-                    "Файлов: " + result.FileCount +
-                    Environment.NewLine +
-                    "Размер данных: " + FormatBytes(result.RestoredBytes) +
-                    Environment.NewLine + Environment.NewLine +
-                    result.WorldDirectory,
-                    "NovaCraft · восстановление завершено",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
+                restoredWorldName = result.WorldFolderName;
+                restoredBytes = result.RestoredBytes;
+                restoredFileCount = result.FileCount;
+                restoredDirectory = result.WorldDirectory;
             });
+
+        if (!string.IsNullOrWhiteSpace(restoredWorldName) && !IsDisposed)
+        {
+            // RunOperationAsync has released the busy state; now the list refresh
+            // can execute instead of returning early because the window is busy.
+            await RefreshWorldsAsync();
+            searchBox.Clear();
+            SelectWorld(restoredWorldName);
+
+            statusLabel.Text =
+                $"Мир восстановлен как «{restoredWorldName}»: " +
+                $"{restoredFileCount} файлов, {FormatBytes(restoredBytes)}.";
+
+            MessageBox.Show(
+                this,
+                "Мир восстановлен как отдельное сохранение." +
+                Environment.NewLine + Environment.NewLine +
+                "Имя: " + restoredWorldName +
+                Environment.NewLine +
+                "Файлов: " + restoredFileCount +
+                Environment.NewLine +
+                "Размер данных: " + FormatBytes(restoredBytes) +
+                Environment.NewLine + Environment.NewLine +
+                restoredDirectory,
+                "NovaCraft · восстановление завершено",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
     }
 
     private async Task RunOperationAsync(
