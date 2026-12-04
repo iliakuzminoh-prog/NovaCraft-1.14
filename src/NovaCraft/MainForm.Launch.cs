@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.IO.Compression;
 using System.Diagnostics;
+using System.Net.NetworkInformation;
 using CmlLib.Core;
 using Imazen.WebP;
 using NovaCraft.Services;
@@ -24,25 +25,43 @@ internal sealed partial class MainForm
 {
 string? GetActiveBuildLoaderVersion(string minecraftVersion, string loader)
     {
-        if (string.IsNullOrWhiteSpace(settings.ActiveBuildId))
-            return null;
-
         var root = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "NovaCraft");
-        var store = new BuildProfileStore(Path.Combine(root, "builds.json"));
-        var build = store.Load().FirstOrDefault(item =>
-            string.Equals(item.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(item.MinecraftVersion, minecraftVersion, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(LoaderIds.Normalize(item.Loader), LoaderIds.Normalize(loader), StringComparison.Ordinal));
-        return string.IsNullOrWhiteSpace(build?.LoaderVersion) ? null : build.LoaderVersion.Trim();
+        var normalizedLoader = LoaderIds.Normalize(loader);
+
+        if (!string.IsNullOrWhiteSpace(settings.ActiveBuildId))
+        {
+            var buildStore = new BuildProfileStore(Path.Combine(root, "builds.json"));
+            var build = buildStore.Load().FirstOrDefault(item =>
+                string.Equals(item.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(item.MinecraftVersion, minecraftVersion, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(LoaderIds.Normalize(item.Loader), normalizedLoader, StringComparison.Ordinal));
+            if (!string.IsNullOrWhiteSpace(build?.LoaderVersion))
+                return build.LoaderVersion.Trim();
+        }
+
+        // Automatic instances are not represented in builds.json. Keep their loader version
+        // in instance.json too, otherwise every launch has to contact the loader provider.
+        var instanceId = !string.IsNullOrWhiteSpace(settings.ActiveInstanceId)
+            ? settings.ActiveInstanceId
+            : settings.ActiveBuildId;
+        if (!string.IsNullOrWhiteSpace(instanceId))
+        {
+            var instance = new InstanceStore(root).Load(instanceId);
+            if (instance is not null &&
+                InstanceStore.Matches(instance, minecraftVersion, normalizedLoader) &&
+                !string.IsNullOrWhiteSpace(instance.LoaderVersion))
+            {
+                return instance.LoaderVersion.Trim();
+            }
+        }
+
+        return null;
     }
 
 void RecordActiveBuildLoaderVersion(string minecraftVersion, string loader, string installedId, string? requestedVersion)
     {
-        if (string.IsNullOrWhiteSpace(settings.ActiveBuildId))
-            return;
-
         var actualVersion = requestedVersion;
         if (string.IsNullOrWhiteSpace(actualVersion))
         {
@@ -72,22 +91,216 @@ void RecordActiveBuildLoaderVersion(string minecraftVersion, string loader, stri
         var root = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "NovaCraft");
-        var store = new BuildProfileStore(Path.Combine(root, "builds.json"));
-        var builds = store.Load().ToList();
-        var active = builds.FirstOrDefault(item =>
-            string.Equals(item.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase));
-        if (active is null)
-            return;
 
-        active.LoaderVersion = actualVersion.Trim();
-        store.Save(builds);
-        var instanceStore = new InstanceStore(root);
-        var instance = instanceStore.Load(active.Id);
-        if (instance is not null)
+        if (!string.IsNullOrWhiteSpace(settings.ActiveBuildId))
         {
-            instance.LoaderVersion = actualVersion.Trim();
-            instanceStore.Save(instance);
+            var buildStore = new BuildProfileStore(Path.Combine(root, "builds.json"));
+            var builds = buildStore.Load().ToList();
+            var activeBuild = builds.FirstOrDefault(item =>
+                string.Equals(item.Id, settings.ActiveBuildId, StringComparison.OrdinalIgnoreCase));
+            if (activeBuild is not null)
+            {
+                activeBuild.LoaderVersion = actualVersion.Trim();
+                buildStore.Save(builds);
+            }
         }
+
+        var instanceId = !string.IsNullOrWhiteSpace(settings.ActiveInstanceId)
+            ? settings.ActiveInstanceId
+            : settings.ActiveBuildId;
+        if (!string.IsNullOrWhiteSpace(instanceId))
+        {
+            var instanceStore = new InstanceStore(root);
+            var instance = instanceStore.Load(instanceId);
+            if (instance is not null &&
+                InstanceStore.Matches(instance, minecraftVersion, loader))
+            {
+                instance.LoaderVersion = actualVersion.Trim();
+                instanceStore.Save(instance);
+            }
+        }
+    }
+
+    string? ComposeInstalledLoaderVersionId(string minecraftVersion, string loader)
+    {
+        var loaderName = LoaderIds.Normalize(loader);
+        if (loaderName == "vanilla")
+            return minecraftVersion;
+
+        var loaderVersion = GetActiveBuildLoaderVersion(minecraftVersion, loaderName);
+        if (string.IsNullOrWhiteSpace(loaderVersion))
+            return null;
+
+        return loaderName switch
+        {
+            "fabric" => "fabric-loader-" + loaderVersion + "-" + minecraftVersion,
+            "quilt" => "quilt-loader-" + loaderVersion + "-" + minecraftVersion,
+            "forge" => minecraftVersion + "-forge-" + loaderVersion,
+            "neoforge" => minecraftVersion + "-neoforge-" + loaderVersion,
+            _ => null
+        };
+    }
+
+    IReadOnlyList<string> FindLocalLoaderVersionCandidates(string minecraftVersion, string loader)
+    {
+        var loaderName = LoaderIds.Normalize(loader);
+        if (loaderName == "vanilla")
+            return Array.Empty<string>();
+
+        var versionsDirectory = GetMinecraftPath().Versions;
+        if (!Directory.Exists(versionsDirectory))
+            return Array.Empty<string>();
+
+        bool MatchesId(string id) => loaderName switch
+        {
+            "fabric" => id.StartsWith("fabric-loader-", StringComparison.OrdinalIgnoreCase) &&
+                        id.EndsWith("-" + minecraftVersion, StringComparison.OrdinalIgnoreCase),
+            "quilt" => id.StartsWith("quilt-loader-", StringComparison.OrdinalIgnoreCase) &&
+                       id.EndsWith("-" + minecraftVersion, StringComparison.OrdinalIgnoreCase),
+            "forge" => id.StartsWith(minecraftVersion + "-forge-", StringComparison.OrdinalIgnoreCase),
+            "neoforge" => id.StartsWith(minecraftVersion + "-neoforge-", StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
+
+        var candidates = new List<(string Id, DateTime LastWriteUtc)>();
+        foreach (var directory in Directory.EnumerateDirectories(versionsDirectory))
+        {
+            var id = Path.GetFileName(directory);
+            if (!MatchesId(id))
+                continue;
+
+            var metadataPath = Path.Combine(directory, id + ".json");
+            if (!File.Exists(metadataPath))
+                continue;
+
+            try
+            {
+                var info = new FileInfo(metadataPath);
+                if (info.Length is <= 0 or > 2 * 1024 * 1024)
+                    continue;
+
+                using var document = JsonDocument.Parse(File.ReadAllText(metadataPath));
+                var json = document.RootElement;
+                if (json.ValueKind != JsonValueKind.Object)
+                    continue;
+
+                if (json.TryGetProperty("id", out var idElement) &&
+                    idElement.ValueKind == JsonValueKind.String &&
+                    !string.Equals(idElement.GetString(), id, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (json.TryGetProperty("inheritsFrom", out var parentElement) &&
+                    parentElement.ValueKind == JsonValueKind.String &&
+                    !string.Equals(parentElement.GetString(), minecraftVersion, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                candidates.Add((id, info.LastWriteTimeUtc));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                WriteLog("Не удалось прочитать локальный профиль загрузчика " + id + ": " + ex.Message);
+            }
+        }
+
+        return candidates
+            .OrderByDescending(item => item.LastWriteUtc)
+            .Select(item => item.Id)
+            .ToArray();
+    }
+
+    async Task<OfflineGameReadiness?> InspectLocalVersionAsync(string versionId)
+    {
+        try
+        {
+            var activeLauncher = GetLauncher();
+            var metadata = await activeLauncher.GetVersionAsync(versionId);
+            var gameFiles = await activeLauncher.ExtractFiles(metadata, CancellationToken.None);
+            var requirements = gameFiles
+                .Select(file => new OfflineGameFileRequirement(file.Path, file.Hash, file.Size))
+                .ToArray();
+
+            var readiness = await OfflineGameReadinessService.CheckAsync(requirements);
+            WriteLog(
+                "Офлайн-проверка " + versionId + ": файлов " + readiness.TotalFileCount +
+                ", отсутствует " + readiness.MissingFileCount +
+                ", повреждено/некорректно " + readiness.InvalidFileCount + ".");
+            foreach (var detail in readiness.Diagnostics)
+                WriteLog("Проблема локального файла: " + detail);
+            return readiness;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            WriteLog("Локальная версия " + versionId + " не готова к офлайн-запуску: " + ex.Message);
+            return null;
+        }
+    }
+
+    async Task<string> EnsureSelectedVersionReadyAsync(string minecraftVersion)
+    {
+        var loaderName = LoaderIds.Normalize(settings.ModLoader);
+        var candidates = new List<string>();
+
+        var knownId = ComposeInstalledLoaderVersionId(minecraftVersion, loaderName);
+        if (!string.IsNullOrWhiteSpace(knownId))
+            candidates.Add(knownId);
+
+        if (loaderName != "vanilla")
+        {
+            foreach (var candidate in FindLocalLoaderVersionCandidates(minecraftVersion, loaderName))
+            {
+                if (!candidates.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+                    candidates.Add(candidate);
+            }
+        }
+
+        OfflineGameReadiness? lastReadiness = null;
+        foreach (var candidate in candidates)
+        {
+            var readiness = await InspectLocalVersionAsync(candidate);
+            if (readiness?.IsReady == true)
+            {
+                if (loaderName != "vanilla")
+                    RecordActiveBuildLoaderVersion(minecraftVersion, loaderName, candidate, null);
+
+                WriteLog("Локальная версия " + candidate + " полностью подготовлена. Установщик и сеть пропущены.");
+                return candidate;
+            }
+
+            if (readiness is not null)
+                lastReadiness = readiness;
+        }
+
+        if (!NetworkInterface.GetIsNetworkAvailable())
+        {
+            var detail = lastReadiness is null
+                ? "Выбранная версия ещё не установлена в этой папке игры."
+                : "Отсутствует файлов: " + lastReadiness.MissingFileCount +
+                  "; повреждено или не совпадает с манифестом: " + lastReadiness.InvalidFileCount + ".";
+
+            throw new InvalidOperationException(
+                "Офлайн-запуск невозможен: " + detail + Environment.NewLine +
+                "Для первой установки или восстановления файлов один раз подключись к интернету, установи выбранную версию, затем её можно запускать без сети.");
+        }
+
+        var installedId = await InstallSelectedLoaderAsync(minecraftVersion);
+        var installedReadiness = await InspectLocalVersionAsync(installedId);
+        if (installedReadiness?.IsReady != true)
+        {
+            var detail = installedReadiness is null
+                ? "CmlLib не смог прочитать локальные метаданные установленной версии."
+                : "Отсутствует файлов: " + installedReadiness.MissingFileCount +
+                  "; повреждено или не совпадает с манифестом: " + installedReadiness.InvalidFileCount + ".";
+
+            throw new InvalidOperationException(
+                "Проверка после установки не пройдена для " + installedId + ". " + detail +
+                " Игра не будет запущена с неполным набором файлов.");
+        }
+
+        return installedId;
     }
 
 async Task<string> InstallSelectedLoaderAsync(string vanillaVersion)
@@ -154,6 +367,7 @@ async Task InstallAsync()
         try
         {
             SaveSettings();
+            ResolveActiveInstance();
             SetBusy(true,"Установка " + settings.ModLoader + " для " + v + "…");
             var installedId = await InstallSelectedLoaderAsync(v);
             settings.LastVersion = v;
@@ -302,7 +516,12 @@ async Task<bool> ConfirmConfiguredJavaCompatibilityAsync(string launchVersion)
     {
         if (version.SelectedItem is not string v) { MessageBox.Show("Сначала выбери версию Minecraft."); return; }
         var activeProfile = settings.OfflineProfiles?.FirstOrDefault(x => x.Id == settings.ActiveProfileId);
-        var nicknameValidation = NickValidator.Validate(activeProfile?.Username);
+        var nickname = activeProfile?.Username;
+        if (string.IsNullOrWhiteSpace(nickname))
+            nickname = settings.Username;
+        if (string.IsNullOrWhiteSpace(nickname))
+            nickname = "NovaPlayer";
+        var nicknameValidation = NickValidator.Validate(nickname);
         if (!nicknameValidation.ok)
         {
             MessageBox.Show(nicknameValidation.error, "Некорректный ник", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -364,7 +583,7 @@ async Task<bool> ConfirmConfiguredJavaCompatibilityAsync(string launchVersion)
             }
 
             SetBusy(true, "Подготовка игры…");
-            launchVersion = await InstallSelectedLoaderAsync(v);
+            launchVersion = await EnsureSelectedVersionReadyAsync(v);
             if (!await ConfirmConfiguredJavaCompatibilityAsync(launchVersion))
                 return;
 
@@ -375,7 +594,7 @@ async Task<bool> ConfirmConfiguredJavaCompatibilityAsync(string launchVersion)
         catch (Exception ex)
         {
             WriteLog("Ошибка запуска: " + ex);
-            if (settings.AutoRepair && IsKnownLaunchError(ex))
+            if (settings.AutoRepair && IsKnownLaunchError(ex) && NetworkInterface.GetIsNetworkAvailable())
             {
                 try
                 {
