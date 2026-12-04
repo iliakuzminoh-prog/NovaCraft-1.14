@@ -373,18 +373,12 @@ MSession CreateOfflineSessionForActiveProfile()
         if (!nicknameValidation.ok)
             throw new InvalidOperationException(nicknameValidation.error);
 
-        if (string.IsNullOrWhiteSpace(profile.Uuid))
+        if (OfflineProfileRules.IsLegacyOrInvalidUuid(profile.Username, profile.Uuid))
             profile.Uuid = OfflineProfileRules.OfflineUuid(profile.Username);
 
         settings.Username = profile.Username;
         SettingsService.Save(settings);
-        return new MSession
-        {
-            Username = profile.Username,
-            UUID = profile.Uuid,
-            AccessToken = "0",
-            Xuid = ""
-        };
+        return OfflineProfileSessionFactory.Create(profile.Username, profile.Uuid);
     }
 
 MLaunchOption CreateLaunchOptions()
