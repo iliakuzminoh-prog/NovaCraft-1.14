@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 namespace NovaCraft.Services;
 
 public sealed record OfflineGameFileRequirement(
-    string Path,
+    string? Path,
     string? ExpectedSha1,
     long ExpectedSize);
 
@@ -66,20 +66,21 @@ public static class OfflineGameReadinessService
             },
             async (file, token) =>
             {
-                string displayName = string.IsNullOrWhiteSpace(file.Path)
+                var filePath = file.Path;
+                string displayName = string.IsNullOrWhiteSpace(filePath)
                     ? "(путь не задан)"
-                    : Path.GetFileName(file.Path);
+                    : Path.GetFileName(filePath) ?? "(имя файла неизвестно)";
 
                 try
                 {
-                    if (string.IsNullOrWhiteSpace(file.Path) || !Path.IsPathRooted(file.Path))
+                    if (string.IsNullOrWhiteSpace(filePath) || !Path.IsPathRooted(filePath))
                     {
                         Interlocked.Increment(ref invalidCount);
                         AddDiagnostic(displayName + ": путь файла не является абсолютным.");
                         return;
                     }
 
-                    var fullPath = Path.GetFullPath(file.Path);
+                    var fullPath = Path.GetFullPath(filePath);
                     var info = new FileInfo(fullPath);
                     if (!info.Exists)
                     {

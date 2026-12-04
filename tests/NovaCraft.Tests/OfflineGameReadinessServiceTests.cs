@@ -106,6 +106,20 @@ public sealed class OfflineGameReadinessServiceTests
     }
 
     [Fact]
+    public async Task CheckAsyncRejectsMissingPath()
+    {
+        var result = await OfflineGameReadinessService.CheckAsync(new[]
+        {
+            new OfflineGameFileRequirement(null, null, 0)
+        });
+
+        Assert.False(result.IsReady);
+        Assert.Equal(0, result.MissingFileCount);
+        Assert.Equal(1, result.InvalidFileCount);
+        Assert.Contains(result.Diagnostics, item => item.Contains("путь", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task CheckAsyncRejectsAnEmptyFileSet()
     {
         var result = await OfflineGameReadinessService.CheckAsync(Array.Empty<OfflineGameFileRequirement>());
@@ -121,9 +135,11 @@ public sealed class OfflineGameReadinessServiceTests
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
+        var unusedPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             OfflineGameReadinessService.CheckAsync(
-                new[] { new OfflineGameFileRequirement(Path.GetTempFileName(), null, 0) },
+                new[] { new OfflineGameFileRequirement(unusedPath, null, 0) },
                 cancellation.Token));
     }
 
