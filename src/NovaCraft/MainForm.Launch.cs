@@ -257,50 +257,20 @@ void RecordActiveBuildLoaderVersion(string minecraftVersion, string loader, stri
             }
         }
 
-        OfflineGameReadiness? lastReadiness = null;
-        foreach (var candidate in candidates)
-        {
-            var readiness = await InspectLocalVersionAsync(candidate);
-            if (readiness?.IsReady == true)
-            {
-                if (loaderName != "vanilla")
-                    RecordActiveBuildLoaderVersion(minecraftVersion, loaderName, candidate, null);
+        var preparation = await OfflineLaunchPreparationService.EnsureReadyAsync(
+            candidates,
+            NetworkInterface.GetIsNetworkAvailable(),
+            InspectLocalVersionAsync,
+            () => InstallSelectedLoaderAsync(minecraftVersion));
 
-                WriteLog("Локальная версия " + candidate + " полностью подготовлена. Установщик и сеть пропущены.");
-                return candidate;
-            }
+        if (loaderName != "vanilla")
+            RecordActiveBuildLoaderVersion(minecraftVersion, loaderName, preparation.VersionId, null);
 
-            if (readiness is not null)
-                lastReadiness = readiness;
-        }
+        WriteLog(preparation.InstalledOnline
+            ? "Версия " + preparation.VersionId + " установлена и проверена. Запуск продолжается."
+            : "Локальная версия " + preparation.VersionId + " полностью подготовлена. Установщик и сеть пропущены.");
 
-        if (!NetworkInterface.GetIsNetworkAvailable())
-        {
-            var detail = lastReadiness is null
-                ? "Выбранная версия ещё не установлена в этой папке игры."
-                : "Отсутствует файлов: " + lastReadiness.MissingFileCount +
-                  "; повреждено или не совпадает с манифестом: " + lastReadiness.InvalidFileCount + ".";
-
-            throw new InvalidOperationException(
-                "Офлайн-запуск невозможен: " + detail + Environment.NewLine +
-                "Для первой установки или восстановления файлов один раз подключись к интернету, установи выбранную версию, затем её можно запускать без сети.");
-        }
-
-        var installedId = await InstallSelectedLoaderAsync(minecraftVersion);
-        var installedReadiness = await InspectLocalVersionAsync(installedId);
-        if (installedReadiness?.IsReady != true)
-        {
-            var detail = installedReadiness is null
-                ? "CmlLib не смог прочитать локальные метаданные установленной версии."
-                : "Отсутствует файлов: " + installedReadiness.MissingFileCount +
-                  "; повреждено или не совпадает с манифестом: " + installedReadiness.InvalidFileCount + ".";
-
-            throw new InvalidOperationException(
-                "Проверка после установки не пройдена для " + installedId + ". " + detail +
-                " Игра не будет запущена с неполным набором файлов.");
-        }
-
-        return installedId;
+        return preparation.VersionId;
     }
 
 async Task<string> InstallSelectedLoaderAsync(string vanillaVersion)
