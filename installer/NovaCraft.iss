@@ -1,4 +1,4 @@
-#define MyAppName "NovaCraft 1.14"
+#define MyAppName "Nova Craft"
 #define MyAppVersion "1.14.2"
 #define MyAppPublisher "NovaCraft"
 #define MyAppExeName "NovaCraft.exe"
@@ -14,7 +14,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=installer-output
-OutputBaseFilename=NovaCraft-1.14-Setup
+OutputBaseFilename=NovaCraft-Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -40,8 +40,12 @@ Source: "..\publish\NovaCraft.exe"; DestDir: "{app}"; DestName: "{#MyAppExeName}
 Name: "{app}"
 
 [Icons]
-Name: "{autoprograms}\NovaCraft 1.14"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
-Name: "{autodesktop}\NovaCraft 1.14"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\Nova Craft"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+Name: "{autodesktop}\Nova Craft"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[InstallDelete]
+Type: files; Name: "{autoprograms}\NovaCraft 1.14.lnk"
+Type: files; Name: "{autodesktop}\NovaCraft 1.14.lnk"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\logs"
@@ -52,7 +56,7 @@ begin
   Result := True;
   if not IsWin64 then
   begin
-    MsgBox('NovaCraft 1.14 требует 64-разрядную Windows.', mbCriticalError, MB_OK);
+    MsgBox('Nova Craft требует 64-разрядную Windows.', mbCriticalError, MB_OK);
     Result := False;
   end;
 end;

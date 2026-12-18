@@ -35,7 +35,7 @@ internal sealed class ContentPackManagerDialog : Form
             ? "Менеджер ресурс-паков"
             : "Менеджер шейдеров";
 
-        Text = title + " · NovaCraft";
+        Text = title + " · Nova Craft";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.Sizable;
         MinimumSize = new Size(850, 500);

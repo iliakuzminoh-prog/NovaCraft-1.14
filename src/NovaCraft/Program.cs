@@ -52,8 +52,8 @@ internal static class Program
         {
             AppDiagnostics.Report(ex, "Main");
             MessageBox.Show(
-                "NovaCraft не смог запуститься. Подробный отчёт сохранён в папке NovaCraft в LocalAppData.\n\n" + ex.Message,
-                "NovaCraft — ошибка запуска",
+                "Nova Craft не смог запуститься. Подробный отчёт сохранён в папке NovaCraft в LocalAppData.\n\n" + ex.Message,
+                "Nova Craft — ошибка запуска",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
         }
@@ -175,7 +175,7 @@ internal sealed partial class MainForm : Form
             Directory.CreateDirectory(settings.GameDirectory);
         }
 
-        Text = "NovaCraft 1.14";
+        Text = "Nova Craft";
 
         // Shared controls must be initialized before the home page can launch Minecraft.
         // SaveSettings() reads them even when the Settings page has never been opened.
@@ -763,7 +763,7 @@ internal sealed partial class MainForm : Form
 
         var sidebarFooter = new Label
         {
-            Text = "NOVACRAFT 1.14\n5 основных разделов",
+            Text = "NOVA CRAFT\n5 основных разделов",
             Dock = DockStyle.Fill,
             ForeColor = Color.FromArgb(88, 97, 119),
             Font = new Font("Segoe UI Semibold", 8, FontStyle.Bold),
@@ -813,7 +813,7 @@ internal sealed partial class MainForm : Form
                 };
                 loaded.Controls.Add(new Label
                 {
-                    Text = "Этот раздел временно недоступен.\n\nNovaCraft продолжит работать. Ошибка записана в LocalAppData\\NovaCraft\\logs\\startup-errors.log.",
+                    Text = "Этот раздел временно недоступен.\n\nNova Craft продолжит работать. Ошибка записана в LocalAppData\\NovaCraft\\logs\\startup-errors.log.",
                     AutoSize = false,
                     Size = new Size(820, 120),
                     ForeColor = Color.OrangeRed,
@@ -869,7 +869,7 @@ internal sealed partial class MainForm : Form
                 shellPageTitle.Text = ShellPageMetadata[index].Title;
             if (shellPageSubtitle is { IsDisposed: false })
                 shellPageSubtitle.Text = ShellPageMetadata[index].Subtitle;
-            Text = "NovaCraft — " + ShellPageMetadata[index].Title;
+            Text = "Nova Craft — " + ShellPageMetadata[index].Title;
         }
     }
 
@@ -1257,14 +1257,14 @@ internal sealed partial class MainForm : Form
 
                 var approval = MessageBox.Show(
                     this,
-                    "NovaCraft не будет устанавливать Sodium или Embeddium на неподтверждённой графике.\n\n" +
+                    "Nova Craft не будет устанавливать Sodium или Embeddium на неподтверждённой графике.\n\n" +
                     compatibilityIssue + "\n\n" +
                     "Вместо замены рендерера доступен набор более осторожных оптимизаций для старых видеокарт:\n" +
                     preview + "\n\n" +
                     "Каждый проект будет отдельно проверен Modrinth на точную версию Minecraft и загрузчик. " +
                     "Modrinth не проверяет совместимость конкретной модели GPU или драйвера. " +
                     "Устанавливаются только стабильные релизы с официального CDN и проверкой SHA-512. " +
-                    "Моды будут записаны в манифест NovaCraft и попадут в дальнейшую проверку обновлений.\n\n" +
+                    "Моды будут записаны в манифест Nova Craft и попадут в дальнейшую проверку обновлений.\n\n" +
                     "Это может уменьшить задержки, расход памяти и лишнюю отрисовку, но не гарантирует прирост FPS, " +
                     "особенно если упор именно в мощность видеокарты. Продолжить?",
                     "Профиль старой видеокарты",
@@ -1352,7 +1352,7 @@ internal sealed partial class MainForm : Form
                 this,
                 "Новых файлов: " + result.InstalledFiles +
                 "\nУже присутствовали: " + result.AlreadyInstalledFiles +
-                "\n\nФайлы проверены по SHA-512 и записаны в манифест NovaCraft. " +
+                "\n\nФайлы проверены по SHA-512 и записаны в манифест Nova Craft. " +
                 "Их можно обновлять через раздел «Проверить обновления».",
                 "Результат установки",
                 MessageBoxButtons.OK,
@@ -2690,7 +2690,7 @@ internal sealed partial class MainForm : Form
                 {
                     throw new IOException(
                         "Файл " + fileName + " уже существует, но не зарегистрирован как управляемый CurseForge-мод. " +
-                        "NovaCraft не будет считать его установленным или перезаписывать его.");
+                        "Nova Craft не будет считать его установленным или перезаписывать его.");
                 }
 
                 if (!plannedNames.Add(fileName))
@@ -3241,7 +3241,7 @@ internal sealed partial class MainForm : Form
         if (build.Loader != "vanilla" && string.IsNullOrWhiteSpace(loaderVersion))
         {
             throw new InvalidOperationException(
-                "Точная версия загрузчика этой сборки не записана. Сначала установи и запусти её из NovaCraft, чтобы сохранить точную версию.");
+                "Точная версия загрузчика этой сборки не записана. Сначала установи и запусти её из Nova Craft, чтобы сохранить точную версию.");
         }
 
         var safeName = string.Join("-", build.Name.Split(
@@ -3816,7 +3816,7 @@ internal sealed partial class MainForm : Form
     {
         WriteLog(message + ": " + ex);
         status.Text = message;
-        MessageBox.Show(FriendlyError(ex), "NovaCraft — проблема", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        MessageBox.Show(FriendlyError(ex), "Nova Craft — проблема", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
 }

@@ -44,7 +44,7 @@ internal sealed class JavaRuntimeManagerDialog : Form
         this.currentJavaPath = currentJavaPath;
         this.automaticJavaPath = automaticJavaPath;
 
-        Text = "Java Runtime Manager · NovaCraft";
+        Text = "Java Runtime Manager · Nova Craft";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.Sizable;
         MinimumSize = new Size(920, 590);
@@ -241,7 +241,7 @@ internal sealed class JavaRuntimeManagerDialog : Form
         detailsLabel.AutoEllipsis = true;
         detailsLabel.Text =
             "Найденные установки сначала только отображаются. Выбери Java и нажми «Проверить выбранную» — " +
-            "только тогда NovaCraft запустит java.exe для чтения версии и архитектуры.";
+            "только тогда Nova Craft запустит java.exe для чтения версии и архитектуры.";
 
         statusLabel.Dock = DockStyle.Bottom;
         statusLabel.Height = 22;
