@@ -702,6 +702,81 @@ TabPage AccountPage()
             SelectProfile(updateActiveBuild: false);
         };
 
+        var elyCard = ModernCard(860, 150, "ELY.BY · ВХОД", Color.FromArgb(22, 25, 39));
+        elyCard.Location = new Point(24, 871);
+        elyCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        var elyStatus = new Label { AutoSize = false, Location = new Point(18, 48), Size = new Size(600, 48), ForeColor = Color.FromArgb(156, 168, 191) };
+        var elyLogin = ModernButton("Войти в Ely.by", 180, 38);
+        elyLogin.Location = new Point(18, 100);
+        var elyLogout = ModernButton("Выйти", 120, 38);
+        elyLogout.Location = new Point(210, 100);
+        elyLogout.BackColor = Color.FromArgb(42, 46, 62);
+        elyCard.Controls.AddRange(new Control[] { elyStatus, elyLogin, elyLogout });
+        p.Controls.Add(elyCard);
+
+        void RefreshElyStatus()
+        {
+            try
+            {
+                var store = new ElySessionStore();
+                var session = store.HasSession ? store.Read() : null;
+                if (session is null)
+                {
+                    elyStatus.Text = "Не выполнен вход. Нужен только для серверов, которые поддерживают Ely.by. Пароль не сохраняется.";
+                    elyLogout.Enabled = false;
+                    return;
+                }
+                elyStatus.Text = "Вход выполнен: " + (session.SelectedProfile?.Name ?? "профиль не выбран") + ". Токены сохранены под вашей учётной записью Windows.";
+                elyLogout.Enabled = true;
+            }
+            catch (Exception ex)
+            {
+                WriteLog("Сессия Ely.by не прочитана: " + ex.Message);
+                elyStatus.Text = "Сохранённая сессия Ely.by повреждена. Войдите заново.";
+                elyLogout.Enabled = true;
+            }
+        }
+
+        elyLogin.Click += (_, _) =>
+        {
+            try
+            {
+                var store = new ElySessionStore();
+                var previous = store.HasSession ? store.Read() : null;
+                var clientToken = previous?.ClientToken ?? Guid.NewGuid().ToString("N");
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+                using var dialog = new ElyByLoginDialog(new ElyByAuthClient(http), clientToken);
+                if (dialog.ShowDialog(this) == DialogResult.OK && dialog.Session is not null)
+                {
+                    store.Save(dialog.Session);
+                    RefreshElyStatus();
+                }
+            }
+            catch (Exception ex)
+            {
+                WriteLog("Вход в Ely.by не выполнен: " + ex);
+                MessageBox.Show("Не удалось выполнить вход в Ely.by. Подробности записаны в журнал.", "Ely.by", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        };
+
+        elyLogout.Click += (_, _) =>
+        {
+            try
+            {
+                new ElySessionStore().Delete();
+                RefreshElyStatus();
+            }
+            catch (Exception ex)
+            {
+                WriteLog("Не удалось удалить сессию Ely.by: " + ex.Message);
+                MessageBox.Show("Не удалось удалить сохранённую сессию Ely.by.", "Ely.by", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        };
+
+        p.Resize += (_, _) => elyCard.Width = Math.Max(620, p.ClientSize.Width - 48);
+        elyCard.Width = Math.Max(620, p.ClientSize.Width - 48);
+        RefreshElyStatus();
+
         p.Resize += (_, _) => LayoutAccountCards();
         LayoutAccountCards();
         return p;
