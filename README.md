@@ -1,4 +1,4 @@
-# NovaCraft 1.14
+# Nova Craft
 
 Windows launcher for Minecraft Java Edition. The current implementation is a C# WinForms application targeting .NET 8 (Windows x64).
 

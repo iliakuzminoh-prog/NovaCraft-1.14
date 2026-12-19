@@ -43,7 +43,7 @@ TabPage LogPage()
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var heading = CreatePremiumPageHeader(
-            "Журнал NovaCraft",
+            "Журнал Nova Craft",
             "События запуска, загрузок и диагностики в реальном времени.",
             "log");
         heading.Dock = DockStyle.Fill;
@@ -1777,7 +1777,7 @@ TabPage NewsPage()
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var heading = CreatePremiumPageHeader(
-            "Новости NovaCraft",
+            "Новости Nova Craft",
             "Официальные выпуски, заметки и изменения лаунчера.",
             "news",
             reservedRightWidth: 128);
@@ -1847,7 +1847,7 @@ TabPage NewsPage()
 
         var emptyTitle = new Label
         {
-            Text = "Загрузка выпусков NovaCraft…",
+            Text = "Загрузка выпусков Nova Craft…",
             Dock = DockStyle.Fill,
             ForeColor = Color.FromArgb(245, 247, 252),
             Font = new Font("Segoe UI Semibold", 17, FontStyle.Bold),
@@ -1920,7 +1920,7 @@ TabPage NewsPage()
         }, 0, 0);
         sourcesLayout.Controls.Add(new Label
         {
-            Text = "Официальные объявления NovaCraft",
+            Text = "Официальные объявления Nova Craft",
             Dock = DockStyle.Fill,
             ForeColor = Color.FromArgb(232, 238, 248),
             Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold),
@@ -2142,7 +2142,7 @@ TabPage NewsPage()
 
                 emptyTitle.Text = visibleReleases.Count == 0
                     ? "Пока нет опубликованных выпусков"
-                    : "Последние выпуски NovaCraft";
+                    : "Последние выпуски Nova Craft";
                 emptyDescription.Text = visibleReleases.Count == 0
                     ? "GitHub ответил успешно, но публичных выпусков пока нет."
                     : "Релизы загружены из репозитория. Предварительные версии помечены отдельно; ничего не устанавливается без действия пользователя.";
@@ -2154,7 +2154,7 @@ TabPage NewsPage()
                 if (page.IsDisposed)
                     return;
                 emptyTitle.Text = "Не удалось получить выпуски";
-                emptyDescription.Text = "Проверь подключение к GitHub. Ошибка записана в журнал NovaCraft.";
+                emptyDescription.Text = "Проверь подключение к GitHub. Ошибка записана в журнал Nova Craft.";
                 sourceStatus.Text = "GitHub Releases · ошибка загрузки";
                 WriteLog("Не удалось загрузить GitHub Releases: " + ex);
             }
@@ -2199,7 +2199,7 @@ TabPage MusicPage()
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 174));
 
         var heading = CreatePremiumPageHeader(
-            "Музыка NovaCraft",
+            "Музыка Nova Craft",
             "Встроенная оригинальная тема и локальный плейлист. Файлы не отправляются в интернет.",
             "music");
         heading.Dock = DockStyle.Fill;
@@ -2315,7 +2315,7 @@ TabPage MusicPage()
 
         var nowPlaying = new Label
         {
-            Text = "NovaCraft — оригинальная тема",
+            Text = "Nova Craft — оригинальная тема",
             Dock = DockStyle.Fill,
             ForeColor = Color.White,
             Font = new Font("Segoe UI Semibold", 13, FontStyle.Bold),
@@ -2603,7 +2603,7 @@ TabPage MusicPage()
                 trackList.SelectedIndex = index;
                 nowPlaying.Text = entry.ToString();
                 playerStatus.Text = entry.IsBuiltIn
-                    ? "Воспроизводится встроенная оригинальная тема NovaCraft."
+                    ? "Воспроизводится встроенная оригинальная тема Nova Craft."
                     : "Воспроизводится локальный файл. Он не копируется и не отправляется в сеть.";
                 playPause.Text = "Ⅱ  Пауза";
 

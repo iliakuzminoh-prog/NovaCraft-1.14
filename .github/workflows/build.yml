@@ -72,7 +72,7 @@ jobs:
           Write-Host "NovaCraft.exe: $([math]::Round($exe.Length / 1MB,2)) MB"
       - name: Package portable ZIP
         shell: pwsh
-        run: Compress-Archive -Path publish/NovaCraft.exe -DestinationPath NovaCraft-1.14-win-x64-portable.zip -Force
+        run: Compress-Archive -Path publish/NovaCraft.exe -DestinationPath NovaCraft-win-x64-portable.zip -Force
       - name: Download Microsoft Visual C++ Runtime
         shell: pwsh
         run: |
@@ -92,11 +92,11 @@ jobs:
           if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
           & $iscc "installer\NovaCraft.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
-          if (!(Test-Path "installer\installer-output\NovaCraft-1.14-Setup.exe")) { throw "Installer EXE was not created at installer/installer-output" }
+          if (!(Test-Path "installer\installer-output\NovaCraft-Setup.exe")) { throw "Installer EXE was not created at installer/installer-output" }
       - name: Test installer install and uninstall
         shell: pwsh
         run: |
-          $setup = (Resolve-Path "installer/installer-output/NovaCraft-1.14-Setup.exe").Path
+          $setup = (Resolve-Path "installer/installer-output/NovaCraft-Setup.exe").Path
           $testDir = Join-Path $env:RUNNER_TEMP "NovaCraft Installer Smoke Test"
           $log = Join-Path $env:RUNNER_TEMP "novacraft-installer-test.log"
           $installArgs = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$testDir`"", "/LOG=`"$log`"")
@@ -133,8 +133,8 @@ jobs:
           Write-Host "Installer smoke test passed: install, file verification, uninstall."
       - uses: actions/upload-artifact@v4
         with:
-          name: NovaCraft-1.14-Windows
+          name: NovaCraft-Windows
           path: |
-            installer/installer-output/NovaCraft-1.14-Setup.exe
-            NovaCraft-1.14-win-x64-portable.zip
+            installer/installer-output/NovaCraft-Setup.exe
+            NovaCraft-win-x64-portable.zip
           if-no-files-found: error
