@@ -32,7 +32,7 @@ public sealed class ElySessionStoreTests
     {
         using var dir = new TemporaryDirectory();
         var store = new ElySessionStore(System.IO.Path.Combine(dir.Path, "elyby.session"));
-        var session = new ElySession("access-xyz", "client-abc",
+        var session = new ElyBySession("access-xyz", "client-abc",
             new ElyByProfile("0123456789abcdef0123456789abcdef", "Steve"));
 
         store.Save(session);
@@ -52,7 +52,7 @@ public sealed class ElySessionStoreTests
         var path = System.IO.Path.Combine(dir.Path, "elyby.session");
         var store = new ElySessionStore(path);
 
-        store.Save(new ElySession("access-xyz-visible", "client-abc", null));
+        store.Save(new ElyBySession("access-xyz-visible", "client-abc", null));
 
         var bytes = File.ReadAllBytes(path);
         var text = System.Text.Encoding.UTF8.GetString(bytes);
@@ -65,7 +65,7 @@ public sealed class ElySessionStoreTests
     {
         using var dir = new TemporaryDirectory();
         var store = new ElySessionStore(System.IO.Path.Combine(dir.Path, "elyby.session"));
-        store.Save(new ElySession("access-1", "client-1", null));
+        store.Save(new ElyBySession("access-1", "client-1", null));
 
         store.Delete();
 

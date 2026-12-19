@@ -21,7 +21,7 @@ public sealed class ElySessionStore
 
     public bool HasSession => File.Exists(filePath);
 
-    public ElySession? Read()
+    public ElyBySession? Read()
     {
         if (!File.Exists(filePath))
             return null;
@@ -46,7 +46,7 @@ public sealed class ElySessionStore
             if (!string.IsNullOrWhiteSpace(stored.ProfileId) && !string.IsNullOrWhiteSpace(stored.ProfileName))
                 profile = new ElyByProfile(stored.ProfileId, stored.ProfileName);
 
-            return new ElySession(stored.AccessToken, stored.ClientToken, profile);
+            return new ElyBySession(stored.AccessToken, stored.ClientToken, profile);
         }
         catch (CryptographicException ex)
         {
@@ -64,7 +64,7 @@ public sealed class ElySessionStore
         }
     }
 
-    public void Save(ElySession session)
+    public void Save(ElyBySession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentException.ThrowIfNullOrWhiteSpace(session.AccessToken);
