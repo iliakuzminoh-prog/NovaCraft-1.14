@@ -4,138 +4,92 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nova Craft — лаунчер Minecraft Java</title>
-<meta name="description" content="Nova Craft — лаунчер Minecraft Java Edition для Windows: изолированные сборки, каталог версий Mojang, моды и модпаки Modrinth и CurseForge, офлайн-профили.">
+<meta name="description" content="Nova Craft — лаунчер Minecraft Java Edition для Windows. Сборки в отдельных папках, моды с Modrinth, вход без Microsoft.">
+<meta property="og:title" content="Nova Craft — лаунчер Minecraft Java">
+<meta property="og:description" content="Сборки в отдельных папках, моды с Modrinth и офлайн-профили.">
+<meta property="og:image" content="https://nova-craft.onrender.com/assets/nova-craft-background.webp">
+<meta property="og:type" content="website">
 <link rel="icon" href="assets/nova-craft-cube-256.png" type="image/png">
 <style>
   :root {
     --bg: #07090d;
     --panel: #0e131b;
-    --panel-2: #131a25;
     --line: #1f2937;
-    --text: #e8edf5;
-    --muted: #8793a8;
+    --text: #eef2f8;
+    --muted: #9aa5ba;
     --lime: #b6ff5c;
-    --lime-dim: rgba(182,255,92,.12);
     --violet: #a46bff;
-    --amber: #ffb34d;
-    --r: 6px;
-    --mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+    --r: 14px;
     --sans: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { scroll-behavior: smooth; }
-  body {
-    background: var(--bg); color: var(--text);
-    font-family: var(--sans); line-height: 1.6;
-    background-image:
-      linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
-    background-size: 32px 32px;
-    overflow-x: hidden;
-  }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.6; overflow-x: hidden; }
   a { color: inherit; text-decoration: none; }
   img { display: block; max-width: 100%; }
   .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
 
-  header { border-bottom: 1px solid var(--line); background: rgba(7,9,13,.92); position: sticky; top: 0; z-index: 5; }
-  .nav { display: flex; align-items: center; justify-content: space-between; height: 60px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-weight: 700; letter-spacing: 1px; }
-  .brand img { width: 28px; height: 28px; border-radius: 6px; }
-  .nav .links { display: flex; gap: 24px; font-size: 14px; color: var(--muted); }
-  .nav .links a:hover { color: var(--lime); }
+  header { position: sticky; top: 0; z-index: 5; background: rgba(7,9,13,.88); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .nav { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; }
+  .nav-links { display: flex; gap: 24px; font-size: 15px; color: var(--muted); }
+  .nav-links a:hover { color: var(--text); }
 
-  .btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    min-height: 44px; padding: 12px 20px; border-radius: var(--r);
-    font-family: var(--mono); font-size: 14px; font-weight: 700;
-    background: var(--lime); color: #0a1200;
-    border: 1px solid var(--lime);
-    box-shadow: 4px 4px 0 rgba(182,255,92,.25);
-    transition: transform .12s, box-shadow .12s, border-color .12s, color .12s;
-  }
-  .btn:hover { transform: translate(-2px,-2px); box-shadow: 6px 6px 0 rgba(182,255,92,.3); }
-  .btn:focus-visible { outline: 2px solid var(--violet); outline-offset: 3px; }
-  .btn.ghost { background: transparent; color: var(--text); border-color: var(--line); box-shadow: none; }
-  .btn.ghost:hover { border-color: var(--lime); color: var(--lime); transform: none; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 24px; border-radius: 12px; font-weight: 700; font-size: 16px; background: linear-gradient(135deg, var(--violet), #6d8bff); color: #fff; box-shadow: 0 12px 30px -12px rgba(164,107,255,.8); transition: transform .15s, box-shadow .15s; }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 18px 36px -12px rgba(164,107,255,.9); }
+  .btn:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+  .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); box-shadow: none; }
+  .btn.ghost:hover { border-color: var(--violet); }
 
-  .hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
-  .hero-art {
-    position: absolute; inset: 0; z-index: 0;
-    background: url("assets/nova-craft-background.webp") center 40% / cover no-repeat;
-    opacity: .35;
-  }
-  .hero::after {
-    content: ""; position: absolute; inset: 0; z-index: 1;
-    background: linear-gradient(180deg, rgba(7,9,13,.35) 0%, rgba(7,9,13,.85) 70%, var(--bg) 100%);
-  }
-  .hero-inner {
-    position: relative; z-index: 2;
-    padding-top: 84px; padding-bottom: 64px;
-    display: grid; grid-template-columns: 1.15fr .85fr; gap: 48px; align-items: center;
-  }
-  .tag { display: inline-block; font-family: var(--mono); font-size: 12px; color: var(--lime); border: 1px solid var(--lime-dim); background: rgba(7,9,13,.6); padding: 4px 10px; border-radius: 3px; margin-bottom: 22px; }
-  h1 { font-size: clamp(38px, 6vw, 68px); line-height: 1.02; letter-spacing: -2px; font-weight: 800; }
-  h1 em { font-style: normal; color: var(--lime); }
-  .lead { color: #aab4c8; font-size: 18px; margin: 22px 0 32px; max-width: 520px; }
-  .cta { display: flex; gap: 14px; flex-wrap: wrap; }
-  .facts { margin-top: 26px; display: flex; gap: 20px; flex-wrap: wrap; font-family: var(--mono); font-size: 12px; color: var(--muted); }
-  .facts span::before { content: "▸ "; color: var(--lime); }
+  .hero { position: relative; overflow: hidden; padding: 96px 0 88px; text-align: center; }
+  .hero-bg { position: absolute; inset: 0; background: url("assets/nova-craft-background.webp") center 35% / cover no-repeat; opacity: .3; }
+  .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(7,9,13,.4) 0%, rgba(7,9,13,.75) 60%, var(--bg) 100%); }
+  .hero-inner { position: relative; z-index: 1; }
+  .eyebrow { display: inline-block; font-size: 14px; color: var(--lime); border: 1px solid rgba(182,255,92,.3); padding: 6px 14px; border-radius: 999px; margin-bottom: 26px; background: rgba(7,9,13,.5); }
+  h1 { font-size: clamp(38px, 6.5vw, 66px); line-height: 1.05; letter-spacing: -1.5px; font-weight: 800; max-width: 820px; margin: 0 auto; }
+  h1 span { background: linear-gradient(90deg, var(--violet), var(--lime)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { color: #b9c2d3; font-size: 19px; max-width: 620px; margin: 24px auto 36px; }
+  .cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
 
-  .hero-side { display: grid; gap: 20px; justify-items: center; }
-  .app-icon {
-    width: min(340px, 80vw); height: auto; aspect-ratio: 1 / 1;
-    border-radius: 22%; border: 1px solid var(--line);
-    box-shadow: 0 30px 60px -30px rgba(164,107,255,.55);
-  }
-  .term { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
-  .term-bar { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
-  .term-bar i { width: 10px; height: 10px; border-radius: 50%; background: #2a3445; }
-  .term pre { padding: 18px; font-family: var(--mono); font-size: 12.5px; line-height: 1.8; color: #b8c4d8; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .term .k { color: var(--lime); } .term .a { color: var(--amber); } .term .d { color: #5b6b85; }
+  section { padding: 84px 0; border-top: 1px solid var(--line); }
+  .kicker { color: var(--lime); font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+  h2 { font-size: clamp(28px, 4vw, 40px); letter-spacing: -.8px; line-height: 1.15; margin-bottom: 14px; }
+  .sub { color: var(--muted); font-size: 18px; max-width: 640px; margin-bottom: 44px; }
 
-  section { padding: 64px 0; border-top: 1px solid var(--line); }
-  .kicker { font-family: var(--mono); font-size: 12px; color: var(--lime); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 10px; }
-  h2 { font-size: clamp(26px, 4vw, 38px); letter-spacing: -1px; margin-bottom: 12px; }
-  .sub { color: var(--muted); max-width: 620px; margin-bottom: 36px; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 30px; transition: border-color .2s, transform .2s; }
+  .card:hover { border-color: rgba(164,107,255,.5); transform: translateY(-3px); }
+  .card .icon { width: 44px; height: 44px; border-radius: 12px; background: rgba(164,107,255,.15); display: grid; place-items: center; font-size: 22px; margin-bottom: 18px; }
+  .card h3 { font-size: 20px; margin-bottom: 10px; }
+  .card p { color: var(--muted); font-size: 16px; }
 
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
-  .cell { background: var(--panel); padding: 26px; }
-  .cell:hover { background: var(--panel-2); }
-  .cell .n { font-family: var(--mono); font-size: 12px; color: var(--lime); margin-bottom: 14px; }
-  .cell h3 { font-size: 17px; margin-bottom: 8px; }
-  .cell p { color: var(--muted); font-size: 14.5px; }
+  .roadmap { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+  .item { display: flex; gap: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 24px; }
+  .dot { flex: 0 0 12px; height: 12px; margin-top: 8px; border-radius: 50%; }
+  .dot.done { background: var(--lime); }
+  .dot.soon { background: var(--violet); }
+  .item h3 { font-size: 18px; margin-bottom: 6px; }
+  .item p { color: var(--muted); font-size: 15px; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 6px; margin-bottom: 8px; }
+  .tag.done { background: rgba(182,255,92,.14); color: var(--lime); }
+  .tag.soon { background: rgba(164,107,255,.16); color: #c9a8ff; }
 
-  .banner-frame { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--panel); }
-  .banner-frame img { width: 100%; height: auto; }
-  .cap { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .final { text-align: center; background: linear-gradient(135deg, rgba(164,107,255,.16), rgba(109,139,255,.08)); border: 1px solid var(--line); border-radius: 24px; padding: 64px 24px; }
+  .final p { color: var(--muted); font-size: 17px; max-width: 560px; margin: 14px auto 30px; }
+  .note { color: var(--muted); font-size: 14px; margin-top: 18px; }
 
-  .loaders { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
-  .chip { font-family: var(--mono); font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); background: var(--panel); }
-  .chip b { color: var(--text); font-weight: 700; }
-
-  .status { width: 100%; border-collapse: collapse; font-size: 14.5px; }
-  .status td { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  .status td:first-child { font-family: var(--mono); width: 170px; white-space: nowrap; }
-  .ok { color: var(--lime); } .wip { color: var(--amber); } .no { color: #ff6b6b; }
-
-  .dl { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 40px 24px; text-align: center; }
-  .dl .sub { margin: 0 auto; }
-  .dl .cta { justify-content: center; margin-top: 24px; }
-  .note { color: var(--muted); font-size: 14px; margin: 18px auto 0; max-width: 620px; }
-
-  footer { border-top: 1px solid var(--line); padding: 28px 0; color: var(--muted); font-size: 13px; }
+  footer { border-top: 1px solid var(--line); padding: 28px 0; color: var(--muted); font-size: 14px; }
   .foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 
   @media (max-width: 820px) {
-    .hero-inner, .banner-split { grid-template-columns: 1fr; }
-    .hero-inner { padding-top: 56px; gap: 36px; }
-    .hero-side { order: -1; }
-    .app-icon { width: 180px; }
-    .grid { grid-template-columns: 1fr; }
-    .nav .links { display: none; }
-    .status td:first-child { width: 120px; white-space: normal; }
-    .btn { width: 100%; }
-    .cta .btn { flex: 1 1 100%; }
+    .nav-links { display: none; }
+    .hero { padding: 64px 0 60px; }
+    .lead { font-size: 17px; }
+    .cards, .roadmap { grid-template-columns: 1fr; }
+    section { padding: 60px 0; }
+    .cta .btn { width: 100%; }
+    .final { padding: 44px 20px; }
   }
 </style>
 </head>
@@ -144,114 +98,90 @@
 <header>
   <div class="wrap nav">
     <a class="brand" href="#top"><img src="assets/nova-craft-cube-256.png" alt="">Nova Craft</a>
-    <nav class="links">
-      <a href="#features">Возможности</a>
-      <a href="#status">Статус</a>
-      <a href="#download">Скачать</a>
-      <a href="https://github.com/iliakuzminoh-prog/NovaCraft-1.14" rel="noopener">GitHub</a>
+    <nav class="nav-links">
+      <a href="#why">Почему</a>
+      <a href="#roadmap">Что дальше</a>
+      <a href="#get">Скачать</a>
     </nav>
   </div>
 </header>
 
 <main id="top">
   <div class="hero">
-    <div class="hero-art" aria-hidden="true"></div>
+    <div class="hero-bg" aria-hidden="true"></div>
     <div class="wrap hero-inner">
-      <div>
-        <div class="tag">Minecraft Java Edition • Windows 10/11 x64</div>
-        <h1>Лаунчер,<br>где у каждой<br>сборки <em>свой дом</em></h1>
-        <p class="lead">Nova Craft устанавливает версии Minecraft, моды и модпаки в изолированные сборки. Общие тяжёлые файлы хранятся один раз, а моды и миры разных сборок не смешиваются.</p>
-        <div class="cta">
-          <a href="https://github.com/iliakuzminoh-prog/NovaCraft-1.14" class="btn" rel="noopener">Исходный код на GitHub</a>
-          <a href="#download" class="btn ghost">Статус загрузки</a>
-        </div>
-        <div class="facts">
-          <span>Офлайн-профили</span>
-          <span>Без входа Microsoft</span>
-          <span>Modrinth + CurseForge</span>
-        </div>
-      </div>
-
-      <div class="hero-side">
-        <img class="app-icon" src="assets/nova-craft-icon-512.png" alt="Значок Nova Craft" width="340" height="340">
-        <div class="term" aria-hidden="true">
-          <div class="term-bar"><i></i><i></i><i></i></div>
-<pre><span class="d"># %LOCALAPPDATA%\NovaCraft</span>
-<span class="k">builds.json</span>       <span class="d">реестр сборок</span>
-<span class="k">cache\</span>            <span class="d">манифест версий Mojang</span>
-<span class="k">skins\&lt;id&gt;.png</span>   <span class="d">скин профиля</span>
-
-<span class="d"># у каждой сборки своя папка</span>
-<span class="a">Сборка A</span>  mods  config  saves
-<span class="a">Сборка B</span>  mods  config  saves
-<span class="d"># библиотеки, ассеты, Java — общие</span></pre>
-        </div>
+      <span class="eyebrow">Minecraft Java Edition · Windows 10/11</span>
+      <h1>Лаунчер, в котором <span>каждая сборка на своём месте</span></h1>
+      <p class="lead">Моды, версии и миры разных сборок не смешиваются. Вход без Microsoft, офлайн-профили и моды с Modrinth — всё в одном окне.</p>
+      <div class="cta">
+        <a class="btn" href="#get">Как получить</a>
+        <a class="btn ghost" href="https://github.com/iliakuzminoh-prog/NovaCraft-1.14" rel="noopener">Исходный код</a>
       </div>
     </div>
   </div>
 
-  <section id="features">
+  <section id="why">
     <div class="wrap">
-      <div class="kicker">Возможности</div>
-      <h2>Что уже есть в коде</h2>
-      <p class="sub">Список взят из описания проекта в репозитории. Работоспособность каждой функции проверяется отдельно, см. раздел «Статус».</p>
-      <div class="grid">
-        <div class="cell"><div class="n">01</div><h3>Каталог версий Mojang</h3><p>Все записи официального манифеста: релизы, снапшоты, old beta и old alpha. Поиск и фильтр. Последний каталог кэшируется на случай, если сервер недоступен.</p></div>
-        <div class="cell"><div class="n">02</div><h3>Изолированные сборки</h3><p>Отдельные папки для mods, config и saves. Копирование сборки с выбором, что переносить, и проверкой свободного места.</p></div>
-        <div class="cell"><div class="n">03</div><h3>Моды и модпаки</h3><p>Каталоги Modrinth и CurseForge, разрешение зависимостей, проверка обновлений, импорт и экспорт .mrpack. Для CurseForge нужен ваш собственный API-ключ.</p></div>
-        <div class="cell"><div class="n">04</div><h3>Безопасные загрузки</h3><p>Только HTTPS и официальные CDN, проверка SHA-512 (Modrinth) и SHA-1 (CurseForge), атомарная запись файлов. Это проверка целостности, а не антивирус.</p></div>
-        <div class="cell"><div class="n">05</div><h3>Шейдеры, ресурс-паки, датапаки</h3><p>Установка из ZIP. Выключение паков обратимо: файлы переносятся, а не удаляются.</p></div>
-        <div class="cell"><div class="n">06</div><h3>Миры и резервные копии</h3><p>Список миров сборки и ZIP-копии с проверкой контрольной суммы. Восстановление идёт в новую папку и ничего не перезаписывает.</p></div>
-        <div class="cell"><div class="n">07</div><h3>Офлайн-профили</h3><p>Несколько ников с постоянным UUID по правилу Minecraft. Вход через Microsoft не требуется и не реализован.</p></div>
-        <div class="cell"><div class="n">08</div><h3>Java и запуск</h3><p>Выбор Java, лимит памяти, папка игры на любом диске, проверка файлов перед запуском.</p></div>
-        <div class="cell"><div class="n">09</div><h3>Скины и музыка</h3><p>Локальный предпросмотр PNG-скина. Фоновая музыка через генерируемый ресурс-пак.</p></div>
-      </div>
-      <div class="loaders" aria-label="Загрузчики модов">
-        <span class="chip"><b>Vanilla</b></span>
-        <span class="chip"><b>Fabric</b></span>
-        <span class="chip"><b>Forge</b></span>
-        <span class="chip"><b>Quilt</b></span>
-      </div>
-    </div>
-  </section>
-
-  <section>
-    <div class="wrap">
-      <div class="kicker">Оформление</div>
-      <h2>Тёмный интерфейс и баннер</h2>
-      <p class="sub">Баннер ниже — тот же, что используется на главном экране лаунчера. Скриншоты окна появятся после выхода проверенной сборки: макеты вместо настоящего окна я не рисую.</p>
-      <div class="banner-frame">
-        <img src="assets/nova-craft-background.webp" alt="Баннер Nova Craft: зимняя деревня и замок Minecraft" width="1122" height="471" loading="lazy">
-      </div>
-      <div class="cap">Баннер главного экрана, 1122×471</div>
-    </div>
-  </section>
-
-  <section id="status">
-    <div class="wrap">
-      <div class="kicker">Статус</div>
-      <h2>Честно о готовности</h2>
-      <p class="sub">Сборка и автотесты проходят в GitHub Actions. Это не доказывает, что каждая связка версии Minecraft и загрузчика запускается.</p>
-      <table class="status">
-        <tr><td class="ok">работает в CI</td><td>Сборка, xUnit-тесты, установщик, установка и удаление, запуск окна на 8 секунд.</td></tr>
-        <tr><td class="wip">нужна проверка</td><td>Запуск игры для всех сочетаний версии и загрузчика (Vanilla, Fabric, Forge, Quilt).</td></tr>
-        <tr><td class="wip">в разработке</td><td>Сканер модов по содержимому JAR (статический анализ, без запуска файлов). Пока в отдельной ветке, в сборку не входит.</td></tr>
-        <tr><td class="no">нет</td><td>Светлой темы, входа через Microsoft, поддержки Realms и сетевой игры с лицензионной авторизацией.</td></tr>
-      </table>
-    </div>
-  </section>
-
-  <section id="download">
-    <div class="wrap">
-      <div class="dl">
-        <div class="kicker">Загрузка</div>
-        <h2>Установщик Nova Craft</h2>
-        <p class="sub">Установщик и portable-версия для Windows x64 появятся здесь, когда первый релиз будет опубликован из сборки в GitHub Actions. До этого момента ссылок на файлы нет.</p>
-        <div class="cta">
-          <a class="btn" href="https://github.com/iliakuzminoh-prog/NovaCraft-1.14" rel="noopener">Исходный код и сборка</a>
-          <a class="btn ghost" href="https://github.com/iliakuzminoh-prog/NovaCraft-1.14/actions" rel="noopener">Статус сборок (CI)</a>
+      <div class="kicker">Почему Nova Craft</div>
+      <h2>Меньше хаоса в папке игры</h2>
+      <p class="sub">Большинство лаунчеров складывают всё в одну папку. Nova Craft разделяет сборки, чтобы одна не ломала другую.</p>
+      <div class="cards">
+        <div class="card">
+          <div class="icon">01</div>
+          <h3>Отдельные сборки</h3>
+          <p>У каждой сборки свои моды, конфиги и миры. Скопировать сборку можно в один клик, выбрав, что переносить.</p>
         </div>
-        <p class="note">Сборки из CI проверяют тесты и установку, но не запуск игры для всех версий Minecraft. Проверяйте контрольные суммы SHA-256, когда релиз появится.</p>
+        <div class="card">
+          <div class="icon">02</div>
+          <h3>Моды с Modrinth</h3>
+          <p>Поиск, зависимости и проверка обновлений. Файлы скачиваются только с официальных серверов и проверяются по хешу.</p>
+        </div>
+        <div class="card">
+          <div class="icon">03</div>
+          <h3>Без лишних входов</h3>
+          <p>Офлайн-профили для игры по сети и на своём компьютере. Вход через Microsoft не нужен и пока не реализован.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="roadmap">
+    <div class="wrap">
+      <div class="kicker">Что дальше</div>
+      <h2>Статус честно, без обещаний</h2>
+      <p class="sub">Здесь написано, что уже работает и что в разработке. Сроки я не называю, пока не проверю их на практике.</p>
+      <div class="roadmap">
+        <div class="item">
+          <span class="dot done"></span>
+          <div><span class="tag done">Готово в коде</span><h3>Изолированные сборки и миры</h3><p>Резервные копии с проверкой контрольной суммы, восстановление в новую папку.</p></div>
+        </div>
+        <div class="item">
+          <span class="dot done"></span>
+          <div><span class="tag done">Готово в коде</span><h3>Офлайн-профили</h3><p>Несколько ников с постоянным UUID. Миграция старых профилей.</p></div>
+        </div>
+        <div class="item">
+          <span class="dot soon"></span>
+          <div><span class="tag soon">В разработке</span><h3>Вход через Ely.by</h3><p>Для серверов, которые его поддерживают. Логин и пароль вводятся в лаунчере, пароль не сохраняется.</p></div>
+        </div>
+        <div class="item">
+          <span class="dot soon"></span>
+          <div><span class="tag soon">В разработке</span><h3>Магазин модов с иконками</h3><p>Поиск по Modrinth с иконками, описаниями, авторами и отметкой «установлено».</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="get">
+    <div class="wrap">
+      <div class="final">
+        <div class="kicker">Скачать</div>
+        <h2>Установщик выйдет после первой проверенной сборки</h2>
+        <p>Сборка проходит автотесты и проверку установщика в GitHub Actions. Это не доказывает, что каждая версия Minecraft и каждый загрузчик запускаются. Ссылка на файл появится здесь, когда релиз будет опубликован, с контрольными суммами SHA-256.</p>
+        <div class="cta">
+          <a class="btn" href="https://github.com/iliakuzminoh-prog/NovaCraft-1.14/actions" rel="noopener">Статус сборок</a>
+          <a class="btn ghost" href="https://github.com/iliakuzminoh-prog/NovaCraft-1.14" rel="noopener">Исходный код</a>
+        </div>
+        <p class="note">Nova Craft не связан с Mojang Studios и Microsoft. Minecraft — торговая марка Mojang Studios.</p>
       </div>
     </div>
   </section>
@@ -259,8 +189,8 @@
 
 <footer>
   <div class="wrap foot">
-    <span>Nova Craft. Не связан с Mojang Studios или Microsoft.</span>
-    <span>Minecraft — торговая марка Mojang Studios.</span>
+    <span>© Nova Craft</span>
+    <a href="https://github.com/iliakuzminoh-prog/NovaCraft-1.14" rel="noopener">GitHub</a>
   </div>
 </footer>
 
