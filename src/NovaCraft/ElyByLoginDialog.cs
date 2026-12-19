@@ -51,7 +51,7 @@ internal sealed class ElyByLoginDialog : Form
         codeLabel.Visible = false;
         _code.Tag = codeLabel;
         Controls.Add(codeLabel);
-        y += 44;
+        y += 64;
         _status.Location = new Point(20, y); y += 48;
         _submit.Location = new Point(20, y);
         _cancel.Location = new Point(180, y);
@@ -95,7 +95,7 @@ internal sealed class ElyByLoginDialog : Form
             _code.Visible = true;
             ((Label)_code.Tag!).Visible = true;
             _code.Focus();
-            _status.Text = "Введите код из приложения-аутентификатора и нажмите «Войти» ещё раз.";
+            _status.Text = "Введите пароль и код из приложения-аутентификатора, затем нажмите «Войти».";
         }
         catch (ElyByAuthException ex)
         {
