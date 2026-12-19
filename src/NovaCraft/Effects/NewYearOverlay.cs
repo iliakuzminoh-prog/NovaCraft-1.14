@@ -16,7 +16,7 @@ internal sealed class NewYearOverlay : Control
     private readonly List<Burst> _bursts = new();
     private readonly bool _lowEnd;
     private readonly bool _showTree;
-    private readonly bool _showFireworks;
+    private bool _showFireworks;
     private DateTime _fireworksEnd;
     private Bitmap? _treeCache;
     private Size _treeCacheSize;
