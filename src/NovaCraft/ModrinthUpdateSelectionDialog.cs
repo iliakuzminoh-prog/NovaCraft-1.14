@@ -31,6 +31,7 @@ internal sealed class ModrinthUpdateSelectionDialog : Form
         IReadOnlyList<ModrinthModUpdatePlan> plans,
         IReadOnlyList<string>? blockedUpdates = null)
     {
+        Load += (_, _) => NovaCraft.Effects.NewYearOverlay.Attach(this);
         this.plans = plans ?? throw new ArgumentNullException(nameof(plans));
         this.blockedUpdates = blockedUpdates ?? Array.Empty<string>();
         if (this.plans.Count == 0)

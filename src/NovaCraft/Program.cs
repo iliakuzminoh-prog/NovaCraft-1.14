@@ -155,6 +155,7 @@ internal sealed partial class MainForm : Form
 
     public MainForm()
     {
+        Load += (_, _) => NovaCraft.Effects.NewYearOverlay.Attach(this);
         settings = SettingsService.Load();
         http.DefaultRequestHeaders.UserAgent.ParseAdd("NovaCraft/1.14 (https://github.com/iliakuzminoh-prog/NovaCraft-1.14)");
         curseForgeApi = new CurseForgeApiClient(curseForgeApiHttp);

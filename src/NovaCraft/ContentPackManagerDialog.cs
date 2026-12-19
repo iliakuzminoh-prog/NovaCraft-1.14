@@ -24,6 +24,7 @@ internal sealed class ContentPackManagerDialog : Form
         string gameDirectory,
         InstalledContentPackKind kind)
     {
+        Load += (_, _) => NovaCraft.Effects.NewYearOverlay.Attach(this);
         ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
         this.gameDirectory = Path.GetFullPath(gameDirectory);
         this.kind = kind;

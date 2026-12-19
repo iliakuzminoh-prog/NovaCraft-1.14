@@ -77,6 +77,7 @@ internal sealed class ProjectGalleryDialog : Form
         ProjectImageProvider provider,
         IReadOnlyList<ProjectGalleryImage> images)
     {
+        Load += (_, _) => NovaCraft.Effects.NewYearOverlay.Attach(this);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectTitle);
         ArgumentNullException.ThrowIfNull(images);
 

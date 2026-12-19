@@ -20,6 +20,7 @@ internal sealed class ModrinthInstalledModsDialog : Form
         string minecraftVersion,
         string loader)
     {
+        Load += (_, _) => NovaCraft.Effects.NewYearOverlay.Attach(this);
         this.modsDirectory = modsDirectory;
         this.minecraftVersion = minecraftVersion;
         this.loader = loader;

@@ -32,6 +32,7 @@ internal sealed class CurseForgeInstalledModsDialog : Form
         HttpClient downloadHttp,
         Func<string?> apiKeyProvider)
     {
+        Load += (_, _) => NovaCraft.Effects.NewYearOverlay.Attach(this);
         ArgumentException.ThrowIfNullOrWhiteSpace(modsDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(minecraftVersion);
         ArgumentException.ThrowIfNullOrWhiteSpace(loader);

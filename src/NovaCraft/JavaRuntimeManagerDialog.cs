@@ -40,6 +40,7 @@ internal sealed class JavaRuntimeManagerDialog : Form
         string? currentJavaPath,
         string? automaticJavaPath)
     {
+        Load += (_, _) => NovaCraft.Effects.NewYearOverlay.Attach(this);
         this.requirement = requirement ?? throw new ArgumentNullException(nameof(requirement));
         this.currentJavaPath = currentJavaPath;
         this.automaticJavaPath = automaticJavaPath;

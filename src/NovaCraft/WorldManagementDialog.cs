@@ -36,6 +36,7 @@ internal sealed class WorldManagementDialog : Form
         string buildName,
         string minecraftVersion)
     {
+        Load += (_, _) => NovaCraft.Effects.NewYearOverlay.Attach(this);
         ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(buildName);
         ArgumentException.ThrowIfNullOrWhiteSpace(minecraftVersion);

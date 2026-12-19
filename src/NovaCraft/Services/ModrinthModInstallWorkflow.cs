@@ -238,6 +238,7 @@ internal sealed class ModrinthInstallProgressDialog : Form
         CancellationToken externalCancellationToken,
         Action<string>? log)
     {
+        Load += (_, _) => NovaCraft.Effects.NewYearOverlay.Attach(this);
         this.http = http ?? throw new ArgumentNullException(nameof(http));
         this.plan = plan ?? throw new ArgumentNullException(nameof(plan));
         this.includeOptional = includeOptional;
@@ -366,6 +367,7 @@ internal sealed class ModrinthModUpdateProgressDialog : Form
         bool includeOptionalDependencies,
         Action<string>? log = null)
     {
+        Load += (_, _) => NovaCraft.Effects.NewYearOverlay.Attach(this);
         this.http = http ?? throw new ArgumentNullException(nameof(http));
         this.plan = plan ?? throw new ArgumentNullException(nameof(plan));
         this.includeOptionalDependencies = includeOptionalDependencies;
