@@ -191,9 +191,10 @@ internal sealed class NewYearOverlay : Control
 
     private void DrawTree(Graphics g)
     {
-        const int treeWidth = 150;
-        const int treeHeight = 190;
-        if (Width < treeWidth + 24 || Height < treeHeight + 24) return;
+        const int treeWidth = 120;
+        const int treeHeight = 150;
+        // В маленьких окнах ёлку не рисуем, чтобы не закрывать кнопки.
+        if (Width < 480 || Height < 420) return;
 
         if (_treeCache is null || _treeCacheSize != new Size(treeWidth, treeHeight))
         {
