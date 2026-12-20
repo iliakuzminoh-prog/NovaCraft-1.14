@@ -759,12 +759,29 @@ TabPage AccountPage()
             }
         };
 
-        elyLogout.Click += (_, _) =>
+        elyLogout.Click += async (_, _) =>
         {
+            var store = new ElySessionStore();
+            string? serverNote = null;
             try
             {
-                new ElySessionStore().Delete();
+                var session = store.HasSession ? store.Read() : null;
+                if (session is not null)
+                {
+                    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                    try
+                    {
+                        await new ElyByAuthClient(http).InvalidateAsync(session);
+                    }
+                    catch (Exception ex)
+                    {
+                        WriteLog("Ely.by не отозвал сессию: " + ex.Message);
+                        serverNote = "Локально вы вышли, но Ely.by не подтвердил отзыв сессии. Проверьте позже или смените пароль на сайте.";
+                    }
+                }
+                store.Delete();
                 RefreshElyStatus();
+                if (serverNote is not null) elyStatus.Text = serverNote;
             }
             catch (Exception ex)
             {

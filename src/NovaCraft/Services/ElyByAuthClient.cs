@@ -105,6 +105,29 @@ public sealed class ElyByAuthClient
         }
     }
 
+    /// <summary>
+    /// Отзывает только эту сессию (accessToken + clientToken, пароль не нужен).
+    /// Если токен уже недействителен, считаем выход выполненным.
+    /// </summary>
+    public async Task InvalidateAsync(ElyBySession session, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+
+        var body = new Dictionary<string, object?>
+        {
+            ["accessToken"] = session.AccessToken,
+            ["clientToken"] = session.ClientToken,
+        };
+        try
+        {
+            await PostAsync("/auth/invalidate", body, ElyByAuthErrorKind.TokenInvalid, cancellationToken);
+        }
+        catch (ElyByAuthException ex) when (ex.Kind == ElyByAuthErrorKind.TokenInvalid)
+        {
+            // Токен уже отозван или истёк: выход на сервере уже не нужен.
+        }
+    }
+
     /// <summary>Invalidates every token issued to this account. Requires the password once more.</summary>
     public async Task SignOutAsync(string login, string password, CancellationToken cancellationToken = default)
     {
