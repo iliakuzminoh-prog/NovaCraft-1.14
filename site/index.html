@@ -82,6 +82,28 @@
   footer { border-top: 1px solid var(--line); padding: 28px 0; color: var(--muted); font-size: 14px; }
   .foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 
+  .nav-right { display: flex; align-items: center; gap: 18px; }
+  .toggle { min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .toggle:hover { border-color: var(--violet); }
+  .toggle:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+  .toggle[aria-pressed="true"] { border-color: var(--lime); color: var(--lime); }
+
+  /* Новогодняя тема: включается переключателем, по умолчанию включена */
+  body.newyear {
+    --violet: #e5484d;
+    --lime: #ffd27a;
+    --line: #26303f;
+    --r: 14px;
+  }
+  body.newyear .btn { background: linear-gradient(135deg, #e5484d, #d63a6a); box-shadow: 0 12px 30px -12px rgba(229,72,77,.7); }
+  body.newyear .btn:hover { box-shadow: 0 18px 36px -12px rgba(229,72,77,.8); }
+  body.newyear .hero-bg { opacity: .35; }
+  body.newyear h1 span { background: linear-gradient(90deg, #ffd27a, #ff8fa3, #cfe8ff); -webkit-background-clip: text; background-clip: text; }
+  body.newyear .eyebrow { border-color: rgba(255,210,122,.4); }
+  body.newyear .final { background: linear-gradient(135deg, rgba(229,72,77,.14), rgba(207,232,255,.06)); }
+  #snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; display: none; }
+  body.newyear #snow { display: block; }
+
   @media (max-width: 820px) {
     .nav-links { display: none; }
     .hero { padding: 64px 0 60px; }
@@ -93,16 +115,20 @@
   }
 </style>
 </head>
-<body>
+<body class="newyear">
+<canvas id="snow" aria-hidden="true"></canvas>
 
 <header>
   <div class="wrap nav">
     <a class="brand" href="#top"><img src="assets/nova-craft-cube-256.png" alt="">Nova Craft</a>
-    <nav class="nav-links">
-      <a href="#why">Почему</a>
-      <a href="#roadmap">Что дальше</a>
-      <a href="#get">Скачать</a>
-    </nav>
+    <div class="nav-right">
+      <nav class="nav-links">
+        <a href="#why">Почему</a>
+        <a href="#roadmap">Что дальше</a>
+        <a href="#get">Скачать</a>
+      </nav>
+      <button type="button" class="toggle" id="theme-toggle" aria-pressed="true" title="Новогодняя тема со снегом">Новый год</button>
+    </div>
   </div>
 </header>
 
@@ -193,6 +219,107 @@
     <a href="https://github.com/iliakuzminoh-prog/NovaCraft-1.14" rel="noopener">GitHub</a>
   </div>
 </footer>
+
+<script>
+(function () {
+  var body = document.body;
+  var toggle = document.getElementById("theme-toggle");
+  var canvas = document.getElementById("snow");
+  var ctx = canvas.getContext("2d");
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var flakes = [];
+  var running = false;
+  var frame = 0;
+
+  function readPref() {
+    try { return localStorage.getItem("nc-newyear"); } catch (e) { return null; }
+  }
+  function savePref(value) {
+    try { localStorage.setItem("nc-newyear", value); } catch (e) { /* хранилище недоступно: тема просто не запомнится */ }
+  }
+
+  function resize() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(window.innerWidth * dpr);
+    canvas.height = Math.floor(window.innerHeight * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function makeFlakes() {
+    var count = Math.min(60, Math.max(20, Math.floor(window.innerWidth / 25)));
+    flakes = [];
+    for (var i = 0; i < count; i++) flakes.push(newFlake(true));
+  }
+
+  function newFlake(anywhere) {
+    return {
+      x: Math.random() * window.innerWidth,
+      y: anywhere ? Math.random() * window.innerHeight : -10,
+      r: 1 + Math.random() * 2.5,
+      vy: 0.4 + Math.random() * 0.9,
+      drift: Math.random() * Math.PI * 2,
+      alpha: 0.5 + Math.random() * 0.5
+    };
+  }
+
+  function draw() {
+    if (!running) return;
+    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    frame += 1;
+    for (var i = 0; i < flakes.length; i++) {
+      var f = flakes[i];
+      f.y += f.vy;
+      f.x += Math.sin(frame / 60 + f.drift) * 0.4;
+      if (f.y > window.innerHeight + 10) flakes[i] = newFlake(false);
+      ctx.globalAlpha = f.alpha;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+    }
+    requestAnimationFrame(draw);
+  }
+
+  function start() {
+    if (reduceMotion || running) return;
+    running = true;
+    resize();
+    makeFlakes();
+    requestAnimationFrame(draw);
+  }
+
+  function stop() {
+    running = false;
+    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  }
+
+  function setTheme(on, remember) {
+    body.classList.toggle("newyear", on);
+    toggle.setAttribute("aria-pressed", on ? "true" : "false");
+    toggle.textContent = on ? "Новый год" : "Обычная тема";
+    if (on) start(); else stop();
+    if (remember) savePref(on ? "on" : "off");
+  }
+
+  var pref = readPref();
+  setTheme(pref !== "off", false);
+
+  toggle.addEventListener("click", function () {
+    setTheme(!body.classList.contains("newyear"), true);
+  });
+
+  window.addEventListener("resize", function () {
+    if (!running) return;
+    resize();
+    makeFlakes();
+  });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { running = false; }
+    else if (body.classList.contains("newyear") && !reduceMotion) { start(); }
+  });
+})();
+</script>
 
 </body>
 </html>
